@@ -44,6 +44,20 @@ GitHub bills Actions per job, rounded up to the minute, so the rules are about f
 - Dependabot opens at most 3 PRs at a time. Do not merge `develop` into every Dependabot branch at once; each merge re-runs CI.
 - A new workflow needs `concurrency` with `cancel-in-progress` on PRs and a `timeout-minutes`. Gate required checks with job-level or step-level `if`, never workflow-level `paths`, or the check never reports and blocks merges.
 
+## Branch and tag rulesets
+
+The `main and develop` branch ruleset and the `v*` release tag rulesets are Terraform in [infra/github](infra/github/README.md). Change them in a pull request, not in the GitHub settings UI. Someone with a fine-grained token that has **Administration: read and write** on this repository applies them:
+
+```bash
+export GITHUB_TOKEN=...
+cd infra/github
+terraform init
+terraform plan    # should show no drift
+terraform apply
+```
+
+The first run imports the existing rulesets; the commands are in the [README](infra/github/README.md). Each name in `required_checks` (`infra/github/variables.tf`) must match a job name in `.github/workflows/`. A required check that no workflow reports blocks every pull request, so rename a job and that list in the same pull request, and add a new check only after its workflow is on `develop`.
+
 ## Origin rules and PR CI
 
 Direct pushes to `main` and `develop` are refused by the local pre-push hook after `npm install`. On the server, someone with a Cursor API key that can edit Origin rulesets applies either:
