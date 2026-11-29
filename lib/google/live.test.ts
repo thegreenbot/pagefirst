@@ -306,3 +306,35 @@ test("moveNode refuses before removing anything when the node holds an image", a
   );
   assert.equal(writes.length, 0);
 });
+
+test("fillBlockTable applies a cell paragraph's bold and links on the cell's real indexes", () => {
+  const block = columns();
+  block.rows[0][0].children[0].marks = [{ type: "bold", start: 0, end: 4 }];
+  const table: DocsStructuralElement = {
+    startIndex: 2,
+    endIndex: 14,
+    table: {
+      rows: [
+        { tableCells: [{ content: [para(5, "")] }, { content: [para(7, "")] }] },
+        { tableCells: [{ content: [para(10, "")] }, { content: [para(12, "")] }] },
+      ],
+    },
+  };
+  const requests = fillBlockTable(table, block) as { updateTextStyle?: { range: object; textStyle: object } }[];
+  const styled = requests.filter((r) => r.updateTextStyle).map((r) => r.updateTextStyle);
+  assert.deepEqual(styled[styled.length - 1], {
+    range: { startIndex: 10, endIndex: 14 },
+    textStyle: { bold: true },
+    fields: "bold",
+  });
+});
+
+test("typing formatted text into a block inserted in the same commit is folded into the insert", () => {
+  const block = columns();
+  const folded = foldInserts([
+    { op: "insertBlock", sectionId: "s_start", index: 0, block },
+    { op: "replaceText", nodeId: "p1", text: "Left", marks: [{ type: "bold", start: 0, end: 4 }] },
+  ]);
+  assert.equal(folded.length, 1);
+  assert.deepEqual((folded[0] as { block: Block }).block.rows[0][0].children[0].marks, [{ type: "bold", start: 0, end: 4 }]);
+});

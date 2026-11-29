@@ -34,7 +34,6 @@ function isList(tag: Prose["tag"]): boolean {
 export function foldInserts(ops: Op[]): Op[] {
   const fresh = new Map<string, Prose>();
   const blocks = new Map<string, { options: string[] }>();
-  const cellProse = new Set<string>();
   const out: Op[] = [];
   for (const op of ops) {
     if (op.op === "insertProse") {
@@ -46,10 +45,7 @@ export function foldInserts(ops: Op[]): Op[] {
     if (op.op === "insertBlock") {
       const copy = { ...op, block: structuredClone(op.block) };
       blocks.set(copy.block.id, copy.block);
-      for (const row of copy.block.rows) for (const cell of row) for (const child of cell.children) {
-        fresh.set(child.id, child);
-        cellProse.add(child.id);
-      }
+      for (const row of copy.block.rows) for (const cell of row) for (const child of cell.children) fresh.set(child.id, child);
       out.push(copy);
       continue;
     }
@@ -66,9 +62,6 @@ export function foldInserts(ops: Op[]): Op[] {
       const node = fresh.get(op.nodeId)!;
       if (isList(node.tag)) node.items = op.text === "" ? [] : op.text.split("\n");
       else {
-        if (cellProse.has(op.nodeId) && op.marks?.length) {
-          throw new Error("Live commit cannot format text in a block that is not in the Doc yet: commit the block first");
-        }
         const marks = op.marks ?? ((node.text ?? "") === op.text ? node.marks : undefined);
         node.text = op.text;
         if (marks?.length) node.marks = marks;
@@ -157,7 +150,7 @@ export async function commitOpsLive(google: DocsWriter, token: string, fileId: s
       await write(await attempt((d) => setBlockOptionsRequests(d, op.nodeId, op.options)));
     } else if (op.op === "moveNode") {
       // Take the node out, then put the same content back where it goes, under the same id.
-      // Bold, italic and links of a paragraph carry over; inside a block they do not.
+      // Bold, italic and links carry over, in a paragraph and inside a block's cells.
       const found = await attempt((d) => findNode(d, op.nodeId));
       if (found.inBlock) throw new Error("Live commit cannot move a paragraph out of a block");
       const node = found.node;
