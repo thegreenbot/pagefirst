@@ -121,6 +121,25 @@ test("contextual insertion: plus between blocks opens a menu, Escape restores fo
   await expect(commit).toBeEnabled();
 });
 
+test("the formatting toolbar applies bold and a link to the selection", async ({ page }) => {
+  await page.goto("/edit/about");
+  const preview = page.frameLocator('iframe[title="Page preview"]');
+  const paragraph = preview.locator("p[data-pf-id]").first();
+  await paragraph.click();
+  await paragraph.press("Control+a");
+  const toolbar = page.getByRole("toolbar", { name: "Text formatting" });
+  await expect(toolbar).toBeVisible();
+  await toolbar.getByRole("button", { name: "Bold" }).click();
+  await expect(toolbar.getByRole("button", { name: "Bold" })).toHaveAttribute("aria-pressed", "true");
+
+  await toolbar.getByRole("button", { name: "Link" }).click();
+  await page.getByLabel("Link address").fill("example.com");
+  await page.keyboard.press("Enter");
+  await paragraph.evaluate((element) => (element as HTMLElement).blur());
+  await expect(preview.locator('p[data-pf-id] a[href="https://example.com"] strong, p[data-pf-id] strong a[href="https://example.com"]').first()).toBeVisible();
+  await expect(toolbar).toBeHidden();
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
 
@@ -129,6 +148,17 @@ test("contextual insertion uses a bottom sheet", async ({ page }) => {
   await page.getByRole("button", { name: /^Add at the end of section 1/ }).click();
   const menu = page.getByRole("menu", { name: "Insert a block" });
   const box = await menu.boundingBox();
+  expect(box!.y + box!.height).toBeGreaterThan(780);
+  expect(box!.width).toBeGreaterThan(380);
+});
+
+test("the formatting bar sits at the bottom of the screen while editing text", async ({ page }) => {
+  await page.goto("/edit/about");
+  const preview = page.frameLocator('iframe[title="Page preview"]');
+  await preview.locator("p[data-pf-id]").first().tap();
+  const bar = page.getByRole("toolbar", { name: "Text formatting" });
+  await expect(bar).toBeVisible();
+  const box = await bar.boundingBox();
   expect(box!.y + box!.height).toBeGreaterThan(780);
   expect(box!.width).toBeGreaterThan(380);
 });

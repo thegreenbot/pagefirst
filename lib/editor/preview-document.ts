@@ -9,7 +9,7 @@
  */
 
 import type { NodeRect } from "@/lib/editor/insertion-slots";
-import { MAX_MARKS, normalizeMarks } from "@/lib/page/marks";
+import { MAX_MARKS, normalizeMarks, safeHref } from "@/lib/page/marks";
 import type { Mark } from "@/lib/page/types";
 
 /** iframe sandbox tokens. Never add allow-same-origin: it would give theme code the app's origin. */
@@ -56,6 +56,8 @@ export type FromPreview =
   | { pf: 1; type: "height"; height: number }
   /** Boxes of the tagged elements, for the editor's insertion points (#226). */
   | { pf: 1; type: "layout"; rects: NodeRect[] }
+  /** Caret or selection inside editable text: its box and the formatting there (#227). `id` is null when nothing is being edited. */
+  | { pf: 1; type: "selection"; id: string | null; top: number; bottom: number; left: number; right: number; collapsed: boolean; bold: boolean; italic: boolean; link: string | null }
   /** Pointer height in the frame, or null once it leaves (reveals the nearest insertion point). */
   | { pf: 1; type: "pointer"; y: number | null }
   | { pf: 1; type: "image"; src: string };
@@ -63,6 +65,9 @@ export type FromPreview =
 /** Messages from the editor to the preview. */
 export type ToPreview =
   | { pf: 1; type: "hello" }
+  /** Format the text being edited in `id`: toggle bold or italic, or set (string) or remove (null) a link. */
+  | { pf: 1; type: "format"; id: string; cmd: "bold" | "italic" | "focus" }
+  | { pf: 1; type: "format"; id: string; cmd: "link"; href: string | null }
   | { pf: 1; type: "render"; html: string }
   | { pf: 1; type: "select"; id: string | null; focus?: boolean }
   | { pf: 1; type: "image"; src: string; blob: Blob }
@@ -88,6 +93,25 @@ export function parseFromPreview(data: unknown): FromPreview | null {
       return typeof data.height === "number" && Number.isFinite(data.height)
         ? { pf: 1, type: "height", height: Math.max(0, Math.min(data.height, 100_000)) }
         : null;
+    case "selection": {
+      if (data.id === null) return { pf: 1, type: "selection", id: null, top: 0, bottom: 0, left: 0, right: 0, collapsed: true, bold: false, italic: false, link: null };
+      const nums = [data.top, data.bottom, data.left, data.right];
+      if (typeof data.id !== "string" || data.id.length > 200 || !nums.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+      const link = typeof data.link === "string" && safeHref(data.link) ? data.link : null;
+      return {
+        pf: 1,
+        type: "selection",
+        id: data.id,
+        top: data.top as number,
+        bottom: data.bottom as number,
+        left: data.left as number,
+        right: data.right as number,
+        collapsed: data.collapsed === true,
+        bold: data.bold === true,
+        italic: data.italic === true,
+        link,
+      };
+    }
     case "pointer":
       if (data.y === null) return { pf: 1, type: "pointer", y: null };
       return typeof data.y === "number" && Number.isFinite(data.y) ? { pf: 1, type: "pointer", y: data.y } : null;
@@ -214,10 +238,30 @@ export const BRIDGE_SOURCE = `(() => {
     if (!editable(el)) return;
     // The editor answers every text message with a fresh render, so an older deferred one is stale.
     pending = null;
+    send({ type: "selection", id: null });
     const out = serialize(el);
     send({ type: "text", id: el.getAttribute("data-pf-id"), text: out.text, marks: out.marks });
   });
   // One paragraph per node: Enter would split it into divs. New paragraphs come from the insertion points.
+  let saved = null;
+  const report = () => {
+    const sel = document.getSelection();
+    const el = document.activeElement;
+    if (!editable(el) || !sel || sel.rangeCount === 0 || !el.contains(sel.anchorNode)) { send({ type: "selection", id: null }); return; }
+    const range = sel.getRangeAt(0);
+    saved = range.cloneRange();
+    let box = range.getBoundingClientRect();
+    if (!box.width && !box.height) box = range.getClientRects()[0] || el.getBoundingClientRect();
+    const at = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+    const anchor = at && at.closest ? at.closest("a") : null;
+    send({
+      type: "selection", id: el.getAttribute("data-pf-id"),
+      top: box.top + window.scrollY, bottom: box.bottom + window.scrollY, left: box.left, right: box.right,
+      collapsed: range.collapsed, bold: document.queryCommandState("bold"), italic: document.queryCommandState("italic"),
+      link: anchor ? anchor.getAttribute("href") : null,
+    });
+  };
+  document.addEventListener("selectionchange", report);
   document.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && editable(event.target)) event.preventDefault();
   });
@@ -248,6 +292,26 @@ export const BRIDGE_SOURCE = `(() => {
       for (const img of document.querySelectorAll("img[data-pf-src]")) {
         if (img.getAttribute("data-pf-src") === data.src) img.src = url;
       }
+    } else if (data.type === "format" && typeof data.id === "string") {
+      let el = null;
+      for (const candidate of document.querySelectorAll("[data-pf-id]")) {
+        if (candidate.getAttribute("data-pf-id") === data.id && editable(candidate)) { el = candidate; break; }
+      }
+      if (!el) return;
+      if (document.activeElement !== el) el.focus();
+      if (saved && el.contains(saved.commonAncestorContainer)) {
+        const sel = document.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(saved);
+      }
+      if (data.cmd === "focus") { /* the selection is already restored */ }
+      else if (data.cmd === "bold") document.execCommand("bold");
+      else if (data.cmd === "italic") document.execCommand("italic");
+      else if (data.cmd === "link") {
+        if (data.href === null) document.execCommand("unlink");
+        else if (typeof data.href === "string" && SAFE.test(data.href)) document.execCommand("createLink", false, data.href);
+      }
+      report();
     } else if (data.type === "tokens" && typeof data.css === "string") {
       const style = document.querySelector("style[data-pf-tokens]");
       if (style) style.textContent = data.css;

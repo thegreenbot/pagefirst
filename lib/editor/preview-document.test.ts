@@ -96,3 +96,11 @@ test("the bridge script is valid JavaScript", async () => {
   const { BRIDGE_SOURCE } = await import("./preview-document");
   assert.doesNotThrow(() => new Script(BRIDGE_SOURCE));
 });
+
+test("selection messages are checked and links sanitized", () => {
+  const base = { pf: 1, type: "selection", id: "n", top: 1, bottom: 2, left: 3, right: 4, collapsed: false, bold: true, italic: false };
+  assert.deepEqual(parseFromPreview({ ...base, link: "https://x.example" }), { ...base, link: "https://x.example" });
+  assert.equal((parseFromPreview({ ...base, link: "javascript:x" }) as { link: unknown }).link, null);
+  assert.equal(parseFromPreview({ ...base, top: "1", link: null }), null);
+  assert.equal((parseFromPreview({ pf: 1, type: "selection", id: null }) as { id: unknown }).id, null);
+});

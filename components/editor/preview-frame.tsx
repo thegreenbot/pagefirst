@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { FormatToolbar, type FormatCommand, type SelectionState } from "@/components/editor/format-toolbar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Mark } from "@/lib/page/types";
 import type { NodeRect } from "@/lib/editor/insertion-slots";
@@ -65,6 +66,8 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
   // body under the author's pointer for nothing.
   const shown = useRef(deferMedia(html));
   const [height, setHeight] = useState(480);
+  const [selection, setSelection] = useState<SelectionState | null>(null);
+  const lastEditedId = useRef<string | null>(null);
   const readyRef = useRef(false);
   const latest = useRef({ html, selectedId, onSelect, onText, onLayout, onPointer });
   latest.current = { html, selectedId, onSelect, onText, onLayout, onPointer };
@@ -107,6 +110,24 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
         case "height":
           setHeight(Math.max(320, Math.ceil(message.height)));
           break;
+        case "selection": {
+          if (message.id === null) {
+            setSelection(null);
+            break;
+          }
+          const { pf: _pf, type: _type, ...rest } = message;
+          void _pf;
+          void _type;
+          lastEditedId.current = message.id;
+          setSelection(rest as SelectionState);
+          // On a phone the keyboard hides the lower part of the page: keep the caret above it and the toolbar.
+          if (window.matchMedia("(pointer: coarse)").matches && window.visualViewport && frameRef.current) {
+            const caret = frameRef.current.getBoundingClientRect().top + message.bottom;
+            const visibleBottom = window.visualViewport.height - 64;
+            if (caret > visibleBottom) window.scrollBy({ top: caret - visibleBottom + 16 });
+          }
+          break;
+        }
         case "pointer":
           latest.current.onPointer?.(message.y);
           break;
@@ -149,6 +170,13 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
     post(refs, { pf: 1, type: "select", id: selectedId, focus });
   }, [refs, selectedId, focusToken]);
 
+  function format(command: FormatCommand) {
+    // The link field takes focus from the page, which then reports no selection; fall back to the last one.
+    const id = selection?.id ?? lastEditedId.current;
+    if (!id) return;
+    post(refs, command.cmd === "link" ? { pf: 1, type: "format", id, cmd: "link", href: command.href } : { pf: 1, type: "format", id, cmd: command.cmd });
+  }
+
   return (
     <div className="relative">
       <iframe
@@ -160,6 +188,7 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
         style={{ height }}
       />
       {overlay}
+      <FormatToolbar selection={selection} onFormat={format} />
     </div>
   );
 }
