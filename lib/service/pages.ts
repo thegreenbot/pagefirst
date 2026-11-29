@@ -3,7 +3,7 @@ import { countSuggestions } from "@/lib/google/suggestions";
 import { planAdopt, type AdoptReport } from "@/lib/google/adopt";
 import { annotateChanged, changedInDoc } from "./changes";
 import { snapshotPage } from "./snapshots";
-import { buildAdoptRequests, buildCommitRequests } from "@/lib/google/commit";
+import { commitOpsLive } from "@/lib/google/live";
 import { googleConfigured } from "@/lib/google/config";
 import { redact } from "@/lib/log";
 import { aboutFixture, blankPage } from "@/lib/page/fixture";
@@ -188,24 +188,12 @@ function fail(code: ServiceError["code"], error: string, page?: Page): CommitRes
 
 async function commitLive(ctx: ServiceContext, token: string, fileId: string, baseRevisionId: string, ops: Op[]): Promise<CommitResult> {
   const google = googleFor(ctx);
-  let doc = await google.fetchDocument(token, fileId);
+  const doc = await google.fetchDocument(token, fileId);
   if (doc.revisionId && doc.revisionId !== baseRevisionId) {
     return fail("conflict", "This doc changed. Reload to see it.", parseDocument(doc, slugify(doc.title ?? "")));
   }
 
-  let requests: object[];
-  try {
-    requests = buildCommitRequests(doc, ops).requests;
-  } catch (err) {
-    if (!messageOf(err, "").includes("Missing named range")) throw err;
-    const adopt = buildAdoptRequests(doc).requests;
-    if (adopt.length === 0) throw err;
-    await google.batchUpdate(token, fileId, adopt);
-    doc = await google.fetchDocument(token, fileId);
-    requests = buildCommitRequests(doc, ops).requests;
-  }
-
-  if (requests.length > 0) await google.batchUpdate(token, fileId, requests);
+  await commitOpsLive(google, token, fileId, doc, ops);
   let updated = await google.fetchDocument(token, fileId);
   // Content typed in Docs has no id yet; track it now so the snapshot below holds ids that last (#32).
   const adopt = planAdopt(updated);
