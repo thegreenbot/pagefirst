@@ -84,7 +84,7 @@ export function createCloudflareSaasProvider(config: CloudflareSaasConfig, fetch
         hostname,
         ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } },
       });
-      if (created.status === 200 && created.result?.id) {
+      if (created.status >= 200 && created.status < 300 && created.result?.id) {
         return { ref: created.result.id, ...mapCustomHostname(hostname, config.cnameTarget, created.result) };
       }
       if (created.status === 409) {
