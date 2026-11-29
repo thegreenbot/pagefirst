@@ -86,8 +86,57 @@ export async function deleteSitePage(siteId: string, pagePath: string): Promise<
   await send("DELETE", siteObjectKey(siteId, pagePath));
 }
 
+/**
+ * Removes one file recorded in `site_files`: a bucket key under the site's own
+ * folder, a path inside the folder, or `host:<hostname>` for the hostname record.
+ * Used when an organization is deleted. A missing object is fine.
+ */
+export async function removeSiteFile(siteId: string, recorded: string): Promise<void> {
+  if (!SITE_ID.test(siteId)) throw new Error("Invalid site id");
+  if (recorded.startsWith("host:")) return send("DELETE", hostObjectKey(recorded.slice(5)));
+  if (recorded.startsWith(`sites/${siteId}/`)) return send("DELETE", recorded);
+  const keys = candidateKeys(`/${recorded}`);
+  if (!keys?.[0]) throw new Error("Invalid recorded path");
+  await send("DELETE", `sites/${siteId}/${keys[0]}`);
+}
+
 /** Points a hostname at a site. Only called after the app has checked who owns the site. */
 export async function putHost(hostname: string, siteId: string): Promise<void> {
   if (!SITE_ID.test(siteId)) throw new Error("Invalid site id");
   await send("PUT", hostObjectKey(hostname), { body: siteId, contentType: "text/plain; charset=utf-8" });
+}
+
+/** Stops serving a hostname. A hostname that is already gone is fine. */
+export async function deleteHost(hostname: string): Promise<void> {
+  await send("DELETE", hostObjectKey(hostname));
+}
+
+/** Records which custom hostname a site prefers; its other addresses redirect there. */
+export async function putCanonicalHost(siteId: string, hostname: string): Promise<void> {
+  if (!SITE_ID.test(siteId)) throw new Error("Invalid site id");
+  hostObjectKey(hostname);
+  await send("PUT", `canonical/${siteId}`, { body: hostname.toLowerCase(), contentType: "text/plain; charset=utf-8" });
+}
+
+export async function deleteCanonicalHost(siteId: string): Promise<void> {
+  if (!SITE_ID.test(siteId)) throw new Error("Invalid site id");
+  await send("DELETE", `canonical/${siteId}`);
+}
+
+/** Hostnames that have a record in the bucket, for the orphan sweeper (#190). */
+export async function listHostRecords(): Promise<string[]> {
+  const config = r2Config();
+  if (!config) throw new Error("Publishing storage is not configured");
+  const found: string[] = [];
+  let cursor = "";
+  for (let page = 0; page < 100; page += 1) {
+    const url = `${API}/accounts/${encodeURIComponent(config.accountId)}/r2/buckets/${encodeURIComponent(config.bucket)}/objects?prefix=hosts%2F&per_page=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${config.token}` }, signal: AbortSignal.timeout(15_000) });
+    if (!response.ok) throw new Error(`Publishing storage answered ${response.status}`);
+    const payload = (await response.json().catch(() => null)) as { result?: { key?: string }[]; result_info?: { cursor?: string; is_truncated?: boolean } } | null;
+    for (const object of payload?.result ?? []) if (object.key?.startsWith("hosts/")) found.push(object.key.slice("hosts/".length));
+    cursor = payload?.result_info?.is_truncated ? (payload.result_info.cursor ?? "") : "";
+    if (!cursor) break;
+  }
+  return found;
 }

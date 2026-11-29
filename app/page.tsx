@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { NewPageForm } from "@/components/new-page-form";
+import { OpenDocPicker } from "@/components/open-doc-picker";
+import { pickerConfig } from "@/lib/google/config";
 import type { Library } from "@/lib/page/types";
 import { createPage, listPages } from "@/lib/store";
 import { auditAction } from "@/lib/audit-request";
@@ -53,8 +55,17 @@ export default async function Home({
             <Link href="/" className="shrink-0 text-ink">
               Pages
             </Link>
+            <Link href="/orgs" className="shrink-0 hover:text-ink">
+              Organizations
+            </Link>
+            <Link href="/site/speed" className="shrink-0 hover:text-ink">
+              Speed
+            </Link>
             <Link href="/plan" className="shrink-0 hover:text-ink">
               Plan
+            </Link>
+            <Link href="/privacy" className="shrink-0 hover:text-ink">
+              Privacy
             </Link>
           </nav>
         </div>
@@ -113,7 +124,10 @@ export default async function Home({
                     <span className="block font-serif text-2xl tracking-tight">
                       {page.title}
                     </span>
-                    <span className="mt-1 block text-sm text-ink-soft">{page.path}</span>
+                    <span className="mt-1 block text-sm text-ink-soft">
+                      {page.path}
+                      {page.changed ? <span className="ml-3 border border-rule bg-paper-2 px-2 py-0.5 text-xs text-ink">Changed in Google Doc</span> : null}
+                    </span>
                   </Link>
                 </li>
               ))}
@@ -121,6 +135,7 @@ export default async function Home({
           ) : null}
 
           <NewPageForm action={createPageAction} />
+          {pickerConfig() && !showSampleNote ? <OpenDocPicker /> : null}
         </section>
       </main>
     </>
