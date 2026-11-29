@@ -65,7 +65,7 @@ export function InsertionLayer({
         return (
           <div
             key={slot.key}
-            className={`pointer-events-none absolute flex h-6 -translate-y-1/2 items-center justify-center pointer-coarse:h-10 ${
+            className={`pointer-events-none absolute flex h-6 -translate-y-1/2 items-center justify-center pointer-coarse:h-9 pointer-coarse:justify-end pointer-coarse:pr-1 ${
               active || slot.key === nearKey ? "opacity-100" : "opacity-0 focus-within:opacity-100 pointer-coarse:opacity-60"
             }`}
             style={{ top: slot.y, left: slot.left, width: Math.max(0, slot.right - slot.left) }}
@@ -80,7 +80,7 @@ export function InsertionLayer({
               aria-label={slot.label}
               aria-haspopup="menu"
               aria-expanded={active}
-              className={`relative flex h-6 w-6 items-center justify-center rounded-full bg-green text-base leading-none text-paper pointer-coarse:pointer-events-auto pointer-coarse:h-9 pointer-coarse:w-9 ${
+              className={`relative flex h-6 w-6 items-center justify-center rounded-full bg-green text-base leading-none text-paper pointer-coarse:pointer-events-auto pointer-coarse:h-8 pointer-coarse:w-8 ${
                 active || slot.key === nearKey ? "pointer-events-auto" : "pointer-events-none"
               }`}
               onClick={() => setOpenKey(active ? null : slot.key)}
