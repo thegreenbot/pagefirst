@@ -128,11 +128,13 @@ export async function getPage(ctx: ServiceContext, fileId: string): Promise<Page
     const google = googleFor(ctx);
     const doc = await google.fetchDocument(token, fileId);
     const page = parseDocument(doc, slugify(doc.title ?? ""));
+    // The "changed in the Doc" note is a convenience: a Doc opened through the Picker, or one this account
+    // can only view, may not answer the Drive metadata call, and that must not stop the page from opening.
     const drift = databaseConfigured()
       ? await changedInDoc(fileId, page.revisionId, async () => {
           const meta = await google.driveMeta!(token, fileId);
           return { modifiedTime: meta.modifiedTime, modifiedBy: meta.lastModifiedBy?.email ?? meta.lastModifiedBy?.name ?? null };
-        })
+        }).catch(() => null)
       : null;
     const suggestions = countSuggestions(doc);
     return { page, sample: false, ...(drift ? { changedInDoc: drift } : {}), ...(suggestions > 0 ? { pendingSuggestions: suggestions } : {}) };
