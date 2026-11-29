@@ -92,12 +92,12 @@ test("a list becomes bullets and a plain paragraph beside a list drops the inher
   assert.ok(insertProseRequests(bulleted, plain).some((r) => "deleteParagraphBullets" in r));
 });
 
-test("an image cannot be inserted live", async () => {
+test("an image cannot be inserted live without APP_URL", async () => {
   const google: DocsWriter = { fetchDocument: async () => blankDoc(), batchUpdate: async () => ({}) };
   const img: Prose = { kind: "prose", id: "i", tag: "img", image: { driveFileId: "f", alt: "" } };
   await assert.rejects(
     commitOpsLive(google, "t", "d", blankDoc(), [{ op: "insertProse", sectionId: "s_start", index: 0, node: img }]),
-    /does not support inserting images/,
+    /APP_URL is not set/,
   );
 });
 
@@ -387,4 +387,53 @@ test("removeNode on a section deletes from its break to the next break", () => {
 test("removeNode on the last section keeps the body's last newline, and the first section cannot go", () => {
   assert.deepEqual(removeRequests(sectionsDoc(), "s3"), [{ deleteContentRange: { range: { startIndex: 9, endIndex: 14 } } }]);
   assert.throws(() => removeRequests(sectionsDoc(), "s_start"), /first section/);
+});
+
+test("an uploaded image is inserted by URL into an empty paragraph and named over both indexes", () => {
+  const img: Prose = { kind: "prose", id: "i", tag: "img", image: { driveFileId: "m_abcd1234", alt: "Studio" } };
+  const requests = insertProseRequests(blankDoc(), { op: "insertProse", sectionId: "s_start", index: 0, node: img }, { mediaBase: "https://pagefirst.io/" });
+  assert.deepEqual(requests[0], { insertText: { text: "\n", location: { index: 1 } } });
+  assert.deepEqual(requests.find((r) => "insertInlineImage" in r), {
+    insertInlineImage: { uri: "https://pagefirst.io/api/media/m_abcd1234", location: { index: 1 } },
+  });
+  assert.deepEqual(requests[requests.length - 1], { createNamedRange: { name: "pg/node/i", range: { startIndex: 1, endIndex: 3 } } });
+});
+
+test("images need APP_URL and an uploaded image id", async () => {
+  const google: DocsWriter = { fetchDocument: async () => blankDoc(), batchUpdate: async () => ({}) };
+  const img = (id: string): Prose => ({ kind: "prose", id: "i", tag: "img", image: { driveFileId: id, alt: "" } });
+  const insert = (node: Prose): Op => ({ op: "insertProse", sectionId: "s_start", index: 0, node });
+  await assert.rejects(commitOpsLive(google, "t", "d", blankDoc(), [insert(img("m_abcd1234"))]), /APP_URL is not set/);
+  await assert.rejects(
+    commitOpsLive(google, "t", "d", blankDoc(), [insert(img("kix.123"))], { mediaBase: "https://pagefirst.io" }),
+    /only insert images uploaded in Pagefirst/,
+  );
+});
+
+test("setImage swaps the picture, and an alt-only change writes nothing", async () => {
+  const withImage = (): DocsDocument => ({
+    body: {
+      content: [
+        { startIndex: 0, endIndex: 1 },
+        { startIndex: 1, endIndex: 3, paragraph: { elements: [{ inlineObjectElement: { inlineObjectId: "kix.old" } }, { textRun: { content: "\n" } }] } },
+        para(3, ""),
+      ],
+    },
+    namedRanges: { "pg/node/i": { name: "pg/node/i", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 3 }] }] } },
+  });
+  const writes: string[] = [];
+  let doc = withImage();
+  const google: DocsWriter = {
+    fetchDocument: async () => doc,
+    batchUpdate: async (_t, _f, requests) => {
+      writes.push(Object.keys(requests[0])[0]);
+      if ("deleteContentRange" in requests[0]) doc = blankDoc();
+      return {};
+    },
+  };
+  const options = { mediaBase: "https://pagefirst.io" };
+  await commitOpsLive(google, "t", "d", withImage(), [{ op: "setImage", nodeId: "i", driveFileId: "kix.old", alt: "new alt" }], options);
+  assert.deepEqual(writes, []);
+  await commitOpsLive(google, "t", "d", withImage(), [{ op: "setImage", nodeId: "i", driveFileId: "m_zzzz9999", alt: "" }], options);
+  assert.deepEqual(writes, ["deleteContentRange", "insertText"]);
 });

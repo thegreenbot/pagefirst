@@ -28,6 +28,15 @@ export function findNode(doc: DocsDocument, id: string): Found {
   throw new Error(`Missing named range for ${id}`);
 }
 
+/** The section and position of a top-level node. */
+export function locateTopLevel(doc: DocsDocument, id: string): { sectionId: string; index: number } {
+  for (const section of parseDocument(doc).sections) {
+    const index = section.children.findIndex((child) => child.id === id);
+    if (index !== -1) return { sectionId: section.id, index };
+  }
+  throw new Error(`Missing named range for ${id}`);
+}
+
 function tableAt(doc: DocsDocument, index: number): DocsStructuralElement | undefined {
   return (doc.body?.content ?? []).find((el) => el.table && el.startIndex === index);
 }

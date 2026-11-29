@@ -29,7 +29,7 @@ function oneLine(text: string | undefined): string {
 }
 
 function paragraphsOf(node: Prose): ParagraphPlan[] {
-  if (node.tag === "img") throw new Error("Live commit does not support inserting images");
+  if (node.tag === "img") return [{ text: "", style: "NORMAL_TEXT" }]; // the picture itself is added after the paragraph
   if (node.tag === "ul" || node.tag === "ol") {
     const items = node.items && node.items.length > 0 ? node.items : [""];
     return items.map((item) => ({ text: oneLine(item), style: "NORMAL_TEXT", list: node.tag as "ul" | "ol" }));
@@ -172,7 +172,21 @@ function nameRequests(nodeId: string, start: number, plans: ParagraphPlan[]): ob
   return requests;
 }
 
-export function insertProseRequests(doc: DocsDocument, op: Extract<Op, { op: "insertProse" }>): object[] {
+/** Media ids of uploaded images. Docs fetches them from the app, so nothing else can be inserted. */
+const MEDIA_ID = /^m_[a-z0-9]{8}$/;
+
+export function imageUri(mediaBase: string | undefined, driveFileId: string): string {
+  if (!mediaBase) throw new Error("Live commit cannot insert images: APP_URL is not set, so Google cannot fetch them");
+  if (!MEDIA_ID.test(driveFileId)) throw new Error("Live commit can only insert images uploaded in Pagefirst");
+  return `${mediaBase.replace(/\/+$/, "")}/api/media/${driveFileId}`;
+}
+
+export function insertProseRequests(
+  doc: DocsDocument,
+  op: Extract<Op, { op: "insertProse" }>,
+  options: { mediaBase?: string } = {},
+): object[] {
+  const picture = op.node.tag === "img" ? imageUri(options.mediaBase, op.node.image?.driveFileId ?? "") : null;
   const plans = paragraphsOf(op.node);
   const at = insertionIndex(doc, op.sectionId, op.index);
   const anchor = anchorFor(doc, at);
@@ -181,6 +195,15 @@ export function insertProseRequests(doc: DocsDocument, op: Extract<Op, { op: "in
   const typed = anchor.trail
     ? plans.map((plan) => `${plan.text}\n`).join("")
     : `\n${plans.map((plan) => plan.text).join("\n")}`;
+  if (picture) {
+    // An empty paragraph first, then the picture inside it: the picture takes one index, so the range is two long.
+    return [
+      { insertText: { text: typed, location: { index: anchor.insertAt } } },
+      ...styleRequests(at, plans, anchor.inherits),
+      { insertInlineImage: { uri: picture, location: { index: at } } },
+      { createNamedRange: { name: `pg/node/${op.node.id}`, range: { startIndex: at, endIndex: at + 2 } } },
+    ];
+  }
   return [
     { insertText: { text: typed, location: { index: anchor.insertAt } } },
     ...styleRequests(at, plans, anchor.inherits),
