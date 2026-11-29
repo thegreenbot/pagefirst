@@ -1,4 +1,5 @@
 import { FIRST_SECTION_ID, parseDocument } from "@/lib/page/parse";
+import { createId } from "@/lib/page/types";
 import type { Block, DocsDocument, DocsStructuralElement, Op, Prose } from "@/lib/page/types";
 import { markRequests } from "./commit";
 
@@ -55,7 +56,7 @@ export function nodeBounds(doc: DocsDocument, nodeId: string): Span {
   return { start, end };
 }
 
-function sectionBreakBounds(doc: DocsDocument, sectionId: string): Span {
+export function sectionBreakBounds(doc: DocsDocument, sectionId: string): Span {
   const wanted = `pg/section/${sectionId}`;
   for (const [key, group] of Object.entries(doc.namedRanges ?? {})) {
     if (key !== wanted && group?.name !== wanted) continue;
@@ -288,4 +289,33 @@ export function fillBlockTable(table: DocsStructuralElement, block: Block): obje
     });
   }
   return requests;
+}
+
+/**
+ * A new section is a `---` paragraph named pg/section/<id>. It goes in front of the
+ * break of the section now at `index`, or at the end of the Doc when `index` is past the last.
+ * Before the first section there is no break to put it in front of.
+ */
+export function insertSectionRequests(doc: DocsDocument, op: Extract<Op, { op: "insertSection" }>): object[] {
+  const page = parseDocument(doc);
+  const count = page.sections.length;
+  const at = Math.min(Math.max(Number.isFinite(op.index) ? Math.trunc(op.index) : 0, 0), count);
+  if (at === 0) throw new Error("Live commit cannot add a section before the first one");
+  const id = op.id ?? createId("s");
+  let target: number;
+  if (at < count) {
+    target = sectionBreakBounds(doc, page.sections[at].id).start;
+  } else {
+    const els = doc.body?.content ?? [];
+    const last = els[els.length - 1];
+    if (!last?.paragraph || last.endIndex == null) throw new Error("Live commit cannot find the end of the Doc");
+    target = last.endIndex;
+  }
+  const anchor = anchorFor(doc, target);
+  const plans: ParagraphPlan[] = [{ text: "---", style: "NORMAL_TEXT" }];
+  return [
+    { insertText: { text: anchor.trail ? "---\n" : "\n---", location: { index: anchor.insertAt } } },
+    ...styleRequests(target, plans, anchor.inherits),
+    { createNamedRange: { name: `pg/section/${id}`, range: { startIndex: target, endIndex: target + 4 } } },
+  ];
 }

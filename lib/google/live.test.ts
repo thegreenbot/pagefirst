@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { insertSectionRequests } from "./insert";
 import { removeRequests, setBlockOptionsRequests, setTagRequests } from "./edit";
 import { commitOpsLive, foldInserts, type DocsWriter } from "./live";
 import { fillBlockTable, findInsertedTable, insertBlockTable, insertProseRequests } from "./insert";
@@ -337,4 +338,51 @@ test("typing formatted text into a block inserted in the same commit is folded i
   ]);
   assert.equal(folded.length, 1);
   assert.deepEqual((folded[0] as { block: Block }).block.rows[0][0].children[0].marks, [{ type: "bold", start: 0, end: 4 }]);
+/** Three sections: A, then --- B, then --- C. */
+function sectionsDoc(): DocsDocument {
+  return {
+    body: {
+      content: [
+        { startIndex: 0, endIndex: 1 },
+        para(1, "A"),
+        para(3, "---"),
+        para(7, "B"),
+        para(9, "---"),
+        para(13, "C"),
+      ],
+    },
+    namedRanges: {
+      "pg/section/s2": { name: "pg/section/s2", namedRanges: [{ ranges: [{ startIndex: 3, endIndex: 7 }] }] },
+      "pg/section/s3": { name: "pg/section/s3", namedRanges: [{ ranges: [{ startIndex: 9, endIndex: 13 }] }] },
+    },
+  };
+}
+
+test("insertSection puts a named --- paragraph in front of the break it displaces", () => {
+  const requests = insertSectionRequests(sectionsDoc(), { op: "insertSection", index: 1, id: "new" });
+  assert.deepEqual(requests[0], { insertText: { text: "---\n", location: { index: 3 } } });
+  assert.deepEqual(requests[requests.length - 1], {
+    createNamedRange: { name: "pg/section/new", range: { startIndex: 3, endIndex: 7 } },
+  });
+});
+
+test("insertSection past the last section appends at the end of the Doc", () => {
+  const requests = insertSectionRequests(sectionsDoc(), { op: "insertSection", index: 3, id: "new" });
+  assert.deepEqual(requests[0], { insertText: { text: "\n---", location: { index: 14 } } });
+  assert.deepEqual(requests[requests.length - 1], {
+    createNamedRange: { name: "pg/section/new", range: { startIndex: 15, endIndex: 19 } },
+  });
+});
+
+test("insertSection before the first section is refused", () => {
+  assert.throws(() => insertSectionRequests(sectionsDoc(), { op: "insertSection", index: 0 }), /before the first/);
+});
+
+test("removeNode on a section deletes from its break to the next break", () => {
+  assert.deepEqual(removeRequests(sectionsDoc(), "s2"), [{ deleteContentRange: { range: { startIndex: 3, endIndex: 9 } } }]);
+});
+
+test("removeNode on the last section keeps the body's last newline, and the first section cannot go", () => {
+  assert.deepEqual(removeRequests(sectionsDoc(), "s3"), [{ deleteContentRange: { range: { startIndex: 9, endIndex: 14 } } }]);
+  assert.throws(() => removeRequests(sectionsDoc(), "s_start"), /first section/);
 });
