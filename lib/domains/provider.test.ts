@@ -57,6 +57,12 @@ test("add registers the hostname with HTTP DV and returns the CNAME and ownershi
   assert.deepEqual(calls[0]!.body, { hostname: "www.acme.com", ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } } });
 });
 
+test("add accepts a 201 Created answer", async () => {
+  const { impl } = fakeFetch(() => ({ status: 201, body: { result: { id: "ch-2", status: "pending", ssl: { status: "initializing" } } } }));
+  const added = await createCloudflareSaasProvider(config, impl).add("www.acme.com", "tok");
+  assert.equal(added.ref, "ch-2");
+});
+
 test("a retry of an already registered hostname finds the existing one", async () => {
   const { impl } = fakeFetch((call) =>
     call.method === "POST" ? { status: 409 } : { status: 200, body: { result: [{ id: "ch-9", status: "pending", ssl: { status: "pending_validation" } }] } },
