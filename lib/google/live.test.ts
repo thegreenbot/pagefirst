@@ -1,0 +1,308 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { removeRequests, setBlockOptionsRequests, setTagRequests } from "./edit";
+import { commitOpsLive, foldInserts, type DocsWriter } from "./live";
+import { fillBlockTable, findInsertedTable, insertBlockTable, insertProseRequests } from "./insert";
+import type { Block, DocsDocument, DocsStructuralElement, Op, Prose } from "@/lib/page/types";
+
+function para(startIndex: number, text: string, extra: Partial<NonNullable<DocsStructuralElement["paragraph"]>> = {}): DocsStructuralElement {
+  return {
+    startIndex,
+    endIndex: startIndex + text.length + 1,
+    paragraph: { elements: [{ textRun: { content: `${text}\n` } }], ...extra },
+  };
+}
+
+/** A new Doc: the opening section break and one empty paragraph. */
+function blankDoc(): DocsDocument {
+  return { documentId: "d", revisionId: "r", title: "T", body: { content: [{ startIndex: 0, endIndex: 1 }, para(1, "")] } };
+}
+
+/** An h1 at 1..7, a table at 7..30 and a closing empty paragraph. */
+function docWithTable(): DocsDocument {
+  return {
+    body: {
+      content: [
+        { startIndex: 0, endIndex: 1 },
+        para(1, "Title"),
+        {
+          startIndex: 7,
+          endIndex: 30,
+          table: { rows: [{ tableCells: [{ content: [para(9, "hero")] }] }] },
+        },
+        para(30, ""),
+      ],
+    },
+    namedRanges: {
+      "pg/node/h": { name: "pg/node/h", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 7 }] }] },
+      "pg/node/t": { name: "pg/node/t", namedRanges: [{ ranges: [{ startIndex: 7, endIndex: 30 }] }] },
+    },
+  };
+}
+
+const prose = (id: string, text: string, tag: Prose["tag"] = "p"): Prose => ({ kind: "prose", id, tag, text });
+
+test("insertProse into a new Doc types the paragraph in front of the empty one and names it", () => {
+  const op: Extract<Op, { op: "insertProse" }> = { op: "insertProse", sectionId: "s_start", index: 0, node: prose("n1", "Hello", "h1") };
+  assert.deepEqual(insertProseRequests(blankDoc(), op), [
+    { insertText: { text: "Hello\n", location: { index: 1 } } },
+    {
+      updateParagraphStyle: {
+        range: { startIndex: 1, endIndex: 7 },
+        paragraphStyle: { namedStyleType: "HEADING_1" },
+        fields: "namedStyleType",
+      },
+    },
+    { createNamedRange: { name: "pg/node/n1", range: { startIndex: 1, endIndex: 7 } } },
+  ]);
+});
+
+test("insertProse at the end of a section after a table goes at the end of the paragraph that follows it", () => {
+  const op: Extract<Op, { op: "insertProse" }> = { op: "insertProse", sectionId: "s_start", index: 2, node: prose("n2", "Bye") };
+  const requests = insertProseRequests(docWithTable(), op);
+  assert.deepEqual(requests[0], { insertText: { text: "Bye\n", location: { index: 30 } } });
+});
+
+test("insertProse before a table puts the paragraph at the end of the paragraph before it", () => {
+  const doc = docWithTable();
+  const op: Extract<Op, { op: "insertProse" }> = { op: "insertProse", sectionId: "s_start", index: 1, node: prose("n3", "Mid") };
+  const requests = insertProseRequests(doc, op);
+  assert.deepEqual(requests[0], { insertText: { text: "\nMid", location: { index: 6 } } });
+  assert.deepEqual(requests[requests.length - 1], {
+    createNamedRange: { name: "pg/node/n3", range: { startIndex: 7, endIndex: 11 } },
+  });
+});
+
+test("a list becomes bullets and a plain paragraph beside a list drops the inherited bullet", () => {
+  const list: Prose = { kind: "prose", id: "l", tag: "ul", items: ["a", "bb"] };
+  const op: Extract<Op, { op: "insertProse" }> = { op: "insertProse", sectionId: "s_start", index: 0, node: list };
+  const requests = insertProseRequests(blankDoc(), op) as { createParagraphBullets?: unknown; createNamedRange?: unknown }[];
+  assert.equal((requests[0] as { insertText: { text: string } }).insertText.text, "a\nbb\n");
+  assert.deepEqual(requests.find((r) => r.createParagraphBullets)?.createParagraphBullets, {
+    range: { startIndex: 1, endIndex: 6 },
+    bulletPreset: "BULLET_DISC_CIRCLE_SQUARE",
+  });
+  assert.equal(requests.filter((r) => r.createNamedRange).length, 2);
+
+  const bulleted = blankDoc();
+  bulleted.body!.content![1] = para(1, "x", { bullet: { listId: "kix.l" } });
+  bulleted.namedRanges = { "pg/node/x": { name: "pg/node/x", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 3 }] }] } };
+  const plain: Extract<Op, { op: "insertProse" }> = { op: "insertProse", sectionId: "s_start", index: 0, node: prose("p", "hi") };
+  assert.ok(insertProseRequests(bulleted, plain).some((r) => "deleteParagraphBullets" in r));
+});
+
+test("an image cannot be inserted live", async () => {
+  const google: DocsWriter = { fetchDocument: async () => blankDoc(), batchUpdate: async () => ({}) };
+  const img: Prose = { kind: "prose", id: "i", tag: "img", image: { driveFileId: "f", alt: "" } };
+  await assert.rejects(
+    commitOpsLive(google, "t", "d", blankDoc(), [{ op: "insertProse", sectionId: "s_start", index: 0, node: img }]),
+    /does not support inserting images/,
+  );
+});
+
+test("foldInserts writes typing into a new paragraph into the insert", () => {
+  const ops: Op[] = [
+    { op: "insertProse", sectionId: "s_start", index: 0, node: prose("n", "") },
+    { op: "replaceText", nodeId: "n", text: "a" },
+    { op: "replaceText", nodeId: "n", text: "ab" },
+    { op: "setTag", nodeId: "n", tag: "h2" },
+    { op: "replaceText", nodeId: "other", text: "keep" },
+  ];
+  const folded = foldInserts(ops);
+  assert.equal(folded.length, 2);
+  assert.deepEqual((folded[0] as { node: Prose }).node, { kind: "prose", id: "n", tag: "h2", text: "ab" });
+  assert.deepEqual(ops[0], { op: "insertProse", sectionId: "s_start", index: 0, node: prose("n", "") });
+});
+
+function columns(): Block {
+  return {
+    kind: "block",
+    id: "b",
+    name: "columns",
+    options: ["contained"],
+    rows: [
+      [
+        { id: "c1", children: [prose("p1", "Left")] },
+        { id: "c2", children: [prose("p2", "Right", "h3"), prose("p3", "more")] },
+      ],
+    ],
+  };
+}
+
+test("insertBlock makes a 2 x 2 table where the next paragraph is", () => {
+  const { requests, from } = insertBlockTable(blankDoc(), { op: "insertBlock", sectionId: "s_start", index: 0, block: columns() });
+  assert.equal(from, 1);
+  assert.deepEqual(requests, [{ insertTable: { rows: 2, columns: 2, location: { index: 1 } } }]);
+});
+
+test("fillBlockTable writes cells from the highest index down, names every node and merges the header", () => {
+  // The Doc after step one: the table starts at 2, the label cell at 5, then the two body cells.
+  const table: DocsStructuralElement = {
+    startIndex: 2,
+    endIndex: 14,
+    table: {
+      rows: [
+        { tableCells: [{ content: [para(5, "")] }, { content: [para(7, "")] }] },
+        { tableCells: [{ content: [para(10, "")] }, { content: [para(12, "")] }] },
+      ],
+    },
+  };
+  const requests = fillBlockTable(table, columns()) as { insertText?: { location: { index: number }; text: string }; createNamedRange?: { name: string; range: object } }[];
+  const inserts = requests.filter((r) => r.insertText).map((r) => [r.insertText!.location.index, r.insertText!.text]);
+  assert.deepEqual(inserts, [
+    [12, "Right\nmore"],
+    [10, "Left"],
+    [5, "columns (contained)"],
+  ]);
+  const names = requests.filter((r) => r.createNamedRange).map((r) => [r.createNamedRange!.name, r.createNamedRange!.range]);
+  assert.deepEqual(names, [
+    ["pg/node/b", { startIndex: 2, endIndex: 14 }],
+    ["pg/node/p2", { startIndex: 12, endIndex: 18 }],
+    ["pg/node/p3", { startIndex: 18, endIndex: 23 }],
+    ["pg/node/p1", { startIndex: 10, endIndex: 15 }],
+  ]);
+  assert.deepEqual(requests[requests.length - 1], {
+    mergeTableCells: {
+      tableRange: {
+        tableCellLocation: { tableStartLocation: { index: 2 }, rowIndex: 0, columnIndex: 0 },
+        rowSpan: 1,
+        columnSpan: 2,
+      },
+    },
+  });
+});
+
+test("findInsertedTable returns the first table at or after the insertion point", () => {
+  assert.equal(findInsertedTable(docWithTable(), 7).startIndex, 7);
+  assert.throws(() => findInsertedTable(blankDoc(), 1), /could not find the table/);
+});
+
+test("commitOpsLive refetches between inserts so the second lands on real indexes", async () => {
+  const calls: string[] = [];
+  let doc = blankDoc();
+  const google: DocsWriter = {
+    fetchDocument: async () => {
+      calls.push("fetch");
+      return doc;
+    },
+    batchUpdate: async (_t, _f, requests) => {
+      calls.push(`write:${Object.keys(requests[0])[0]}`);
+      // Pretend Google applied it: the new paragraph shifts the empty one down.
+      doc = { ...doc, body: { content: [{ startIndex: 0, endIndex: 1 }, para(1, "A"), para(3, "")] }, namedRanges: { "pg/node/a": { name: "pg/node/a", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 3 }] }] } } };
+      return {};
+    },
+  };
+  await commitOpsLive(google, "t", "d", blankDoc(), [
+    { op: "insertProse", sectionId: "s_start", index: 0, node: prose("a", "A") },
+    { op: "insertProse", sectionId: "s_start", index: 1, node: prose("b", "B") },
+  ]);
+  assert.deepEqual(calls, ["write:insertText", "fetch", "write:insertText"]);
+});
+
+/** A Doc with a heading, a paragraph and a bulleted item, all named. */
+function editDoc(): DocsDocument {
+  return {
+    body: {
+      content: [
+        { startIndex: 0, endIndex: 1 },
+        para(1, "Title"),
+        para(7, "Body"),
+        para(12, "Item", { bullet: { listId: "kix.ul" } }),
+        para(17, ""),
+      ],
+    },
+    namedRanges: {
+      "pg/node/h": { name: "pg/node/h", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 7 }] }] },
+      "pg/node/p": { name: "pg/node/p", namedRanges: [{ ranges: [{ startIndex: 7, endIndex: 12 }] }] },
+      "pg/node/l": { name: "pg/node/l", namedRanges: [{ ranges: [{ startIndex: 12, endIndex: 17 }] }] },
+    },
+  };
+}
+
+test("removeNode deletes the paragraph including its newline", () => {
+  assert.deepEqual(removeRequests(editDoc(), "p"), [{ deleteContentRange: { range: { startIndex: 7, endIndex: 12 } } }]);
+});
+
+test("removeNode keeps the body's last newline", () => {
+  const doc = editDoc();
+  doc.body!.content!.pop();
+  assert.deepEqual(removeRequests(doc, "l"), [{ deleteContentRange: { range: { startIndex: 12, endIndex: 16 } } }]);
+});
+
+test("setTag restyles a paragraph and lifts a list item out of its list", () => {
+  assert.deepEqual(setTagRequests(editDoc(), "p", "h2"), [
+    {
+      updateParagraphStyle: {
+        range: { startIndex: 7, endIndex: 12 },
+        paragraphStyle: { namedStyleType: "HEADING_2" },
+        fields: "namedStyleType",
+      },
+    },
+  ]);
+  const toP = setTagRequests(editDoc(), "l", "p");
+  assert.deepEqual(toP[0], { deleteParagraphBullets: { range: { startIndex: 12, endIndex: 17 } } });
+  const toList = setTagRequests(editDoc(), "p", "ol") as { createParagraphBullets?: { bulletPreset: string } }[];
+  assert.equal(toList[1].createParagraphBullets?.bulletPreset, "NUMBERED_DECIMAL_ALPHA_ROMAN");
+});
+
+test("setBlockOptions rewrites the label cell", () => {
+  const doc: DocsDocument = {
+    body: {
+      content: [
+        { startIndex: 0, endIndex: 1 },
+        { startIndex: 1, endIndex: 40, table: { rows: [{ tableCells: [{ content: [para(4, "columns (contained)")] }] }] } },
+        para(40, ""),
+      ],
+    },
+    namedRanges: { "pg/node/t": { name: "pg/node/t", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 40 }] }] } },
+  };
+  assert.deepEqual(setBlockOptionsRequests(doc, "t", ["highlight"]), [
+    { deleteContentRange: { range: { startIndex: 4, endIndex: 23 } } },
+    { insertText: { text: "columns (highlight)", location: { index: 4 } } },
+  ]);
+});
+
+test("foldInserts drops a node inserted and removed in the same commit", () => {
+  const folded = foldInserts([
+    { op: "insertProse", sectionId: "s_start", index: 0, node: prose("n", "x") },
+    { op: "removeNode", nodeId: "n" },
+  ]);
+  assert.deepEqual(folded, []);
+});
+
+test("moveNode takes the paragraph out and writes it back at the new index", async () => {
+  let doc = editDoc();
+  const writes: string[] = [];
+  const google: DocsWriter = {
+    fetchDocument: async () => doc,
+    batchUpdate: async (_t, _f, requests) => {
+      writes.push(Object.keys(requests[0])[0]);
+      if ("deleteContentRange" in requests[0]) {
+        // After the delete: Title, Item, empty.
+        doc = {
+          body: { content: [{ startIndex: 0, endIndex: 1 }, para(1, "Title"), para(7, "Item", { bullet: { listId: "kix.ul" } }), para(12, "")] },
+          namedRanges: {
+            "pg/node/h": { name: "pg/node/h", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 7 }] }] },
+            "pg/node/l": { name: "pg/node/l", namedRanges: [{ ranges: [{ startIndex: 7, endIndex: 12 }] }] },
+          },
+        };
+      }
+      return {};
+    },
+  };
+  await commitOpsLive(google, "t", "d", editDoc(), [{ op: "moveNode", nodeId: "p", toSectionId: "s_start", index: 2 }]);
+  assert.deepEqual(writes, ["deleteContentRange", "insertText"]);
+});
+
+test("moveNode refuses before removing anything when the node holds an image", async () => {
+  const doc = editDoc();
+  doc.body!.content![2] = { startIndex: 7, endIndex: 9, paragraph: { elements: [{ inlineObjectElement: { inlineObjectId: "kix.img" } }, { textRun: { content: "\n" } }] } };
+  doc.namedRanges!["pg/node/p"] = { name: "pg/node/p", namedRanges: [{ ranges: [{ startIndex: 7, endIndex: 9 }] }] };
+  const writes: unknown[] = [];
+  const google: DocsWriter = { fetchDocument: async () => doc, batchUpdate: async (_t, _f, r) => writes.push(r) };
+  await assert.rejects(
+    commitOpsLive(google, "t", "d", doc, [{ op: "moveNode", nodeId: "p", toSectionId: "s_start", index: 0 }]),
+    /does not support moving images/,
+  );
+  assert.equal(writes.length, 0);
+});

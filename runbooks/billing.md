@@ -11,7 +11,7 @@ In *Product catalogue → Add product*, create two products with **recurring** p
 | Product | Monthly price | Yearly price | Env vars |
 | --- | --- | --- | --- |
 | Pagefirst Pro | $9 / seat / month | $90 / seat / year | `STRIPE_PRICE_PRO_MONTH`, `STRIPE_PRICE_PRO_YEAR` |
-| Pagefirst Team | your price, 3-seat minimum is enforced by the app | your price | `STRIPE_PRICE_TEAM_MONTH`, `STRIPE_PRICE_TEAM_YEAR` |
+| Pagefirst Team | $8 / seat / month (3-seat minimum, enforced by the app) | $80 / seat / year | `STRIPE_PRICE_TEAM_MONTH`, `STRIPE_PRICE_TEAM_YEAR` |
 
 Open each price and copy its id (`price_...`). Enterprise is sold by contract; set that organization's plan with an operator script, not Stripe.
 
