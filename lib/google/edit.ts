@@ -1,6 +1,6 @@
 import { parseDocument } from "@/lib/page/parse";
 import type { Block, DocsDocument, DocsStructuralElement, Node, ProseTag } from "@/lib/page/types";
-import { nodeBounds } from "./insert";
+import { nodeBounds, sectionBreakBounds } from "./insert";
 
 /**
  * Live commit of edits to nodes already in the Doc: removeNode, setTag and
@@ -49,7 +49,23 @@ function cellContaining(doc: DocsDocument, start: number, end: number): DocsStru
   return null;
 }
 
+/** A section goes from its `---` break to the next break, or to the end of the Doc. */
+function removeSectionRequests(doc: DocsDocument, sectionId: string): object[] {
+  const sections = parseDocument(doc).sections;
+  const at = sections.findIndex((section) => section.id === sectionId);
+  if (at === 0) throw new Error("Live commit cannot remove the first section");
+  const start = sectionBreakBounds(doc, sectionId).start;
+  const els = doc.body?.content ?? [];
+  const endIndex =
+    at < sections.length - 1
+      ? sectionBreakBounds(doc, sections[at + 1].id).start
+      : (els[els.length - 1]?.endIndex ?? start + 1) - 1; // the body's last newline stays
+  if (endIndex <= start) return [];
+  return [{ deleteContentRange: { range: { startIndex: start, endIndex } } }];
+}
+
 export function removeRequests(doc: DocsDocument, nodeId: string): object[] {
+  if (parseDocument(doc).sections.some((section) => section.id === nodeId)) return removeSectionRequests(doc, nodeId);
   findNode(doc, nodeId);
   const { start, end } = nodeBounds(doc, nodeId);
   const els = doc.body?.content ?? [];

@@ -226,8 +226,12 @@ function op(value: unknown, path: string): Op {
         node: prose(raw.node, at("node")),
       };
     case "insertSection":
-      onlyKeys(raw, path, ["op", "index"]);
-      return { op: "insertSection", index: index(raw.index, at("index")) };
+      onlyKeys(raw, path, ["op", "index", "id"]);
+      return {
+        op: "insertSection",
+        index: index(raw.index, at("index")),
+        ...(raw.id === undefined ? {} : { id: id(raw.id, at("id")) }),
+      };
     case "removeNode":
       onlyKeys(raw, path, ["op", "nodeId"]);
       return { op: "removeNode", nodeId: id(raw.nodeId, at("nodeId")) };

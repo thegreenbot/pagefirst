@@ -1,6 +1,6 @@
 import { buildAdoptRequests, buildCommitRequests } from "@/lib/google/commit";
 import { removeRequests, setBlockOptionsRequests, findNode, setTagRequests } from "@/lib/google/edit";
-import { fillBlockTable, findInsertedTable, insertBlockTable, insertProseRequests } from "@/lib/google/insert";
+import { fillBlockTable, findInsertedTable, insertBlockTable, insertProseRequests, insertSectionRequests } from "@/lib/google/insert";
 import type { DocsDocument, Op, Prose } from "@/lib/page/types";
 
 /** The slice of the Google client a live commit needs. */
@@ -14,6 +14,7 @@ const SUPPORTED = new Set<string>([
   "setMetadata",
   "insertProse",
   "insertBlock",
+  "insertSection",
   "removeNode",
   "setTag",
   "setBlockOptions",
@@ -149,6 +150,8 @@ export async function commitOpsLive(google: DocsWriter, token: string, fileId: s
     };
     if (op.op === "insertProse" || op.op === "insertBlock") {
       await insert(op);
+    } else if (op.op === "insertSection") {
+      await write(await attempt((d) => insertSectionRequests(d, op)));
     } else if (op.op === "removeNode") {
       await write(await attempt((d) => removeRequests(d, op.nodeId)));
     } else if (op.op === "setTag") {

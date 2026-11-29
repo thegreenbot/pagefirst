@@ -151,7 +151,7 @@ function applyOp(page: Page, op: Op): void {
     }
     case "insertSection":
       page.sections.splice(clampIndex(op.index, page.sections.length), 0, {
-        id: createId("s"),
+        id: op.id ?? createId("s"),
         style: [],
         children: [],
       });
