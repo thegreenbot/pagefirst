@@ -10,6 +10,10 @@ updates:
     labels:
       - "kind:chore"
       - "area:security"
+    ignore:
+      # Types follow the Node 22 runtime, so only minor and patch updates.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-minor-and-patch:
         update-types:
