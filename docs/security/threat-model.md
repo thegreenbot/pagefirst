@@ -10,8 +10,8 @@ Last reviewed: 2026-11-27. Review it whenever a route, an OAuth scope, a stored 
 | --- | --- | --- |
 | Google OAuth grant | With Postgres configured: refresh and access tokens sealed (AES-256-GCM) in `google_tokens`; the browser holds only an opaque session id. Without it: the legacy `pf_access` cookie, 1 hour | Reads and writes the user's Docs. Scopes: identity, `documents`, `drive.file` (`lib/google/oauth.ts`). |
 | Doc contents | Google; parsed in memory per request | The user's writing. Also untrusted input to the editor and published HTML. |
-| Cloudflare API token | `CLOUDFLARE_API_TOKEN` in the deployment environment | Deploys the public site. |
-| Published site | Cloudflare Pages project `page-first` | Public face of every published page. |
+| R2 API token | `R2_API_TOKEN` in the deployment environment, scoped to the sites bucket | Writes published pages. |
+| Published site | R2 bucket, one `sites/<siteId>/` folder per account, served by one Worker | Public face of every published page. |
 | Uploaded media | Postgres `media` table when `DATABASE_URL` is set, else process memory (`lib/media.ts`) | User images, served from `/api/media/[id]`. |
 | Future API keys and refresh tokens | Not built yet (#16, #36) | Act for a user without a browser. |
 | CI and release pipeline | GitHub Actions | Builds what ships. |
@@ -63,8 +63,8 @@ Last reviewed: 2026-11-27. Review it whenever a route, an OAuth scope, a stored 
 
 | Threat | Current control | Gap | Issue |
 | --- | --- | --- | --- |
-| One user overwrites or removes another user's published pages | Public publish requires a Google session and an email on `PUBLISH_ALLOWLIST`; each deploy carries the site's other pages forward | All allowed publishers still share one Pages project, and concurrent publishes can race | #85 |
-| Cloudflare token misuse | Token only in the deployment environment; error bodies are discarded | Token scope is not documented or enforced | #85 |
+| One user overwrites or removes another user's published pages | Each account publishes only into its own `sites/<siteId>/` folder in R2, resolved from the signed-in owner; a publish writes that site's files only. A test covers two accounts publishing the same path | None known | #85, #94 |
+| Storage token misuse | `R2_API_TOKEN` is scoped to the sites bucket only, lives only in the deployment environment, and error bodies are discarded | Rotation steps in `runbooks/secret-rotation.md` | #94 |
 | Script in published pages | Text is escaped at render | No CSP for published pages | #19 |
 | Published preview lost or served by the wrong instance | Postgres `previews` table with the revision id it was rendered from | Memory only when no database is configured | #18 (done) |
 

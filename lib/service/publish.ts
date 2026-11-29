@@ -1,8 +1,5 @@
-import { fetchGoogleIdentity } from "@/lib/google/userinfo";
 import type { PublishResult } from "@/lib/page/types";
 import { renderPageHtml } from "@/lib/page/render";
-import { mayPublishPublicly } from "@/lib/publish/allowlist";
-import { uploadToCloudflare } from "@/lib/publish/cloudflare";
 import { encodeMissing, planImages, recordSiteRenditions, siteHasRenditions } from "@/lib/publish/images";
 import { readPreviewAsset, savePreview, savePreviewAssets } from "@/lib/publish/preview";
 import { publishToSite, siteHostname, sitePublishingEnabled } from "@/lib/publish/sites";
@@ -134,22 +131,8 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
     }
   }
 
-  // Stopgap until R2 is configured: one shared Pages project, allow-listed accounts only (#85).
-  const identity = await fetchGoogleIdentity(ctx.googleToken);
-  if (!mayPublishPublicly(identity?.email ?? null)) {
-    response.warning = "Public publishing is limited to approved accounts for now. Your preview is ready.";
-    return audit("denied", "public:not_allowed");
-  }
-
-  try {
-    const url = await uploadToCloudflare(payload.page.path, html);
-    if (url) {
-      response.url = url;
-      if (!payload.sample) await snapshotPage(ctx, googleFor(ctx), payload.page, "publish", { importId: options.importId });
-    } else response.warning = "Cloudflare did not return a page address.";
-  } catch (error) {
-    response.warning = error instanceof Error ? error.message : "Cloudflare upload failed";
-  }
-  return audit(response.url ? "ok" : "error", response.url ? "public" : "public:upload_failed");
+  // Public publishing needs R2 and a publish domain; without them the preview is all there is (#94).
+  response.warning = "Public publishing isn't set up on this instance. Your preview is ready.";
+  return audit("denied", "public:not_configured");
 }
 

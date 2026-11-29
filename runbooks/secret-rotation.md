@@ -5,7 +5,7 @@ Pagefirst's secrets live only in the deployment environment (and, for Terraform,
 | Secret | Where it is used | Where it lives |
 | --- | --- | --- |
 | `GOOGLE_CLIENT_SECRET` | OAuth code exchange | Deployment environment |
-| `CLOUDFLARE_API_TOKEN` | Publishing to Cloudflare | Deployment environment |
+| `R2_API_TOKEN` | Publishing to R2 | Deployment environment |
 | Token-encryption key (planned) | Encrypting stored refresh tokens | Deployment environment |
 | `CURSOR_TOKEN` | `infra/git-flow` Terraform | Operator's shell only |
 
@@ -16,10 +16,10 @@ Pagefirst's secrets live only in the deployment environment (and, for Terraform,
 3. Sign in on the deployed app to confirm the exchange works.
 4. Back in the console, disable the old secret, wait an hour for in-flight exchanges, then delete it.
 
-## `CLOUDFLARE_API_TOKEN`
+## `R2_API_TOKEN`
 
-1. Cloudflare dashboard → *My Profile → API Tokens* → **Create token** with the same permissions as the current one (Pages edit on the publishing account only).
-2. Set it as `CLOUDFLARE_API_TOKEN` in the deployment environment and redeploy.
+1. Cloudflare dashboard → *R2 → Manage API tokens* → **Create API token** with Object Read & Write on the sites bucket only.
+2. Set it as `R2_API_TOKEN` in the deployment environment and redeploy.
 3. Publish a test page to confirm.
 4. Roll or delete the old token.
 
