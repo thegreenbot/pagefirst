@@ -1,3 +1,4 @@
+import { sameMarks } from "./marks";
 import type { Block, DocsDocument, Node, Page, Prose, ProseTag, Section } from "./types";
 
 /**
@@ -145,7 +146,7 @@ function proseText(node: Prose): string {
 }
 
 function sameProse(a: Prose, b: Prose): boolean {
-  return a.tag === b.tag && proseText(a) === proseText(b) && sameImage(a.image, b.image) && sameList(a.items, b.items);
+  return a.tag === b.tag && proseText(a) === proseText(b) && sameMarks(proseText(a), a.marks, b.marks) && sameImage(a.image, b.image) && sameList(a.items, b.items);
 }
 
 function cellText(children: readonly Prose[]): string {
@@ -167,7 +168,7 @@ function diffProse(change: PageChange[], base: Prose, next: Prose): void {
   }
   const before = proseText(base);
   const after = proseText(next);
-  if (before !== after || !sameList(base.items, next.items)) {
+  if (before !== after || !sameList(base.items, next.items) || !sameMarks(after, base.marks, next.marks)) {
     change.push({ kind: "prose.text", nodeId: next.id, before, after, diff: textDiff(before, after) });
   }
 }

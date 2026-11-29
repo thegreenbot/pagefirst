@@ -68,7 +68,7 @@ function settleDelete(ctx: Ctx, unit: string, nodeId: string | undefined, base: 
 }
 
 function proseFields(node: Prose) {
-  return { tag: node.tag, text: { text: node.text ?? null, items: node.items ?? null }, image: node.image ?? null };
+  return { tag: node.tag, text: { text: node.text ?? null, items: node.items ?? null, ...(node.marks?.length ? { marks: node.marks } : {}) }, image: node.image ?? null };
 }
 
 function mergeProse(ctx: Ctx, base: Prose | undefined, doc: Prose, draft: Prose): Prose {
@@ -82,6 +82,7 @@ function mergeProse(ctx: Ctx, base: Prose | undefined, doc: Prose, draft: Prose)
   const out: Prose = { kind: "prose", id, tag: tag as Prose["tag"] };
   if (text?.text !== null && text?.text !== undefined) out.text = text.text;
   if (text?.items) out.items = [...text.items];
+  if (text?.marks) out.marks = text.marks.map((mark) => ({ ...mark }));
   if (image) out.image = { ...image };
   return out;
 }

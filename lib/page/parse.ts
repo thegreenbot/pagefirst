@@ -1,7 +1,9 @@
+import { normalizeMarks } from "./marks";
 import { createId, isSafeId } from "./types";
 import type {
   Block,
   Cell,
+  Mark,
   DocsDocument,
   DocsStructuralElement,
   Page,
@@ -189,14 +191,37 @@ function listIsOrdered(group: DocsStructuralElement[]): boolean {
   });
 }
 
+/** Bold, italic and links of a paragraph's text runs, as offsets into its visible text. */
+function paragraphMarks(el: DocsStructuralElement, text: string): Mark[] {
+  const marks: Mark[] = [];
+  let at = 0;
+  for (const part of el.paragraph?.elements ?? []) {
+    const content = part.textRun?.content;
+    if (!content) continue;
+    const start = at;
+    const end = Math.min(text.length, at + content.length);
+    at += content.length;
+    const style = part.textRun?.textStyle;
+    if (!style || end <= start) continue;
+    if (style.bold) marks.push({ type: "bold", start, end });
+    if (style.italic) marks.push({ type: "italic", start, end });
+    const url = style.link?.url;
+    if (url) marks.push({ type: "link", start, end, href: url });
+  }
+  return normalizeMarks(text, marks);
+}
+
 function parseParagraph(doc: DocsDocument, el: DocsStructuralElement, specs: Spec[]): Prose {
   const id = nodeId(doc, [el]);
   pushSpec(specs, `pg/node/${id}`, el);
+  const text = visibleText(el);
+  const marks = paragraphMarks(el, text);
   return {
     kind: "prose",
     id,
     tag: headingTag(el.paragraph?.paragraphStyle?.namedStyleType),
-    text: visibleText(el),
+    text,
+    ...(marks.length > 0 ? { marks } : {}),
   };
 }
 

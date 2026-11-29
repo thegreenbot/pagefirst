@@ -80,7 +80,9 @@ export function InsertionLayer({
               aria-label={slot.label}
               aria-haspopup="menu"
               aria-expanded={active}
-              className="pointer-events-auto relative flex h-6 w-6 items-center justify-center rounded-full bg-green text-base leading-none text-paper pointer-coarse:h-9 pointer-coarse:w-9"
+              className={`relative flex h-6 w-6 items-center justify-center rounded-full bg-green text-base leading-none text-paper pointer-coarse:pointer-events-auto pointer-coarse:h-9 pointer-coarse:w-9 ${
+                active || slot.key === nearKey ? "pointer-events-auto" : "pointer-events-none"
+              }`}
               onClick={() => setOpenKey(active ? null : slot.key)}
             >
               +

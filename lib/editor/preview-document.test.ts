@@ -45,7 +45,7 @@ describe("messages from the preview", () => {
   test("accepts well-formed messages", () => {
     assert.deepEqual(parseFromPreview({ pf: 1, type: "ready" }), { pf: 1, type: "ready" });
     assert.deepEqual(parseFromPreview({ pf: 1, type: "select", id: "n_1" }), { pf: 1, type: "select", id: "n_1" });
-    assert.deepEqual(parseFromPreview({ pf: 1, type: "text", id: "n_1", text: "Hi" }), { pf: 1, type: "text", id: "n_1", text: "Hi" });
+    assert.deepEqual(parseFromPreview({ pf: 1, type: "text", id: "n_1", text: "Hi" }), { pf: 1, type: "text", id: "n_1", text: "Hi", marks: [] });
     assert.deepEqual(parseFromPreview({ pf: 1, type: "height", height: 1e9 }), { pf: 1, type: "height", height: 100_000 });
     assert.deepEqual(parseFromPreview({ pf: 1, type: "image", src: "/api/media/m_1" }), { pf: 1, type: "image", src: "/api/media/m_1" });
   });
@@ -89,4 +89,10 @@ test("pointer messages carry a height or null", () => {
   assert.deepEqual(parseFromPreview({ pf: 1, type: "pointer", y: 12 }), { pf: 1, type: "pointer", y: 12 });
   assert.deepEqual(parseFromPreview({ pf: 1, type: "pointer", y: null }), { pf: 1, type: "pointer", y: null });
   assert.equal(parseFromPreview({ pf: 1, type: "pointer", y: "9" }), null);
+});
+
+test("the bridge script is valid JavaScript", async () => {
+  const { Script } = await import("node:vm");
+  const { BRIDGE_SOURCE } = await import("./preview-document");
+  assert.doesNotThrow(() => new Script(BRIDGE_SOURCE));
 });

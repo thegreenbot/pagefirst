@@ -1,5 +1,6 @@
 import { FIRST_SECTION_ID, parseDocument } from "@/lib/page/parse";
 import type { Block, DocsDocument, DocsStructuralElement, Op, Prose } from "@/lib/page/types";
+import { markRequests } from "./commit";
 
 /**
  * Live commit of inserted nodes (insertProse, insertBlock). Pure: each builder
@@ -183,6 +184,7 @@ export function insertProseRequests(doc: DocsDocument, op: Extract<Op, { op: "in
     { insertText: { text: typed, location: { index: anchor.insertAt } } },
     ...styleRequests(at, plans, anchor.inherits),
     ...nameRequests(op.node.id, at, plans),
+    ...(op.node.tag === "ul" || op.node.tag === "ol" ? [] : markRequests(at, plans[0]!.text, op.node.marks)),
   ];
 }
 
