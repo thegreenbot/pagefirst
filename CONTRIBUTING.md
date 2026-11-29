@@ -35,7 +35,7 @@ Cut `hotfix/vX.Y.Z` from `main` for a production fix that should not wait for th
 
 GitHub bills Actions per job, rounded up to the minute, so the rules are about fewer jobs and fewer runs:
 
-- Required checks are `ci`, `integration`, `dependency-review`, `gitleaks`, `analyze (javascript-typescript)` and `pr-source`. `ci` runs lint, typecheck, unit tests, coverage, theme byte budgets and `npm audit` in one job with one install. `integration` runs the build, HTTP tests and Playwright. A skipped job reports success, which is how docs-only PRs stay mergeable.
+- Required checks are `ci`, `integration`, `dependency-review`, `gitleaks`, `analyze (javascript-typescript)`, `pr-source` and `cla`. `cla` is the CLA Assistant check; it runs the workflow from the default branch (`main`), so a change to `cla.yml` only takes effect once it reaches `main`. `ci` runs lint, typecheck, unit tests, coverage, theme byte budgets and `npm audit` in one job with one install. `integration` runs the build, HTTP tests and Playwright. A skipped job reports success, which is how docs-only PRs stay mergeable.
 - A docs-only PR (markdown, `docs/`, `runbooks/`) skips `ci` and `integration`. CodeQL skips its steps unless a JS/TS file changed. Dependency review skips its steps unless a manifest, lockfile or workflow changed.
 - Lighthouse theme budgets run on a PR only when it touches `themes/`, `lib/theme/`, `lib/page/`, `lib/publish/` or `scripts/theme-budgets`, or carries the `lighthouse` label. Pushes to `develop`, `main`, `release/*` and `hotfix/*` always run them.
 - A new push to a PR, or to `develop`, cancels the run in flight. Run `npm run ci` locally and push once instead of pushing small fix-ups.
