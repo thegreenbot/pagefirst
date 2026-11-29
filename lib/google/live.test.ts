@@ -338,6 +338,8 @@ test("typing formatted text into a block inserted in the same commit is folded i
   ]);
   assert.equal(folded.length, 1);
   assert.deepEqual((folded[0] as { block: Block }).block.rows[0][0].children[0].marks, [{ type: "bold", start: 0, end: 4 }]);
+});
+
 /** Three sections: A, then --- B, then --- C. */
 function sectionsDoc(): DocsDocument {
   return {
