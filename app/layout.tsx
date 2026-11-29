@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { Newsreader, Public_Sans } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 
 const publicSans = Public_Sans({
@@ -31,7 +32,10 @@ export default async function RootLayout({
   await headers();
   return (
     <html lang="en" className={`${publicSans.variable} ${newsreader.variable}`}>
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">
+        {children}
+        <Analytics />
+      </body>
     </html>
   );
 }
