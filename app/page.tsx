@@ -2,7 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { NewPageForm } from "@/components/new-page-form";
 import { OpenDocPicker } from "@/components/open-doc-picker";
+import { isSystemAdmin } from "@/lib/admin/system";
 import { pickerConfig } from "@/lib/google/config";
+import { getSessionSub } from "@/lib/session";
 import type { Library } from "@/lib/page/types";
 import { createPage, listPages } from "@/lib/store";
 import { auditAction } from "@/lib/audit-request";
@@ -42,6 +44,7 @@ export default async function Home({
     loadError = messageOf(error);
   }
 
+  const admin = isSystemAdmin(await getSessionSub().catch(() => null));
   const showSampleNote = library?.sample === true || googleUnconfigured;
 
   return (
@@ -64,6 +67,11 @@ export default async function Home({
             <Link href="/plan" className="shrink-0 hover:text-ink">
               Plan
             </Link>
+            {admin ? (
+              <Link href="/admin/themes" className="shrink-0 hover:text-ink">
+                Admin
+              </Link>
+            ) : null}
             <Link href="/privacy" className="shrink-0 hover:text-ink">
               Privacy
             </Link>
