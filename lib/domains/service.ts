@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { recordAudit } from "@/lib/audit";
 import { query } from "@/lib/db/client";
+import { redact } from "@/lib/log";
 import { deleteCanonicalHost, deleteHost, listHostRecords, putCanonicalHost, putHost } from "@/lib/publish/r2";
 import { publishDomain } from "@/lib/publish/sites";
 import { planForSite, requireFeature, siteAllows } from "@/lib/tenant/orgs";
@@ -154,6 +155,11 @@ async function apply(actor: Actor, domain: SiteDomain, result: ProviderStatus, d
   return { domain: next, records: result.records, message: result.message };
 }
 
+function logDomainFailure(step: string, hostname: string, error: unknown): void {
+  const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  console.error(JSON.stringify({ level: "error", type: "domain", step, hostname, detail: redact(detail).slice(0, 300) }));
+}
+
 export async function addSiteDomain(actor: Actor, input: string, deps: DomainDeps = defaultDeps()): Promise<DomainView> {
   const provider = requireProvider(deps);
   // Free sites keep their pagefirst.io address; custom domains are a paid feature (PlanError → 402 with an upgrade prompt).
@@ -175,9 +181,11 @@ export async function addSiteDomain(actor: Actor, input: string, deps: DomainDep
     } catch (error) {
       if (error instanceof DomainServiceError) throw error;
       // The provider or storage failed: free the hostname so the owner can retry.
-      if (ref) await provider.remove(ref).catch(() => undefined);
-      await deps.hosts.remove(created.hostname).catch(() => undefined);
-      await removeDomain(actor.ownerSub, actor.siteId, created.id).catch(() => undefined);
+      // Log why (redacted, no response bodies), so a failure here can be diagnosed.
+      logDomainFailure("add", created.hostname, error);
+      if (ref) await provider.remove(ref).catch((removeError) => logDomainFailure("add-rollback-provider", created.hostname, removeError));
+      await deps.hosts.remove(created.hostname).catch((removeError) => logDomainFailure("add-rollback-host", created.hostname, removeError));
+      await removeDomain(actor.ownerSub, actor.siteId, created.id).catch((removeError) => logDomainFailure("add-rollback-row", created.hostname, removeError));
       await audit(actor, "site.domain.added", created.hostname, false);
       throw new DomainServiceError("provider", "We couldn't set up that domain right now. Try again in a moment.");
     }
