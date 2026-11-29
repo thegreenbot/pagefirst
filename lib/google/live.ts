@@ -1,4 +1,5 @@
 import { buildAdoptRequests, buildCommitRequests } from "@/lib/google/commit";
+import { removeRequests, setBlockOptionsRequests, findNode, setTagRequests } from "@/lib/google/edit";
 import { fillBlockTable, findInsertedTable, insertBlockTable, insertProseRequests } from "@/lib/google/insert";
 import type { DocsDocument, Op, Prose } from "@/lib/page/types";
 
@@ -8,7 +9,18 @@ export type DocsWriter = {
   batchUpdate(token: string, fileId: string, requests: object[]): Promise<unknown>;
 };
 
-const SUPPORTED = new Set<string>(["replaceText", "setMetadata", "insertProse", "insertBlock"]);
+const SUPPORTED = new Set<string>([
+  "replaceText",
+  "setMetadata",
+  "insertProse",
+  "insertBlock",
+  "removeNode",
+  "setTag",
+  "setBlockOptions",
+  "moveNode",
+]);
+
+const TEXT_OPS = new Set<string>(["replaceText", "setMetadata"]);
 
 function isList(tag: Prose["tag"]): boolean {
   return tag === "ul" || tag === "ol";
@@ -37,6 +49,15 @@ export function foldInserts(ops: Op[]): Op[] {
       out.push(copy);
       continue;
     }
+    if (op.op === "removeNode" && fresh.has(op.nodeId)) {
+      // Inserted and removed in one commit: neither is written.
+      const at = out.findIndex((prior) => (prior.op === "insertProse" && prior.node.id === op.nodeId) || (prior.op === "insertBlock" && prior.block.id === op.nodeId));
+      if (at !== -1) {
+        out.splice(at, 1);
+        fresh.delete(op.nodeId);
+        continue;
+      }
+    }
     if (op.op === "replaceText" && fresh.has(op.nodeId)) {
       const node = fresh.get(op.nodeId)!;
       if (isList(node.tag)) node.items = op.text === "" ? [] : op.text.split("\n");
@@ -58,13 +79,12 @@ export function foldInserts(ops: Op[]): Op[] {
   return out;
 }
 
-/** Runs of text edits go in one batch; each insert is its own, since it moves every index after it. */
+/** Runs of text edits go in one batch; every other op is its own step, since it can move the indexes after it. */
 function steps(ops: Op[]): Op[][] {
   const out: Op[][] = [];
   for (const op of ops) {
-    const structural = op.op === "insertProse" || op.op === "insertBlock";
     const last = out[out.length - 1];
-    if (!structural && last && last[0].op !== "insertProse" && last[0].op !== "insertBlock") last.push(op);
+    if (TEXT_OPS.has(op.op) && last && TEXT_OPS.has(last[0].op)) last.push(op);
     else out.push([op]);
   }
   return out;
@@ -104,17 +124,43 @@ export async function commitOpsLive(google: DocsWriter, token: string, fileId: s
       }
     };
     const op = step[0];
-    if (op.op === "insertProse") {
-      const requests = await attempt((d) => insertProseRequests(d, op));
-      await google.batchUpdate(token, fileId, requests);
-    } else if (op.op === "insertBlock") {
-      const table = await attempt((d) => insertBlockTable(d, op));
-      await google.batchUpdate(token, fileId, table.requests);
+    const write = (requests: object[]) => (requests.length > 0 ? google.batchUpdate(token, fileId, requests) : Promise.resolve());
+    const insert = async (insertOp: Extract<Op, { op: "insertProse" | "insertBlock" }>) => {
+      if (insertOp.op === "insertProse") {
+        await write(await attempt((d) => insertProseRequests(d, insertOp)));
+        return;
+      }
+      const table = await attempt((d) => insertBlockTable(d, insertOp));
+      await write(table.requests);
       const made = await google.fetchDocument(token, fileId);
-      await google.batchUpdate(token, fileId, fillBlockTable(findInsertedTable(made, table.from), op.block));
+      await write(fillBlockTable(findInsertedTable(made, table.from), insertOp.block));
+    };
+    if (op.op === "insertProse" || op.op === "insertBlock") {
+      await insert(op);
+    } else if (op.op === "removeNode") {
+      await write(await attempt((d) => removeRequests(d, op.nodeId)));
+    } else if (op.op === "setTag") {
+      await write(await attempt((d) => setTagRequests(d, op.nodeId, op.tag)));
+    } else if (op.op === "setBlockOptions") {
+      await write(await attempt((d) => setBlockOptionsRequests(d, op.nodeId, op.options)));
+    } else if (op.op === "moveNode") {
+      // Take the node out, then put the same content back where it goes, under the same id.
+      // Inline formatting inside it (bold, links) is not carried over.
+      const found = await attempt((d) => findNode(d, op.nodeId));
+      if (found.inBlock) throw new Error("Live commit cannot move a paragraph out of a block");
+      const node = found.node;
+      // Refuse before the removal: a node that cannot be written back must not be taken out.
+      const inner = node.kind === "block" ? node.rows.flat().flatMap((cell) => cell.children) : [node];
+      if (inner.some((item) => item.tag === "img")) throw new Error("Live commit does not support moving images");
+      await write(await attempt((d) => removeRequests(d, op.nodeId)));
+      doc = await google.fetchDocument(token, fileId);
+      await insert(
+        node.kind === "block"
+          ? { op: "insertBlock", sectionId: op.toSectionId, index: op.index, block: node }
+          : { op: "insertProse", sectionId: op.toSectionId, index: op.index, node },
+      );
     } else {
-      const requests = await attempt((d) => buildCommitRequests(d, step).requests);
-      if (requests.length > 0) await google.batchUpdate(token, fileId, requests);
+      await write(await attempt((d) => buildCommitRequests(d, step).requests));
     }
   }
 }
