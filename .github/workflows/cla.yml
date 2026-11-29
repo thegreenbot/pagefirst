@@ -35,7 +35,7 @@ jobs:
           path-to-document: https://github.com/thegreenbot/pagefirst/blob/develop/CLA.md
           branch: cla-signatures
           # The maintainer and automation are exempt.
-          allowlist: thegreenbot,dependabot[bot],github-actions[bot],claude[bot]
+          allowlist: thegreenbot,dependabot[bot],github-actions[bot],claude[bot],Claude,claude
           custom-notsigned-prcomment: >-
             Thank you for your contribution. Before it can be merged, please read the
             [Contributor License Agreement](https://github.com/thegreenbot/pagefirst/blob/develop/CLA.md)
