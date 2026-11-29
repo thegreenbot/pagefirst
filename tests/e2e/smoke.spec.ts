@@ -87,15 +87,75 @@ test("the preview is sandboxed: theme code cannot reach the editor", async ({ pa
   expect(reach).toEqual({ origin: "null", cookie: "blocked", storage: "blocked", parent: "blocked" });
 });
 
-test("selecting a block in the preview shows its controls", async ({ page }) => {
+test("selecting a block shows its inspector label and an action menu", async ({ page }) => {
   await page.goto("/edit/about");
   const preview = page.frameLocator('iframe[title="Page preview"]');
   await preview.locator(".columns").click({ position: { x: 4, y: 4 } });
   const inspector = page.getByRole("complementary", { name: "Inspector" });
   await expect(inspector.getByText("columns (contained)")).toBeVisible();
+
+  await page.getByRole("button", { name: "Columns actions" }).click();
+  const menu = page.getByRole("menu", { name: "Columns actions" });
   // It is the only node in its section.
-  await expect(inspector.getByRole("button", { name: "Move up" })).toBeDisabled();
-  await expect(inspector.getByRole("button", { name: "Remove" })).toBeEnabled();
+  await expect(menu.getByRole("menuitem", { name: "Move up" })).toBeDisabled();
+  await expect(menu.getByRole("menuitem", { name: "Move down" })).toBeDisabled();
+  await menu.getByRole("menuitem", { name: "Duplicate" }).click();
+  await expect(page.getByRole("button", { name: "Commit" })).toBeEnabled();
+  await expect(preview.locator(".columns")).toHaveCount(2);
+
+  // One undo step takes the copy away again.
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(preview.locator(".columns")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Commit" })).toBeDisabled();
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(preview.locator(".columns")).toHaveCount(2);
+});
+
+test("a block can be dragged by its grip to another boundary, as one undo step", async ({ page }) => {
+  await page.goto("/edit/about");
+  const preview = page.frameLocator('iframe[title="Page preview"]');
+  const order = async () => preview.locator("[data-pf-id] > *, .hero, .columns").evaluateAll(() => [] as string[]);
+  void order;
+  const heading = preview.locator("h1[data-pf-id]").first();
+  await heading.click();
+  const grip = page.getByRole("button", { name: /^Move Heading:/ });
+  const first = await grip.boundingBox();
+  const frame = await page.locator('iframe[title="Page preview"]').boundingBox();
+  expect(first && frame).toBeTruthy();
+  await grip.hover();
+  await page.mouse.down();
+  await page.mouse.move(first!.x + 10, frame!.y + 700, { steps: 8 });
+  await expect(page.locator("main span.bg-green").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  // Escape cancelled the move.
+  await expect(page.getByRole("button", { name: "Commit" })).toBeDisabled();
+
+  await grip.press("ArrowDown");
+  await expect(page.getByRole("button", { name: "Commit" })).toBeEnabled();
+  await expect(page.getByText(/Moved Heading to position/)).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("button", { name: "Commit" })).toBeDisabled();
+});
+
+test.describe("on a phone, reordering", () => {
+  test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
+
+  test("the reorder sheet moves a block with the arrows and keeps focus", async ({ page }) => {
+    await page.goto("/edit/about");
+    const preview = page.frameLocator('iframe[title="Page preview"]');
+    await preview.locator("h1[data-pf-id]").first().tap();
+    await page.getByRole("button", { name: /^Heading actions$/ }).tap();
+    await page.getByRole("menuitem", { name: /Reorder/ }).tap();
+    const sheet = page.getByRole("dialog", { name: "Reorder blocks" });
+    await expect(sheet).toBeVisible();
+    const down = sheet.getByRole("button", { name: "Move Heading down" });
+    await down.tap();
+    await expect(sheet.getByRole("button", { name: "Move Heading up" })).toBeFocused();
+    await expect(page.getByText(/Moved Heading to position 2/)).toBeVisible();
+    await sheet.getByRole("button", { name: "Done" }).tap();
+    await expect(sheet).toBeHidden();
+  });
 });
 
 test("contextual insertion: plus between blocks opens a menu, Escape restores focus, choosing inserts", async ({ page }) => {
