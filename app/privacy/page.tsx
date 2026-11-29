@@ -50,6 +50,13 @@ export default function PrivacyPage() {
       </ul>
       <p className="mt-2">We do not copy the content of your Docs into our database. We read it when you ask us to and discard it afterwards.</p>
 
+      <h2 className="mt-8 text-xl font-semibold">Analytics</h2>
+      <p className="mt-2">
+        We use Vercel Web Analytics to count page views and measure performance on pagefirst.io. It does not use cookies and does not track you
+        across sites or build a profile of you. It records the page visited, referrer, country, browser and device type. It is not
+        combined with your Google account data, and it is not loaded on the sites you publish.
+      </p>
+
       <h2 className="mt-8 text-xl font-semibold">How we use Google user data</h2>
       <p className="mt-2">
         Pagefirst&apos;s use and transfer of information received from Google APIs to any other app adheres to the{" "}
