@@ -10,5 +10,5 @@ export function memberErrorResponse(error: unknown): NextResponse {
 
 /** Seats follow membership. A billing outage must not undo a membership change, so it is logged, not thrown. */
 export async function seatsChanged(orgId: string): Promise<void> {
-  await syncSeats(orgId).catch((error: unknown) => console.error("seat sync failed", orgId, error instanceof Error ? error.name : "unknown"));
+  await syncSeats(orgId).catch((error: unknown) => console.error("seat sync failed", error instanceof Error ? error.name : "unknown"));
 }
