@@ -18,15 +18,12 @@ variable "required_checks" {
   EOT
   type = list(string)
   default = [
-    "lint",                            # ci.yml
-    "typecheck",                       # ci.yml
-    "test",                            # ci.yml
-    "audit",                           # ci.yml
-    "build",                           # ci.yml
-    "integration",                     # ci.yml
+    "ci",                              # ci.yml (lint, typecheck, unit tests, coverage, budgets, audit)
+    "integration",                     # ci.yml (build, HTTP tests, Playwright)
     "dependency-review",               # dependency-review.yml
     "gitleaks",                        # secret-scan.yml
     "analyze (javascript-typescript)", # codeql.yml
     "pr-source",                       # branch-policy.yml
+    "cla",                             # cla.yml (runs from main)
   ]
 }

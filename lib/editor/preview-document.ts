@@ -8,6 +8,10 @@
  * No Node imports: the editor builds this document in the browser.
  */
 
+import type { Box, NodeRect } from "@/lib/editor/insertion-slots";
+import { MAX_MARKS, normalizeMarks, safeHref } from "@/lib/page/marks";
+import type { Mark } from "@/lib/page/types";
+
 /** iframe sandbox tokens. Never add allow-same-origin: it would give theme code the app's origin. */
 export const PREVIEW_SANDBOX = "allow-scripts";
 
@@ -17,17 +21,62 @@ export function isMediaPath(value: unknown): value is string {
   return typeof value === "string" && MEDIA_PATH.test(value);
 }
 
+const MAX_RECTS = 3000;
+
+function parseRects(value: unknown): NodeRect[] | null {
+  if (!Array.isArray(value) || value.length > MAX_RECTS) return null;
+  const rects: NodeRect[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.id !== "string" || item.id.length === 0 || item.id.length > 200) return null;
+    const { top, bottom, left, right } = item;
+    if (![top, bottom, left, right].every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+    const rect: NodeRect = { id: item.id, top: top as number, bottom: bottom as number, left: left as number, right: right as number };
+    if (Array.isArray(item.cells)) {
+      const cells: Box[] = [];
+      for (const cell of item.cells.slice(0, 12)) {
+        if (!isRecord(cell) || ![cell.top, cell.bottom, cell.left, cell.right].every((n) => typeof n === "number" && Number.isFinite(n))) continue;
+        cells.push({ top: cell.top as number, bottom: cell.bottom as number, left: cell.left as number, right: cell.right as number });
+      }
+      if (cells.length > 0) rect.cells = cells;
+    }
+    rects.push(rect);
+  }
+  return rects;
+}
+
+/** Marks from the frame are untrusted: keep only well-formed ones, with safe links. */
+function parseMarks(value: unknown, text: string): Mark[] {
+  if (!Array.isArray(value)) return [];
+  const marks: Mark[] = [];
+  for (const item of value.slice(0, MAX_MARKS)) {
+    if (!isRecord(item) || typeof item.start !== "number" || typeof item.end !== "number") continue;
+    if (!Number.isFinite(item.start) || !Number.isFinite(item.end)) continue;
+    if (item.type !== "bold" && item.type !== "italic" && item.type !== "link") continue;
+    marks.push({ type: item.type, start: item.start, end: item.end, ...(typeof item.href === "string" ? { href: item.href } : {}) });
+  }
+  return normalizeMarks(text, marks);
+}
+
 /** Messages from the preview to the editor. */
 export type FromPreview =
   | { pf: 1; type: "ready" }
   | { pf: 1; type: "select"; id: string }
-  | { pf: 1; type: "text"; id: string; text: string }
+  | { pf: 1; type: "text"; id: string; text: string; marks: Mark[] }
   | { pf: 1; type: "height"; height: number }
+  /** Boxes of the tagged elements, for the editor's insertion points (#226). */
+  | { pf: 1; type: "layout"; rects: NodeRect[] }
+  /** Caret or selection inside editable text: its box and the formatting there (#227). `id` is null when nothing is being edited. */
+  | { pf: 1; type: "selection"; id: string | null; top: number; bottom: number; left: number; right: number; collapsed: boolean; bold: boolean; italic: boolean; link: string | null }
+  /** Pointer height in the frame, or null once it leaves (reveals the nearest insertion point). */
+  | { pf: 1; type: "pointer"; y: number | null }
   | { pf: 1; type: "image"; src: string };
 
 /** Messages from the editor to the preview. */
 export type ToPreview =
   | { pf: 1; type: "hello" }
+  /** Format the text being edited in `id`: toggle bold or italic, or set (string) or remove (null) a link. */
+  | { pf: 1; type: "format"; id: string; cmd: "bold" | "italic" | "focus" }
+  | { pf: 1; type: "format"; id: string; cmd: "link"; href: string | null }
   | { pf: 1; type: "render"; html: string }
   | { pf: 1; type: "select"; id: string | null; focus?: boolean }
   | { pf: 1; type: "image"; src: string; blob: Blob }
@@ -47,13 +96,38 @@ export function parseFromPreview(data: unknown): FromPreview | null {
     case "select":
       return typeof data.id === "string" && data.id.length <= 200 ? { pf: 1, type: "select", id: data.id } : null;
     case "text":
-      return typeof data.id === "string" && data.id.length <= 200 && typeof data.text === "string" && data.text.length <= 20_000
-        ? { pf: 1, type: "text", id: data.id, text: data.text }
-        : null;
+      if (!(typeof data.id === "string" && data.id.length <= 200 && typeof data.text === "string" && data.text.length <= 20_000)) return null;
+      return { pf: 1, type: "text", id: data.id, text: data.text, marks: parseMarks(data.marks, data.text) };
     case "height":
       return typeof data.height === "number" && Number.isFinite(data.height)
         ? { pf: 1, type: "height", height: Math.max(0, Math.min(data.height, 100_000)) }
         : null;
+    case "selection": {
+      if (data.id === null) return { pf: 1, type: "selection", id: null, top: 0, bottom: 0, left: 0, right: 0, collapsed: true, bold: false, italic: false, link: null };
+      const nums = [data.top, data.bottom, data.left, data.right];
+      if (typeof data.id !== "string" || data.id.length > 200 || !nums.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+      const link = typeof data.link === "string" && safeHref(data.link) ? data.link : null;
+      return {
+        pf: 1,
+        type: "selection",
+        id: data.id,
+        top: data.top as number,
+        bottom: data.bottom as number,
+        left: data.left as number,
+        right: data.right as number,
+        collapsed: data.collapsed === true,
+        bold: data.bold === true,
+        italic: data.italic === true,
+        link,
+      };
+    }
+    case "pointer":
+      if (data.y === null) return { pf: 1, type: "pointer", y: null };
+      return typeof data.y === "number" && Number.isFinite(data.y) ? { pf: 1, type: "pointer", y: data.y } : null;
+    case "layout": {
+      const rects = parseRects(data.rects);
+      return rects ? { pf: 1, type: "layout", rects } : null;
+    }
     case "image":
       return isMediaPath(data.src) ? { pf: 1, type: "image", src: data.src } : null;
     default:
@@ -92,7 +166,50 @@ export const BRIDGE_SOURCE = `(() => {
   let selected = null;
   const TEXT = /^(H1|H2|H3|H4|P)$/;
   const editable = (el) => !!el && el.nodeType === 1 && TEXT.test(el.tagName) && el.hasAttribute("data-pf-id");
-  const height = () => send({ type: "height", height: document.documentElement.scrollHeight });
+  const SAFE = /^(https?:\\/\\/|mailto:|\\/(?!\\/)|#)/i;
+  // Reads the paragraph's text and its bold, italic and link ranges back out of the DOM.
+  const serialize = (root) => {
+    let text = "";
+    const marks = [];
+    const walk = (node, active) => {
+      if (node.nodeType === 3) { text += node.nodeValue.replace(/[\\r\\n]+/g, " "); return; }
+      if (node.nodeType !== 1) return;
+      const tag = node.tagName;
+      if (tag === "BR") return;
+      const start = text.length;
+      const kinds = [];
+      const weight = node.style ? node.style.fontWeight : "";
+      if (tag === "B" || tag === "STRONG" || weight === "bold" || Number(weight) >= 600) kinds.push({ type: "bold" });
+      if (tag === "I" || tag === "EM" || (node.style && node.style.fontStyle === "italic")) kinds.push({ type: "italic" });
+      const href = tag === "A" ? node.getAttribute("href") : null;
+      if (href && SAFE.test(href)) kinds.push({ type: "link", href });
+      for (const child of node.childNodes) walk(child);
+      for (const kind of kinds) if (text.length > start) marks.push(Object.assign({ start, end: text.length }, kind));
+    };
+    for (const child of root.childNodes) walk(child);
+    return { text, marks };
+  };
+  const height = () => {
+    send({ type: "height", height: document.documentElement.scrollHeight });
+    const rects = [];
+    for (const el of document.querySelectorAll("[data-pf-id]")) {
+      if (rects.length >= 3000) break;
+      const box = el.getBoundingClientRect();
+      const rect = { id: el.getAttribute("data-pf-id"), top: box.top + window.scrollY, bottom: box.bottom + window.scrollY, left: box.left, right: box.right };
+      // A block's cells are the plain divs inside it, one level down (themes put the cell wrapper there).
+      if (el.tagName === "DIV" && el.parentElement && el.parentElement.hasAttribute("data-pf-id")) {
+        const cells = [];
+        for (const cell of el.children) {
+          if (cell.tagName !== "DIV" || cell.hasAttribute("data-pf-id")) continue;
+          const c = cell.getBoundingClientRect();
+          cells.push({ top: c.top + window.scrollY, bottom: c.bottom + window.scrollY, left: c.left, right: c.right });
+        }
+        if (cells.length > 1) rect.cells = cells;
+      }
+      rects.push(rect);
+    }
+    send({ type: "layout", rects });
+  };
   const mark = () => {
     for (const el of document.querySelectorAll("[data-pf-selected]")) el.removeAttribute("data-pf-selected");
     if (!selected) return;
@@ -103,8 +220,7 @@ export const BRIDGE_SOURCE = `(() => {
   const decorate = () => {
     for (const el of document.querySelectorAll("[data-pf-id]")) {
       if (!editable(el)) continue;
-      el.contentEditable = "plaintext-only";
-      if (el.contentEditable !== "plaintext-only") el.contentEditable = "true";
+      el.contentEditable = "true";
       el.setAttribute("role", "textbox");
       el.setAttribute("aria-multiline", "true");
       el.setAttribute("aria-label", el.tagName.toLowerCase() + " text");
@@ -126,6 +242,13 @@ export const BRIDGE_SOURCE = `(() => {
     document.body.replaceChildren(...[...next.body.childNodes].map((node) => document.importNode(node, true)));
     decorate();
   };
+  let frame = 0;
+  document.addEventListener("mousemove", (event) => {
+    const y = event.clientY + window.scrollY;
+    if (frame) cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => { frame = 0; send({ type: "pointer", y }); });
+  });
+  document.documentElement.addEventListener("mouseleave", () => send({ type: "pointer", y: null }));
   document.addEventListener("click", (event) => {
     const el = event.target instanceof Element ? event.target.closest("[data-pf-id]") : null;
     if (el) send({ type: "select", id: el.getAttribute("data-pf-id") });
@@ -135,8 +258,41 @@ export const BRIDGE_SOURCE = `(() => {
     if (!editable(el)) return;
     // The editor answers every text message with a fresh render, so an older deferred one is stale.
     pending = null;
-    send({ type: "text", id: el.getAttribute("data-pf-id"), text: el.textContent || "" });
+    send({ type: "selection", id: null });
+    const out = serialize(el);
+    send({ type: "text", id: el.getAttribute("data-pf-id"), text: out.text, marks: out.marks });
   });
+  // One paragraph per node: Enter would split it into divs. New paragraphs come from the insertion points.
+  let saved = null;
+  const report = () => {
+    const sel = document.getSelection();
+    const el = document.activeElement;
+    if (!editable(el) || !sel || sel.rangeCount === 0 || !el.contains(sel.anchorNode)) { send({ type: "selection", id: null }); return; }
+    const range = sel.getRangeAt(0);
+    saved = range.cloneRange();
+    let box = range.getBoundingClientRect();
+    if (!box.width && !box.height) box = range.getClientRects()[0] || el.getBoundingClientRect();
+    const at = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+    const anchor = at && at.closest ? at.closest("a") : null;
+    send({
+      type: "selection", id: el.getAttribute("data-pf-id"),
+      top: box.top + window.scrollY, bottom: box.bottom + window.scrollY, left: box.left, right: box.right,
+      collapsed: range.collapsed, bold: document.queryCommandState("bold"), italic: document.queryCommandState("italic"),
+      link: anchor ? anchor.getAttribute("href") : null,
+    });
+  };
+  document.addEventListener("selectionchange", report);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && editable(event.target)) event.preventDefault();
+  });
+  // Pasted and dropped content is text only; formatting is applied with the editor's own controls.
+  document.addEventListener("paste", (event) => {
+    if (!editable(event.target)) return;
+    event.preventDefault();
+    const text = (event.clipboardData ? event.clipboardData.getData("text/plain") : "").replace(/[\\r\\n]+/g, " ");
+    if (text) document.execCommand("insertText", false, text);
+  });
+  document.addEventListener("drop", (event) => { if (editable(event.target)) event.preventDefault(); });
   window.addEventListener("message", (event) => {
     if (event.source !== host) return;
     const data = event.data;
@@ -156,6 +312,26 @@ export const BRIDGE_SOURCE = `(() => {
       for (const img of document.querySelectorAll("img[data-pf-src]")) {
         if (img.getAttribute("data-pf-src") === data.src) img.src = url;
       }
+    } else if (data.type === "format" && typeof data.id === "string") {
+      let el = null;
+      for (const candidate of document.querySelectorAll("[data-pf-id]")) {
+        if (candidate.getAttribute("data-pf-id") === data.id && editable(candidate)) { el = candidate; break; }
+      }
+      if (!el) return;
+      if (document.activeElement !== el) el.focus();
+      if (saved && el.contains(saved.commonAncestorContainer)) {
+        const sel = document.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(saved);
+      }
+      if (data.cmd === "focus") { /* the selection is already restored */ }
+      else if (data.cmd === "bold") document.execCommand("bold");
+      else if (data.cmd === "italic") document.execCommand("italic");
+      else if (data.cmd === "link") {
+        if (data.href === null) document.execCommand("unlink");
+        else if (typeof data.href === "string" && SAFE.test(data.href)) document.execCommand("createLink", false, data.href);
+      }
+      report();
     } else if (data.type === "tokens" && typeof data.css === "string") {
       const style = document.querySelector("style[data-pf-tokens]");
       if (style) style.textContent = data.css;

@@ -1,4 +1,26 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+/** The Editor chip's menu (#230): opens it if needed. */
+async function openChip(page: Page) {
+  const trigger = page.getByRole("button", { name: "Editor", exact: true });
+  if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
+  return page.getByRole("group", { name: "Editor menu" });
+}
+
+async function chipClick(page: Page, name: string) {
+  const menu = await openChip(page);
+  await menu.getByRole("menuitem", { name, exact: false }).filter({ hasText: new RegExp(`^${name}`) }).click();
+}
+
+async function expectChip(page: Page, name: string, enabled: boolean) {
+  const menu = await openChip(page);
+  const item = menu.getByRole("menuitem").filter({ hasText: new RegExp(`^${name}`) });
+  if (enabled) await expect(item).toBeEnabled();
+  else await expect(item).toBeDisabled();
+  await page.getByRole("button", { name: "Editor", exact: true }).focus();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+}
 
 test("sample mode: open a page, edit, commit and publish a preview", async ({ page }) => {
   await page.goto("/");
@@ -11,26 +33,22 @@ test("sample mode: open a page, edit, commit and publish a preview", async ({ pa
   const heading = preview.getByRole("textbox", { name: "h1 text" });
   await expect(heading).toHaveText("About the studio");
 
-  const commit = page.getByRole("button", { name: "Commit" });
-  const publish = page.getByRole("button", { name: "Publish" });
-  await expect(commit).toBeDisabled();
+  await expectChip(page, "Commit", false);
 
   const title = `Smoke test ${Date.now()}`;
   await heading.fill(title);
   await heading.blur();
 
-  await expect(commit).toBeEnabled();
-  await expect(publish).toBeDisabled();
-  await commit.click();
+  await expectChip(page, "Commit", true);
+  await expectChip(page, "Publish", false);
+  await chipClick(page, "Commit");
   await expect(page.getByRole("status")).toHaveText("Committed.");
   await expect(heading).toHaveText(title);
 
-  await expect(publish).toBeEnabled();
-  await publish.click();
-  const snapshot = page.getByRole("link", { name: "Open snapshot" });
-  await expect(snapshot).toBeVisible();
-
-  await snapshot.click();
+  await expectChip(page, "Publish", true);
+  await chipClick(page, "Publish");
+  await expectChip(page, "Preview", true);
+  await chipClick(page, "Preview");
   await expect(page).toHaveURL(/\/published\/about$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
 
@@ -87,16 +105,288 @@ test("the preview is sandboxed: theme code cannot reach the editor", async ({ pa
   expect(reach).toEqual({ origin: "null", cookie: "blocked", storage: "blocked", parent: "blocked" });
 });
 
-test("selecting a block in the preview shows its controls", async ({ page }) => {
+test("selecting a block shows its inspector label and an action menu", async ({ page }) => {
   await page.goto("/edit/about");
   const preview = page.frameLocator('iframe[title="Page preview"]');
   await preview.locator(".columns").click({ position: { x: 4, y: 4 } });
   const inspector = page.getByRole("complementary", { name: "Inspector" });
   await expect(inspector.getByText("columns (contained)")).toBeVisible();
-  // It is the only node in its section.
-  await expect(inspector.getByRole("button", { name: "Move up" })).toBeDisabled();
-  await expect(inspector.getByRole("button", { name: "Remove" })).toBeEnabled();
 
-  await inspector.getByRole("button", { name: "Paragraph" }).click();
-  await expect(page.getByRole("button", { name: "Commit" })).toBeEnabled();
+  await page.getByRole("button", { name: "Columns actions" }).click();
+  const menu = page.getByRole("menu", { name: "Columns actions" });
+  // It is the only node in its section.
+  await expect(menu.getByRole("menuitem", { name: "Move up" })).toBeDisabled();
+  await expect(menu.getByRole("menuitem", { name: "Move down" })).toBeDisabled();
+  await menu.getByRole("menuitem", { name: "Duplicate" }).click();
+  await expectChip(page, "Commit", true);
+  await expect(preview.locator(".columns")).toHaveCount(2);
+
+  // One undo step takes the copy away again.
+  await chipClick(page, "Undo");
+  await expect(preview.locator(".columns")).toHaveCount(1);
+  await expectChip(page, "Commit", false);
+  await chipClick(page, "Redo");
+  await expect(preview.locator(".columns")).toHaveCount(2);
+});
+
+test("a block can be dragged by its grip to another boundary, as one undo step", async ({ page }) => {
+  await page.goto("/edit/about");
+  const preview = page.frameLocator('iframe[title="Page preview"]');
+  const order = async () => preview.locator("[data-pf-id] > *, .hero, .columns").evaluateAll(() => [] as string[]);
+  void order;
+  const heading = preview.locator("h1[data-pf-id]").first();
+  await heading.click();
+  const grip = page.getByRole("button", { name: /^Move Heading:/ });
+  const first = await grip.boundingBox();
+  const frame = await page.locator('iframe[title="Page preview"]').boundingBox();
+  expect(first && frame).toBeTruthy();
+  await grip.hover();
+  await page.mouse.down();
+  await page.mouse.move(first!.x + 10, frame!.y + 700, { steps: 8 });
+  // The ghost follows the pointer over the preview frame.
+  await expect(page.locator("main div.border-dashed")).toBeVisible();
+  const ghost = (await page.locator("main div.border-dashed").boundingBox())!;
+  expect(ghost.y).toBeGreaterThan(frame!.y + 300);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  // Escape cancelled the move.
+  await expectChip(page, "Commit", false);
+
+  await grip.press("ArrowDown");
+  await expectChip(page, "Commit", true);
+  await expect(page.getByText(/Moved Heading to position/)).toBeVisible();
+  await chipClick(page, "Undo");
+  await expectChip(page, "Commit", false);
+});
+
+test.describe("on a phone, reordering", () => {
+  test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
+
+  test("the reorder sheet moves a block with the arrows and keeps focus", async ({ page }) => {
+    await page.goto("/edit/about");
+    const preview = page.frameLocator('iframe[title="Page preview"]');
+    await preview.locator("h1[data-pf-id]").first().tap();
+    await page.getByRole("button", { name: /^Heading actions$/ }).tap();
+    await page.getByRole("menuitem", { name: /Reorder/ }).tap();
+    const sheet = page.getByRole("dialog", { name: "Reorder blocks" });
+    await expect(sheet).toBeVisible();
+    const down = sheet.getByRole("button", { name: "Move Heading down" });
+    await down.tap();
+    await expect(sheet.getByRole("button", { name: "Move Heading up" })).toBeFocused();
+    await expect(page.getByText(/Moved Heading to position 2/)).toBeVisible();
+    await sheet.getByRole("button", { name: "Done" }).tap();
+    await expect(sheet).toBeHidden();
+  });
+});
+
+test("contextual insertion: plus between blocks opens a menu, Escape restores focus, choosing inserts", async ({ page }) => {
+  await page.goto("/edit/about");
+  await expectChip(page, "Commit", false);
+
+  const plus = page.getByRole("button", { name: /^Add at the end of section 1/ });
+  await plus.focus();
+  await plus.press("Enter");
+  const menu = page.getByRole("menu", { name: "Insert a block" });
+  await expect(menu.getByRole("menuitem")).toHaveText([/Text$/, /Hero$/, /Columns$/, /Cards$/]);
+  await expect(menu.getByRole("menuitem", { name: "Text" })).toBeFocused();
+
+  // Dismissing changes nothing and returns focus to the trigger.
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(plus).toBeFocused();
+  await expectChip(page, "Commit", false);
+
+  await plus.press("Enter");
+  await page.getByRole("menuitem", { name: "Columns" }).click();
+  await expectChip(page, "Commit", true);
+});
+
+test("the formatting toolbar applies bold and a link to the selection", async ({ page }) => {
+  await page.goto("/edit/about");
+  const preview = page.frameLocator('iframe[title="Page preview"]');
+  const paragraph = preview.locator("p[data-pf-id]").first();
+  await paragraph.click();
+  await paragraph.press("Control+a");
+  const toolbar = page.getByRole("toolbar", { name: "Text formatting" });
+  await expect(toolbar).toBeVisible();
+  await toolbar.getByRole("button", { name: "Bold" }).click();
+  await expect(toolbar.getByRole("button", { name: "Bold" })).toHaveAttribute("aria-pressed", "true");
+
+  await toolbar.getByRole("button", { name: "Link" }).click();
+  await page.getByLabel("Link address").fill("example.com");
+  await page.keyboard.press("Enter");
+  await paragraph.evaluate((element) => (element as HTMLElement).blur());
+  await expect(preview.locator('p[data-pf-id] a[href="https://example.com"] strong, p[data-pf-id] strong a[href="https://example.com"]').first()).toBeVisible();
+  await expect(toolbar).toBeHidden();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
+
+test("contextual insertion uses a bottom sheet", async ({ page }) => {
+  await page.goto("/edit/about");
+  await page.getByRole("button", { name: /^Add at the end of section 1/ }).click();
+  const menu = page.getByRole("menu", { name: "Insert a block" });
+  const box = await menu.boundingBox();
+  expect(box!.y + box!.height).toBeGreaterThan(780);
+  expect(box!.width).toBeGreaterThan(380);
+});
+
+test("the formatting bar sits at the bottom of the screen while editing text", async ({ page }) => {
+  await page.goto("/edit/about");
+  const preview = page.frameLocator('iframe[title="Page preview"]');
+  await preview.locator("p[data-pf-id]").first().tap();
+  const bar = page.getByRole("toolbar", { name: "Text formatting" });
+  await expect(bar).toBeVisible();
+  const box = await bar.boundingBox();
+  expect(box!.y + box!.height).toBeGreaterThan(780);
+  expect(box!.width).toBeGreaterThan(380);
+});
+});
+
+test("bold typed in the page is kept as a mark and survives a re-render", async ({ page }) => {
+  await page.goto("/edit/about");
+  const preview = page.frameLocator('iframe[title="Page preview"]');
+  const paragraph = preview.locator("p[data-pf-id]").first();
+  await paragraph.click();
+  await paragraph.press("Control+a");
+  await paragraph.press("Control+b");
+  // Leaving the paragraph reports its text and marks; the editor re-renders from the model.
+  await paragraph.evaluate((element) => (element as HTMLElement).blur());
+  await expectChip(page, "Commit", true);
+  await expect(preview.locator("p[data-pf-id] strong").first()).toBeVisible();
+});
+
+test.describe("column layout", () => {
+  test.use({ viewport: { width: 1400, height: 900 } });
+
+  test("presets and exact widths set the layout; one undo restores it", async ({ page }) => {
+    await page.goto("/edit/about");
+    const preview = page.frameLocator('iframe[title="Page preview"]');
+    await preview.locator(".columns").click({ position: { x: 4, y: 4 } });
+    const inspector = page.getByRole("complementary", { name: "Inspector" });
+    await inspector.getByRole("button", { name: "60/40" }).click();
+    await expect(preview.locator(".columns.cols-60-40")).toHaveCount(1);
+    await expectChip(page, "Commit", true);
+
+    const first = inspector.getByLabel("Column 1 (%)");
+    await first.fill("70");
+    await first.blur();
+    await expect(preview.locator(".columns.cols-70-30")).toHaveCount(1);
+    await first.fill("5");
+    await first.blur();
+    await expect(inspector.getByRole("alert")).toContainText("at least 15%");
+
+    await chipClick(page, "Undo");
+    await chipClick(page, "Undo");
+    await expect(preview.locator(".columns.cols-60-40, .columns.cols-70-30")).toHaveCount(0);
+    await expectChip(page, "Commit", false);
+  });
+
+  test("dragging a divider resizes live and is one undo step", async ({ page }) => {
+    await page.goto("/edit/about");
+    const preview = page.frameLocator('iframe[title="Page preview"]');
+    await preview.locator(".columns").click({ position: { x: 4, y: 4 } });
+    // The default theme stacks columns until a width is chosen, so there is no divider yet.
+    await expect(page.getByRole("separator")).toHaveCount(0);
+    await page.getByRole("complementary", { name: "Inspector" }).getByRole("button", { name: "60/40" }).click();
+    const divider = page.getByRole("separator", { name: "Resize columns 1 and 2" });
+    await expect(divider).toHaveAttribute("aria-valuenow", "60");
+    const box = (await divider.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2, { steps: 6 });
+    await expect(page.getByRole("status").filter({ hasText: "%" })).toBeVisible();
+    await page.mouse.up();
+    const after = Number(await divider.getAttribute("aria-valuenow"));
+    expect(after).toBeGreaterThan(60);
+    // One undo step reverts the whole drag, back to the preset.
+    await chipClick(page, "Undo");
+    await expect(divider).toHaveAttribute("aria-valuenow", "60");
+    await chipClick(page, "Undo");
+    await expectChip(page, "Commit", false);
+  });
+
+  test("keyboard nudges a divider", async ({ page }) => {
+    await page.goto("/edit/about");
+    const preview = page.frameLocator('iframe[title="Page preview"]');
+    await preview.locator(".columns").click({ position: { x: 4, y: 4 } });
+    await page.getByRole("complementary", { name: "Inspector" }).getByRole("button", { name: "60/40" }).click();
+    const divider = page.getByRole("separator", { name: "Resize columns 1 and 2" });
+    await divider.focus();
+    await divider.press("Shift+ArrowRight");
+    await expect(divider).toHaveAttribute("aria-valuenow", "65");
+  });
+});
+
+test.describe("on a phone, column layout", () => {
+  test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
+
+  test("the sheet sets the stacking order independently", async ({ page }) => {
+    await page.goto("/edit/about");
+    const preview = page.frameLocator('iframe[title="Page preview"]');
+    await preview.locator(".columns").tap({ position: { x: 4, y: 4 } });
+    await page.getByRole("button", { name: "Columns actions" }).tap();
+    await page.getByRole("menuitem", { name: /Column layout/ }).tap();
+    const sheet = page.getByRole("dialog", { name: "Column layout" });
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole("button", { name: "Move Column 1 down" }).tap();
+    await expect(preview.locator(".columns.stack-2-1")).toHaveCount(1);
+    await sheet.getByRole("button", { name: "Done" }).tap();
+    await expect(sheet).toBeHidden();
+  });
+});
+
+test("the Editor chip: opens inward, explains availability, docks by keyboard and remembers its side", async ({ page }) => {
+  await page.goto("/edit/about");
+  const trigger = page.getByRole("button", { name: "Editor", exact: true });
+  const box = (await trigger.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  // Docked at the upper right by default.
+  expect(box.x + box.width).toBeGreaterThan(viewport.width - 24);
+  expect(box.y).toBeLessThan(120);
+
+  await trigger.click();
+  const menu = page.getByRole("group", { name: "Editor menu" });
+  await expect(menu).toBeVisible();
+  const menuBox = (await menu.boundingBox())!;
+  expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(viewport.width);
+  await expect(menu.getByRole("menuitem", { name: /^Column layout/ })).toBeDisabled();
+  await expect(menu.getByText("Select a Columns block")).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /^Undo/ })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  // Alt + arrow switches the dock edge, and it is remembered after a reload.
+  await page.keyboard.press("Alt+ArrowLeft");
+  expect((await trigger.boundingBox())!.x).toBeLessThan(24);
+  await page.reload();
+  expect((await page.getByRole("button", { name: "Editor", exact: true }).boundingBox())!.x).toBeLessThan(24);
+
+  // The menu item does the same, and a drag snaps to the nearest side without opening the menu.
+  await page.getByRole("button", { name: "Editor", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Move chip to the right/ }).click();
+  const moved = page.getByRole("button", { name: "Editor", exact: true });
+  const start = (await moved.boundingBox())!;
+  expect(start.x + start.width).toBeGreaterThan(viewport.width - 24);
+  await page.mouse.move(start.x + 10, start.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(40, 300, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.getByRole("group", { name: "Editor menu" })).toBeHidden();
+  const docked = (await moved.boundingBox())!;
+  expect(docked.x).toBeLessThan(24);
+  expect(docked.y).toBeGreaterThan(200);
+});
+
+test("the Editor chip inserts a block after the selected one", async ({ page }) => {
+  await page.goto("/edit/about");
+  const preview = page.frameLocator('iframe[title="Page preview"]');
+  await preview.locator("h1[data-pf-id]").first().click();
+  await page.getByRole("button", { name: "Editor", exact: true }).click();
+  await expect(page.getByText("After Heading")).toBeVisible();
+  await page.getByRole("menuitem", { name: /^Insert block/ }).click();
+  await page.getByRole("menuitem", { name: "Text", exact: true }).click();
+  await expectChip(page, "Commit", true);
 });

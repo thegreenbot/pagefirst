@@ -3,8 +3,9 @@
  * and MCP tools, validate untrusted input here before it reaches `applyOps` or
  * Google, so the contract in `types.ts` has one enforced shape.
  */
+import { MAX_MARKS, safeHref } from "./marks";
 import { PRESENTATION_KEYS } from "./parse";
-import { isSafeId, type Block, type Cell, type Op, type Prose, type ProseTag } from "./types";
+import { isSafeId, type Block, type Cell, type Mark, type Op, type Prose, type ProseTag } from "./types";
 
 export const LIMITS = {
   /** Whole request body, checked before parsing. */
@@ -112,12 +113,36 @@ function image(value: unknown, path: string): { driveFileId: string; alt: string
   };
 }
 
+function marks(value: unknown, path: string): Mark[] {
+  return array(value, path, MAX_MARKS).map((item, i) => {
+    const at = `${path}[${i}]`;
+    const raw = object(item, at);
+    onlyKeys(raw, at, ["type", "start", "end", "href"]);
+    if (raw.type !== "bold" && raw.type !== "italic" && raw.type !== "link") throw new Invalid(`${at}.type`, "must be bold, italic or link");
+    const offset = (key: "start" | "end") => {
+      const n = raw[key];
+      if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n > LIMITS.maxTextLength) throw new Invalid(`${at}.${key}`, "must be a text offset");
+      return n;
+    };
+    const mark: Mark = { type: raw.type, start: offset("start"), end: offset("end") };
+    if (mark.end <= mark.start) throw new Invalid(at, "must cover at least one character");
+    if (raw.type === "link") {
+      if (!safeHref(raw.href)) throw new Invalid(`${at}.href`, "must be an http(s), mailto, relative or # link");
+      mark.href = raw.href;
+    } else if (raw.href !== undefined) {
+      throw new Invalid(`${at}.href`, "only links have an href");
+    }
+    return mark;
+  });
+}
+
 function prose(value: unknown, path: string): Prose {
   const raw = object(value, path);
-  onlyKeys(raw, path, ["kind", "id", "tag", "text", "items", "image"]);
+  onlyKeys(raw, path, ["kind", "id", "tag", "text", "marks", "items", "image"]);
   if (raw.kind !== "prose") throw new Invalid(`${path}.kind`, 'must be "prose"');
   const node: Prose = { kind: "prose", id: id(raw.id, `${path}.id`), tag: tag(raw.tag, `${path}.tag`) };
   if (raw.text !== undefined) node.text = string(raw.text, `${path}.text`, LIMITS.maxTextLength);
+  if (raw.marks !== undefined) node.marks = marks(raw.marks, `${path}.marks`);
   if (raw.items !== undefined) {
     node.items = array(raw.items, `${path}.items`, LIMITS.maxListItems).map((item, i) =>
       string(item, `${path}.items[${i}]`, LIMITS.maxTextLength),
@@ -161,8 +186,13 @@ function op(value: unknown, path: string): Op {
   const at = (key: string) => `${path}.${key}`;
   switch (raw.op) {
     case "replaceText":
-      onlyKeys(raw, path, ["op", "nodeId", "text"]);
-      return { op: "replaceText", nodeId: id(raw.nodeId, at("nodeId")), text: string(raw.text, at("text"), LIMITS.maxTextLength) };
+      onlyKeys(raw, path, ["op", "nodeId", "text", "marks"]);
+      return {
+        op: "replaceText",
+        nodeId: id(raw.nodeId, at("nodeId")),
+        text: string(raw.text, at("text"), LIMITS.maxTextLength),
+        ...(raw.marks !== undefined ? { marks: marks(raw.marks, at("marks")) } : {}),
+      };
     case "setTag":
       onlyKeys(raw, path, ["op", "nodeId", "tag"]);
       return { op: "setTag", nodeId: id(raw.nodeId, at("nodeId")), tag: tag(raw.tag, at("tag")) };
@@ -196,8 +226,12 @@ function op(value: unknown, path: string): Op {
         node: prose(raw.node, at("node")),
       };
     case "insertSection":
-      onlyKeys(raw, path, ["op", "index"]);
-      return { op: "insertSection", index: index(raw.index, at("index")) };
+      onlyKeys(raw, path, ["op", "index", "id"]);
+      return {
+        op: "insertSection",
+        index: index(raw.index, at("index")),
+        ...(raw.id === undefined ? {} : { id: id(raw.id, at("id")) }),
+      };
     case "removeNode":
       onlyKeys(raw, path, ["op", "nodeId"]);
       return { op: "removeNode", nodeId: id(raw.nodeId, at("nodeId")) };

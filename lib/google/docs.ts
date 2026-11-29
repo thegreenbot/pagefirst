@@ -16,13 +16,34 @@ async function authorized(
   });
 }
 
+type RawElement = {
+  table?: { rows?: unknown; tableRows?: { tableCells?: { content?: RawElement[] }[] }[] };
+};
+
+/**
+ * The Docs API sends a table's rows as `tableRows` (its `rows` is a row count). The page
+ * model reads `rows` as the array, so the rows are copied there, nested tables included.
+ */
+export function normalizeTables(elements: RawElement[] | undefined): void {
+  for (const el of elements ?? []) {
+    const table = el.table;
+    if (!table || !Array.isArray(table.tableRows)) continue;
+    table.rows = table.tableRows;
+    for (const row of table.tableRows) {
+      for (const cell of row.tableCells ?? []) normalizeTables(cell.content);
+    }
+  }
+}
+
 export async function fetchDocument(token: string, fileId: string): Promise<DocsDocument> {
   const res = await authorized(
     `https://docs.googleapis.com/v1/documents/${encodeURIComponent(fileId)}`,
     token,
   );
   if (!res.ok) throw new Error(`Docs read failed (${res.status})`);
-  return (await res.json()) as DocsDocument;
+  const doc = (await res.json()) as DocsDocument;
+  normalizeTables(doc.body?.content as RawElement[] | undefined);
+  return doc;
 }
 
 export async function batchUpdate(

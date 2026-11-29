@@ -1,5 +1,7 @@
 import { FIRST_SECTION_ID, parseDocument } from "@/lib/page/parse";
+import { createId } from "@/lib/page/types";
 import type { Block, DocsDocument, DocsStructuralElement, Op, Prose } from "@/lib/page/types";
+import { markRequests } from "./commit";
 
 /**
  * Live commit of inserted nodes (insertProse, insertBlock). Pure: each builder
@@ -27,7 +29,7 @@ function oneLine(text: string | undefined): string {
 }
 
 function paragraphsOf(node: Prose): ParagraphPlan[] {
-  if (node.tag === "img") throw new Error("Live commit does not support inserting images");
+  if (node.tag === "img") return [{ text: "", style: "NORMAL_TEXT" }]; // the picture itself is added after the paragraph
   if (node.tag === "ul" || node.tag === "ol") {
     const items = node.items && node.items.length > 0 ? node.items : [""];
     return items.map((item) => ({ text: oneLine(item), style: "NORMAL_TEXT", list: node.tag as "ul" | "ol" }));
@@ -54,7 +56,7 @@ export function nodeBounds(doc: DocsDocument, nodeId: string): Span {
   return { start, end };
 }
 
-function sectionBreakBounds(doc: DocsDocument, sectionId: string): Span {
+export function sectionBreakBounds(doc: DocsDocument, sectionId: string): Span {
   const wanted = `pg/section/${sectionId}`;
   for (const [key, group] of Object.entries(doc.namedRanges ?? {})) {
     if (key !== wanted && group?.name !== wanted) continue;
@@ -170,7 +172,21 @@ function nameRequests(nodeId: string, start: number, plans: ParagraphPlan[]): ob
   return requests;
 }
 
-export function insertProseRequests(doc: DocsDocument, op: Extract<Op, { op: "insertProse" }>): object[] {
+/** Media ids of uploaded images. Docs fetches them from the app, so nothing else can be inserted. */
+const MEDIA_ID = /^m_[a-z0-9]{8}$/;
+
+export function imageUri(mediaBase: string | undefined, driveFileId: string): string {
+  if (!mediaBase) throw new Error("Live commit cannot insert images: APP_URL is not set, so Google cannot fetch them");
+  if (!MEDIA_ID.test(driveFileId)) throw new Error("Live commit can only insert images uploaded in Pagefirst");
+  return `${mediaBase.replace(/\/+$/, "")}/api/media/${driveFileId}`;
+}
+
+export function insertProseRequests(
+  doc: DocsDocument,
+  op: Extract<Op, { op: "insertProse" }>,
+  options: { mediaBase?: string } = {},
+): object[] {
+  const picture = op.node.tag === "img" ? imageUri(options.mediaBase, op.node.image?.driveFileId ?? "") : null;
   const plans = paragraphsOf(op.node);
   const at = insertionIndex(doc, op.sectionId, op.index);
   const anchor = anchorFor(doc, at);
@@ -179,10 +195,20 @@ export function insertProseRequests(doc: DocsDocument, op: Extract<Op, { op: "in
   const typed = anchor.trail
     ? plans.map((plan) => `${plan.text}\n`).join("")
     : `\n${plans.map((plan) => plan.text).join("\n")}`;
+  if (picture) {
+    // An empty paragraph first, then the picture inside it: the picture takes one index, so the range is two long.
+    return [
+      { insertText: { text: typed, location: { index: anchor.insertAt } } },
+      ...styleRequests(at, plans, anchor.inherits),
+      { insertInlineImage: { uri: picture, location: { index: at } } },
+      { createNamedRange: { name: `pg/node/${op.node.id}`, range: { startIndex: at, endIndex: at + 2 } } },
+    ];
+  }
   return [
     { insertText: { text: typed, location: { index: anchor.insertAt } } },
     ...styleRequests(at, plans, anchor.inherits),
     ...nameRequests(op.node.id, at, plans),
+    ...(op.node.tag === "ul" || op.node.tag === "ol" ? [] : markRequests(at, plans[0]!.text, op.node.marks)),
   ];
 }
 
@@ -250,6 +276,9 @@ export function fillBlockTable(table: DocsStructuralElement, block: Block): obje
       let pos = start;
       for (const entry of perChild) {
         requests.push(...nameRequests(entry.child.id, pos, entry.plans));
+        if (entry.child.tag !== "ul" && entry.child.tag !== "ol") {
+          requests.push(...markRequests(pos, entry.plans[0]!.text, entry.child.marks));
+        }
         pos += entry.plans.reduce((sum, plan) => sum + plan.text.length + 1, 0);
       }
       groups.push({ index: start, requests });
@@ -283,4 +312,33 @@ export function fillBlockTable(table: DocsStructuralElement, block: Block): obje
     });
   }
   return requests;
+}
+
+/**
+ * A new section is a `---` paragraph named pg/section/<id>. It goes in front of the
+ * break of the section now at `index`, or at the end of the Doc when `index` is past the last.
+ * Before the first section there is no break to put it in front of.
+ */
+export function insertSectionRequests(doc: DocsDocument, op: Extract<Op, { op: "insertSection" }>): object[] {
+  const page = parseDocument(doc);
+  const count = page.sections.length;
+  const at = Math.min(Math.max(Number.isFinite(op.index) ? Math.trunc(op.index) : 0, 0), count);
+  if (at === 0) throw new Error("Live commit cannot add a section before the first one");
+  const id = op.id ?? createId("s");
+  let target: number;
+  if (at < count) {
+    target = sectionBreakBounds(doc, page.sections[at].id).start;
+  } else {
+    const els = doc.body?.content ?? [];
+    const last = els[els.length - 1];
+    if (!last?.paragraph || last.endIndex == null) throw new Error("Live commit cannot find the end of the Doc");
+    target = last.endIndex;
+  }
+  const anchor = anchorFor(doc, target);
+  const plans: ParagraphPlan[] = [{ text: "---", style: "NORMAL_TEXT" }];
+  return [
+    { insertText: { text: anchor.trail ? "---\n" : "\n---", location: { index: anchor.insertAt } } },
+    ...styleRequests(target, plans, anchor.inherits),
+    { createNamedRange: { name: `pg/section/${id}`, range: { startIndex: target, endIndex: target + 4 } } },
+  ];
 }

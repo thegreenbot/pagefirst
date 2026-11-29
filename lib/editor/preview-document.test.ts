@@ -45,7 +45,7 @@ describe("messages from the preview", () => {
   test("accepts well-formed messages", () => {
     assert.deepEqual(parseFromPreview({ pf: 1, type: "ready" }), { pf: 1, type: "ready" });
     assert.deepEqual(parseFromPreview({ pf: 1, type: "select", id: "n_1" }), { pf: 1, type: "select", id: "n_1" });
-    assert.deepEqual(parseFromPreview({ pf: 1, type: "text", id: "n_1", text: "Hi" }), { pf: 1, type: "text", id: "n_1", text: "Hi" });
+    assert.deepEqual(parseFromPreview({ pf: 1, type: "text", id: "n_1", text: "Hi" }), { pf: 1, type: "text", id: "n_1", text: "Hi", marks: [] });
     assert.deepEqual(parseFromPreview({ pf: 1, type: "height", height: 1e9 }), { pf: 1, type: "height", height: 100_000 });
     assert.deepEqual(parseFromPreview({ pf: 1, type: "image", src: "/api/media/m_1" }), { pf: 1, type: "image", src: "/api/media/m_1" });
   });
@@ -68,4 +68,39 @@ describe("messages from the preview", () => {
     }
     assert.equal(isMediaPath("/api/media/ok_id-1"), true);
   });
+});
+
+describe("layout messages", () => {
+  const rect = { id: "a", top: 1, bottom: 2, left: 3, right: 4 };
+
+  test("accepts well-formed boxes", () => {
+    assert.deepEqual(parseFromPreview({ pf: 1, type: "layout", rects: [rect] }), { pf: 1, type: "layout", rects: [rect] });
+  });
+
+  test("rejects malformed or oversized reports", () => {
+    assert.equal(parseFromPreview({ pf: 1, type: "layout", rects: "x" }), null);
+    assert.equal(parseFromPreview({ pf: 1, type: "layout", rects: [{ ...rect, top: Number.NaN }] }), null);
+    assert.equal(parseFromPreview({ pf: 1, type: "layout", rects: [{ ...rect, id: "" }] }), null);
+    assert.equal(parseFromPreview({ pf: 1, type: "layout", rects: new Array(3001).fill(rect) }), null);
+  });
+});
+
+test("pointer messages carry a height or null", () => {
+  assert.deepEqual(parseFromPreview({ pf: 1, type: "pointer", y: 12 }), { pf: 1, type: "pointer", y: 12 });
+  assert.deepEqual(parseFromPreview({ pf: 1, type: "pointer", y: null }), { pf: 1, type: "pointer", y: null });
+  assert.equal(parseFromPreview({ pf: 1, type: "pointer", y: "9" }), null);
+});
+
+test("the bridge script is valid JavaScript", async () => {
+  const { Script } = await import("node:vm");
+  const { BRIDGE_SOURCE } = await import("./preview-document");
+  assert.doesNotThrow(() => new Script(BRIDGE_SOURCE));
+});
+
+test("selection messages are checked and links sanitized", () => {
+  const base = { pf: 1, type: "selection", id: "n", top: 1, bottom: 2, left: 3, right: 4, collapsed: false, bold: true, italic: false };
+  assert.deepEqual(parseFromPreview({ ...base, link: "https://x.example" }), { ...base, link: "https://x.example" });
+  assert.equal((parseFromPreview({ ...base, link: "javascript:x" }) as { link: unknown }).link, null);
+  assert.equal(parseFromPreview({ ...base, top: "1", link: null }), null);
+  assert.equal((parseFromPreview({ pf: 1, type: "selection", id: null }) as { id: unknown }).id, null);
 });

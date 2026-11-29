@@ -1,6 +1,6 @@
 import { buildAdoptRequests, buildCommitRequests } from "@/lib/google/commit";
-import { removeRequests, setBlockOptionsRequests, findNode, setTagRequests } from "@/lib/google/edit";
-import { fillBlockTable, findInsertedTable, insertBlockTable, insertProseRequests } from "@/lib/google/insert";
+import { removeRequests, setBlockOptionsRequests, findNode, locateTopLevel, setTagRequests } from "@/lib/google/edit";
+import { fillBlockTable, findInsertedTable, insertBlockTable, imageUri, insertProseRequests, insertSectionRequests } from "@/lib/google/insert";
 import type { DocsDocument, Op, Prose } from "@/lib/page/types";
 
 /** The slice of the Google client a live commit needs. */
@@ -14,10 +14,12 @@ const SUPPORTED = new Set<string>([
   "setMetadata",
   "insertProse",
   "insertBlock",
+  "insertSection",
   "removeNode",
   "setTag",
   "setBlockOptions",
   "moveNode",
+  "setImage",
 ]);
 
 const TEXT_OPS = new Set<string>(["replaceText", "setMetadata"]);
@@ -61,13 +63,25 @@ export function foldInserts(ops: Op[]): Op[] {
     if (op.op === "replaceText" && fresh.has(op.nodeId)) {
       const node = fresh.get(op.nodeId)!;
       if (isList(node.tag)) node.items = op.text === "" ? [] : op.text.split("\n");
-      else node.text = op.text;
+      else {
+        const marks = op.marks ?? ((node.text ?? "") === op.text ? node.marks : undefined);
+        node.text = op.text;
+        if (marks?.length) node.marks = marks;
+        else delete node.marks;
+      }
       continue;
     }
     if (op.op === "setTag" && fresh.has(op.nodeId)) {
       const node = fresh.get(op.nodeId)!;
       if (isList(node.tag) && !isList(op.tag) && !node.text) node.text = (node.items ?? []).join("\n");
       node.tag = op.tag;
+      continue;
+    }
+    if (op.op === "setImage" && fresh.has(op.nodeId)) {
+      const node = fresh.get(op.nodeId)!;
+      node.tag = "img";
+      node.image = { driveFileId: op.driveFileId, alt: op.alt };
+      delete node.text;
       continue;
     }
     if (op.op === "setBlockOptions" && blocks.has(op.nodeId)) {
@@ -94,7 +108,14 @@ function steps(ops: Op[]): Op[][] {
  * Writes ops to a Doc. Content typed in Docs has no named range yet, so a step that
  * cannot find one adopts the Doc first and tries again.
  */
-export async function commitOpsLive(google: DocsWriter, token: string, fileId: string, start: DocsDocument, ops: Op[]): Promise<void> {
+export async function commitOpsLive(
+  google: DocsWriter,
+  token: string,
+  fileId: string,
+  start: DocsDocument,
+  ops: Op[],
+  options: { mediaBase?: string } = {},
+): Promise<void> {
   // Refuse before the first write: a later step failing would leave the Doc half committed.
   for (const op of ops) {
     if (!SUPPORTED.has(op.op)) throw new Error(`Live commit does not support ${op.op}`);
@@ -102,8 +123,10 @@ export async function commitOpsLive(google: DocsWriter, token: string, fileId: s
   }
   const folded = foldInserts(ops);
   for (const op of folded) {
-    const nodes = op.op === "insertProse" ? [op.node] : op.op === "insertBlock" ? op.block.rows.flat().flatMap((cell) => cell.children) : [];
-    if (nodes.some((node) => node.tag === "img")) throw new Error("Live commit does not support inserting images");
+    if (op.op === "insertBlock" && op.block.rows.flat().some((cell) => cell.children.some((node) => node.tag === "img"))) {
+      throw new Error("Live commit does not support inserting images inside a block");
+    }
+    if (op.op === "insertProse" && op.node.tag === "img") imageUri(options.mediaBase, op.node.image?.driveFileId ?? "");
   }
   let doc = start;
   let fresh = true;
@@ -127,7 +150,7 @@ export async function commitOpsLive(google: DocsWriter, token: string, fileId: s
     const write = (requests: object[]) => (requests.length > 0 ? google.batchUpdate(token, fileId, requests) : Promise.resolve());
     const insert = async (insertOp: Extract<Op, { op: "insertProse" | "insertBlock" }>) => {
       if (insertOp.op === "insertProse") {
-        await write(await attempt((d) => insertProseRequests(d, insertOp)));
+        await write(await attempt((d) => insertProseRequests(d, insertOp, options)));
         return;
       }
       const table = await attempt((d) => insertBlockTable(d, insertOp));
@@ -137,15 +160,33 @@ export async function commitOpsLive(google: DocsWriter, token: string, fileId: s
     };
     if (op.op === "insertProse" || op.op === "insertBlock") {
       await insert(op);
+    } else if (op.op === "insertSection") {
+      await write(await attempt((d) => insertSectionRequests(d, op)));
     } else if (op.op === "removeNode") {
       await write(await attempt((d) => removeRequests(d, op.nodeId)));
     } else if (op.op === "setTag") {
       await write(await attempt((d) => setTagRequests(d, op.nodeId, op.tag)));
     } else if (op.op === "setBlockOptions") {
       await write(await attempt((d) => setBlockOptionsRequests(d, op.nodeId, op.options)));
+    } else if (op.op === "setImage") {
+      // Docs keeps no alt text we can set, so only a new picture changes the Doc: swap the old one for it.
+      const found = await attempt((d) => findNode(d, op.nodeId));
+      const node = found.node;
+      if (found.inBlock || node.kind !== "prose") throw new Error("Live commit can only replace a picture that sits on the page, not in a block");
+      if (node.tag === "img" && node.image?.driveFileId === op.driveFileId) continue;
+      imageUri(options.mediaBase, op.driveFileId); // refuse before the old picture is removed
+      const place = await attempt((d) => locateTopLevel(d, op.nodeId));
+      await write(await attempt((d) => removeRequests(d, op.nodeId)));
+      doc = await google.fetchDocument(token, fileId);
+      await insert({
+        op: "insertProse",
+        sectionId: place.sectionId,
+        index: place.index,
+        node: { kind: "prose", id: op.nodeId, tag: "img", image: { driveFileId: op.driveFileId, alt: op.alt } },
+      });
     } else if (op.op === "moveNode") {
       // Take the node out, then put the same content back where it goes, under the same id.
-      // Inline formatting inside it (bold, links) is not carried over.
+      // Bold, italic and links carry over, in a paragraph and inside a block's cells.
       const found = await attempt((d) => findNode(d, op.nodeId));
       if (found.inBlock) throw new Error("Live commit cannot move a paragraph out of a block");
       const node = found.node;

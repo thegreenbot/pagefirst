@@ -8,11 +8,10 @@ The hosted app (`https://pagefirst.io`) shows Google's "unverified app" screen a
 | --- | --- | --- |
 | `openid`, `email`, `profile` | Non-sensitive | Identify the account |
 | `https://www.googleapis.com/auth/drive.file` | Non-sensitive | Create the site folder, upload images, open Docs the user picks |
-| `https://www.googleapis.com/auth/documents` | **Sensitive** | Read and write the structure of Docs |
 
 No restricted scope (`drive`, `drive.readonly`, `drive.metadata`) is requested, so no CASA security assessment is required. Do not add one without reading the [restricted scope rules](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification).
 
-`documents` stays because `drive.file` alone cannot call `documents.get` or `documents.batchUpdate`, which are the product. Existing Docs enter through the Google Picker (#15), which grants `drive.file` on exactly the picked file.
+The hosted app runs with `GOOGLE_SCOPE_MODE=narrow`, so it asks for `drive.file` and identity only. The Docs API calls (`documents.get`, `documents.batchUpdate`) work on files Pagefirst created or the user picked, because `drive.file` grants access per file. Existing Docs enter through the Google Picker (#15). Without `GOOGLE_SCOPE_MODE=narrow` the app also asks for the sensitive `https://www.googleapis.com/auth/documents` scope; never submit for verification in that mode.
 
 ### Scope justification (paste into the form)
 
@@ -23,14 +22,14 @@ No restricted scope (`drive`, `drive.readonly`, `drive.metadata`) is requested, 
 1. **Domain.** Decided: `pagefirst.io`. The app runs on the apex. **Will:** verify the domain in Google Search Console with the same Google account that owns the Cloud project, and add it under *Branding → Authorized domains*.
 2. **Homepage and privacy policy.** The privacy policy is `https://pagefirst.io/privacy` (source: `app/privacy/page.tsx`), with the Limited Use disclosure. Set both URLs under *Branding*. The homepage must be reachable without signing in and describe what the app does.
 3. **Brand verification.** **Will:** set the app name, support email and logo (120×120 PNG) under *Branding*. The name must match the homepage.
-4. **Consent screen.** Publishing status *In production*, user type *External*. Add only the five scopes above under *Data Access*.
+4. **Consent screen.** Publishing status *In production*, user type *External*. Add only the four scopes above (`openid`, `email`, `profile`, `drive.file`) under *Data Access*.
 5. **Redirect URI.** `https://pagefirst.io/api/auth/callback`, exactly. Remove localhost and Vercel preview URIs from the production client.
 6. **Demo video.** Record it (script below), upload to YouTube as *Unlisted*, and link it in the form.
 7. **Submit.** *Verification Center → Submit for verification*, paste the justification above, answer Google's follow-up email within a few days.
 
 ## Demo video script
 
-Google wants to see the OAuth consent screen with the client id in the address bar, then each feature that uses a sensitive scope. Narrate in English; screen-record at 1080p.
+Google wants to see the OAuth consent screen with the client id in the address bar, then each feature that uses a Google API scope. Narrate in English; screen-record at 1080p.
 
 1. Show the browser address bar on `pagefirst.io` and click **Sign in with Google**.
 2. On the consent screen, keep the URL with `client_id=` visible; show the requested permissions, then Allow.
@@ -42,6 +41,6 @@ Google wants to see the OAuth consent screen with the client id in the address b
 
 ## Known gaps
 
-- The Picker integration (#15) needs `GOOGLE_PICKER_API_KEY` and `GOOGLE_CLOUD_PROJECT_NUMBER`. Until it ships, step 5 of the video cannot be recorded.
+- The Picker integration (#15, shipped) needs `GOOGLE_PICKER_API_KEY` and `GOOGLE_CLOUD_PROJECT_NUMBER`. Step 5 of the video needs them set in the environment you record in.
 - The privacy policy points users to GitHub issues for requests. Add a monitored support email under *Branding* and in the policy before submitting, because Google emails that address.
 - Dedicated instances in a customer's own Workspace, set to *Internal*, skip verification entirely (see `infra/instance/README.md`).

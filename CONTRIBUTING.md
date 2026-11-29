@@ -35,7 +35,7 @@ Cut `hotfix/vX.Y.Z` from `main` for a production fix that should not wait for th
 
 GitHub bills Actions per job, rounded up to the minute, so the rules are about fewer jobs and fewer runs:
 
-- Required checks are `ci`, `integration`, `dependency-review`, `gitleaks`, `analyze (javascript-typescript)` and `pr-source`. `ci` runs lint, typecheck, unit tests, coverage, theme byte budgets and `npm audit` in one job with one install. `integration` runs the build, HTTP tests and Playwright. A skipped job reports success, which is how docs-only PRs stay mergeable.
+- Required checks are `ci`, `integration`, `dependency-review`, `gitleaks`, `analyze (javascript-typescript)`, `pr-source` and `cla`. `cla` is the CLA Assistant check; it runs the workflow from the default branch (`main`), so a change to `cla.yml` only takes effect once it reaches `main`. `ci` runs lint, typecheck, unit tests, coverage, theme byte budgets and `npm audit` in one job with one install. `integration` runs the build, HTTP tests and Playwright. A skipped job reports success, which is how docs-only PRs stay mergeable.
 - A docs-only PR (markdown, `docs/`, `runbooks/`) skips `ci` and `integration`. CodeQL skips its steps unless a JS/TS file changed. Dependency review skips its steps unless a manifest, lockfile or workflow changed.
 - Lighthouse theme budgets run on a PR only when it touches `themes/`, `lib/theme/`, `lib/page/`, `lib/publish/` or `scripts/theme-budgets`, or carries the `lighthouse` label. Pushes to `develop`, `main`, `release/*` and `hotfix/*` always run them.
 - A new push to a PR, or to `develop`, cancels the run in flight. Run `npm run ci` locally and push once instead of pushing small fix-ups.
@@ -43,6 +43,20 @@ GitHub bills Actions per job, rounded up to the minute, so the rules are about f
 - Draft PRs still run CI. A skipped required check counts as passing, so skipping drafts would let a draft merge once marked ready without ever running tests.
 - Dependabot opens at most 3 PRs at a time. Do not merge `develop` into every Dependabot branch at once; each merge re-runs CI.
 - A new workflow needs `concurrency` with `cancel-in-progress` on PRs and a `timeout-minutes`. Gate required checks with job-level or step-level `if`, never workflow-level `paths`, or the check never reports and blocks merges.
+
+## Branch and tag rulesets
+
+The `main and develop` branch ruleset and the `v*` release tag rulesets are Terraform in [infra/github](infra/github/README.md). Change them in a pull request, not in the GitHub settings UI. Someone with a fine-grained token that has **Administration: read and write** on this repository applies them:
+
+```bash
+export GITHUB_TOKEN=...
+cd infra/github
+terraform init
+terraform plan    # should show no drift
+terraform apply
+```
+
+The first run imports the existing rulesets; the commands are in the [README](infra/github/README.md). Each name in `required_checks` (`infra/github/variables.tf`) must match a job name in `.github/workflows/`. A required check that no workflow reports blocks every pull request, so rename a job and that list in the same pull request, and add a new check only after its workflow is on `develop`.
 
 ## Origin rules and PR CI
 
@@ -76,7 +90,7 @@ Vercel Hobby allows 100 deployments a day, so builds are opt-in (`scripts/vercel
 
 ## Secrets
 
-Secrets live only in the deployment environment, never in the repository. That covers `GOOGLE_CLIENT_SECRET`, `CLOUDFLARE_API_TOKEN`, the token-encryption key, and `CURSOR_TOKEN` for `infra/git-flow`, which is only exported in the shell that runs Terraform.
+Secrets live only in the deployment environment, never in the repository. That covers `GOOGLE_CLIENT_SECRET`, `R2_API_TOKEN`, the token-encryption key, and `CURSOR_TOKEN` for `infra/git-flow`, which is only exported in the shell that runs Terraform.
 
 - Do not commit `.env` files. `.gitignore` excludes `.env*`, `*.pem` and Terraform state (`*.tfstate`, `.terraform/`).
 - The **Secret scan** workflow runs gitleaks on every pull request and push, and over the full history weekly. GitHub secret scanning with push protection blocks known token formats at push time.

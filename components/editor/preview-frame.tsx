@@ -1,6 +1,10 @@
 "use client";
 
+import type { ReactNode } from "react";
+import { FormatToolbar, type FormatCommand, type SelectionState } from "@/components/editor/format-toolbar";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Mark } from "@/lib/page/types";
+import type { NodeRect } from "@/lib/editor/insertion-slots";
 import {
   PREVIEW_SANDBOX,
   deferMedia,
@@ -41,7 +45,13 @@ type Props = {
   /** Bumped when the editor wants the selected node focused in the page. */
   focusToken: number;
   onSelect: (id: string) => void;
-  onText: (id: string, text: string) => void;
+  onText: (id: string, text: string, marks: Mark[]) => void;
+  /** Boxes of the tagged elements, reported after every layout change. */
+  onLayout?: (rects: NodeRect[]) => void;
+  /** Pointer height inside the frame, null when it leaves. */
+  onPointer?: (y: number | null) => void;
+  /** Drawn over the frame, in its coordinates (insertion points). */
+  overlay?: ReactNode;
 };
 
 /**
@@ -49,16 +59,18 @@ type Props = {
  * lib/editor/preview-document.ts). The document is written once; later drafts
  * are posted to the bridge, which swaps the body without a reload.
  */
-export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, onSelect, onText }: Props) {
+export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, onSelect, onText, onLayout, onPointer, overlay }: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [initialDoc] = useState(() => previewDocument(html, enforcedNonce(nonce)));
   // The HTML the frame shows now. Posting the same HTML again would swap the
   // body under the author's pointer for nothing.
   const shown = useRef(deferMedia(html));
   const [height, setHeight] = useState(480);
+  const [selection, setSelection] = useState<SelectionState | null>(null);
+  const lastEditedId = useRef<string | null>(null);
   const readyRef = useRef(false);
-  const latest = useRef({ html, selectedId, onSelect, onText });
-  latest.current = { html, selectedId, onSelect, onText };
+  const latest = useRef({ html, selectedId, onSelect, onText, onLayout, onPointer });
+  latest.current = { html, selectedId, onSelect, onText, onLayout, onPointer };
   const media = useRef(new Map<string, Promise<Blob | null>>());
   const focusedToken = useRef(0);
   const refs = useRef<FrameRefs>({ frame: frameRef, ready: readyRef }).current;
@@ -92,11 +104,35 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
           // The bridge drops any render it deferred while the author typed and
           // waits for a fresh one, so always answer, even when nothing changed.
           shown.current = "";
-          latest.current.onText(message.id, message.text);
+          latest.current.onText(message.id, message.text, message.marks);
           setTimeout(() => showHtml(latest.current.html), 0);
           break;
         case "height":
           setHeight(Math.max(320, Math.ceil(message.height)));
+          break;
+        case "selection": {
+          if (message.id === null) {
+            setSelection(null);
+            break;
+          }
+          const { pf: _pf, type: _type, ...rest } = message;
+          void _pf;
+          void _type;
+          lastEditedId.current = message.id;
+          setSelection(rest as SelectionState);
+          // On a phone the keyboard hides the lower part of the page: keep the caret above it and the toolbar.
+          if (window.matchMedia("(pointer: coarse)").matches && window.visualViewport && frameRef.current) {
+            const caret = frameRef.current.getBoundingClientRect().top + message.bottom;
+            const visibleBottom = window.visualViewport.height - 64;
+            if (caret > visibleBottom) window.scrollBy({ top: caret - visibleBottom + 16 });
+          }
+          break;
+        }
+        case "pointer":
+          latest.current.onPointer?.(message.y);
+          break;
+        case "layout":
+          latest.current.onLayout?.(message.rects);
           break;
         case "image": {
           const src = message.src;
@@ -134,14 +170,25 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
     post(refs, { pf: 1, type: "select", id: selectedId, focus });
   }, [refs, selectedId, focusToken]);
 
+  function format(command: FormatCommand) {
+    // The link field takes focus from the page, which then reports no selection; fall back to the last one.
+    const id = selection?.id ?? lastEditedId.current;
+    if (!id) return;
+    post(refs, command.cmd === "link" ? { pf: 1, type: "format", id, cmd: "link", href: command.href } : { pf: 1, type: "format", id, cmd: command.cmd });
+  }
+
   return (
-    <iframe
-      ref={frameRef}
-      title="Page preview"
-      sandbox={PREVIEW_SANDBOX}
-      srcDoc={initialDoc}
-      className="block w-full border border-rule bg-white"
-      style={{ height }}
-    />
+    <div className="relative">
+      <iframe
+        ref={frameRef}
+        title="Page preview"
+        sandbox={PREVIEW_SANDBOX}
+        srcDoc={initialDoc}
+        className="block w-full border border-rule bg-white"
+        style={{ height }}
+      />
+      {overlay}
+      <FormatToolbar selection={selection} onFormat={format} />
+    </div>
   );
 }

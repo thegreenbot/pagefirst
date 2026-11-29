@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { insertSectionRequests } from "./insert";
 import { removeRequests, setBlockOptionsRequests, setTagRequests } from "./edit";
 import { commitOpsLive, foldInserts, type DocsWriter } from "./live";
 import { fillBlockTable, findInsertedTable, insertBlockTable, insertProseRequests } from "./insert";
@@ -91,12 +92,12 @@ test("a list becomes bullets and a plain paragraph beside a list drops the inher
   assert.ok(insertProseRequests(bulleted, plain).some((r) => "deleteParagraphBullets" in r));
 });
 
-test("an image cannot be inserted live", async () => {
+test("an image cannot be inserted live without APP_URL", async () => {
   const google: DocsWriter = { fetchDocument: async () => blankDoc(), batchUpdate: async () => ({}) };
   const img: Prose = { kind: "prose", id: "i", tag: "img", image: { driveFileId: "f", alt: "" } };
   await assert.rejects(
     commitOpsLive(google, "t", "d", blankDoc(), [{ op: "insertProse", sectionId: "s_start", index: 0, node: img }]),
-    /does not support inserting images/,
+    /APP_URL is not set/,
   );
 });
 
@@ -305,4 +306,134 @@ test("moveNode refuses before removing anything when the node holds an image", a
     /does not support moving images/,
   );
   assert.equal(writes.length, 0);
+});
+
+test("fillBlockTable applies a cell paragraph's bold and links on the cell's real indexes", () => {
+  const block = columns();
+  block.rows[0][0].children[0].marks = [{ type: "bold", start: 0, end: 4 }];
+  const table: DocsStructuralElement = {
+    startIndex: 2,
+    endIndex: 14,
+    table: {
+      rows: [
+        { tableCells: [{ content: [para(5, "")] }, { content: [para(7, "")] }] },
+        { tableCells: [{ content: [para(10, "")] }, { content: [para(12, "")] }] },
+      ],
+    },
+  };
+  const requests = fillBlockTable(table, block) as { updateTextStyle?: { range: object; textStyle: object } }[];
+  const styled = requests.filter((r) => r.updateTextStyle).map((r) => r.updateTextStyle);
+  assert.deepEqual(styled[styled.length - 1], {
+    range: { startIndex: 10, endIndex: 14 },
+    textStyle: { bold: true },
+    fields: "bold",
+  });
+});
+
+test("typing formatted text into a block inserted in the same commit is folded into the insert", () => {
+  const block = columns();
+  const folded = foldInserts([
+    { op: "insertBlock", sectionId: "s_start", index: 0, block },
+    { op: "replaceText", nodeId: "p1", text: "Left", marks: [{ type: "bold", start: 0, end: 4 }] },
+  ]);
+  assert.equal(folded.length, 1);
+  assert.deepEqual((folded[0] as { block: Block }).block.rows[0][0].children[0].marks, [{ type: "bold", start: 0, end: 4 }]);
+});
+
+/** Three sections: A, then --- B, then --- C. */
+function sectionsDoc(): DocsDocument {
+  return {
+    body: {
+      content: [
+        { startIndex: 0, endIndex: 1 },
+        para(1, "A"),
+        para(3, "---"),
+        para(7, "B"),
+        para(9, "---"),
+        para(13, "C"),
+      ],
+    },
+    namedRanges: {
+      "pg/section/s2": { name: "pg/section/s2", namedRanges: [{ ranges: [{ startIndex: 3, endIndex: 7 }] }] },
+      "pg/section/s3": { name: "pg/section/s3", namedRanges: [{ ranges: [{ startIndex: 9, endIndex: 13 }] }] },
+    },
+  };
+}
+
+test("insertSection puts a named --- paragraph in front of the break it displaces", () => {
+  const requests = insertSectionRequests(sectionsDoc(), { op: "insertSection", index: 1, id: "new" });
+  assert.deepEqual(requests[0], { insertText: { text: "---\n", location: { index: 3 } } });
+  assert.deepEqual(requests[requests.length - 1], {
+    createNamedRange: { name: "pg/section/new", range: { startIndex: 3, endIndex: 7 } },
+  });
+});
+
+test("insertSection past the last section appends at the end of the Doc", () => {
+  const requests = insertSectionRequests(sectionsDoc(), { op: "insertSection", index: 3, id: "new" });
+  assert.deepEqual(requests[0], { insertText: { text: "\n---", location: { index: 14 } } });
+  assert.deepEqual(requests[requests.length - 1], {
+    createNamedRange: { name: "pg/section/new", range: { startIndex: 15, endIndex: 19 } },
+  });
+});
+
+test("insertSection before the first section is refused", () => {
+  assert.throws(() => insertSectionRequests(sectionsDoc(), { op: "insertSection", index: 0 }), /before the first/);
+});
+
+test("removeNode on a section deletes from its break to the next break", () => {
+  assert.deepEqual(removeRequests(sectionsDoc(), "s2"), [{ deleteContentRange: { range: { startIndex: 3, endIndex: 9 } } }]);
+});
+
+test("removeNode on the last section keeps the body's last newline, and the first section cannot go", () => {
+  assert.deepEqual(removeRequests(sectionsDoc(), "s3"), [{ deleteContentRange: { range: { startIndex: 9, endIndex: 14 } } }]);
+  assert.throws(() => removeRequests(sectionsDoc(), "s_start"), /first section/);
+});
+
+test("an uploaded image is inserted by URL into an empty paragraph and named over both indexes", () => {
+  const img: Prose = { kind: "prose", id: "i", tag: "img", image: { driveFileId: "m_abcd1234", alt: "Studio" } };
+  const requests = insertProseRequests(blankDoc(), { op: "insertProse", sectionId: "s_start", index: 0, node: img }, { mediaBase: "https://pagefirst.io/" });
+  assert.deepEqual(requests[0], { insertText: { text: "\n", location: { index: 1 } } });
+  assert.deepEqual(requests.find((r) => "insertInlineImage" in r), {
+    insertInlineImage: { uri: "https://pagefirst.io/api/media/m_abcd1234", location: { index: 1 } },
+  });
+  assert.deepEqual(requests[requests.length - 1], { createNamedRange: { name: "pg/node/i", range: { startIndex: 1, endIndex: 3 } } });
+});
+
+test("images need APP_URL and an uploaded image id", async () => {
+  const google: DocsWriter = { fetchDocument: async () => blankDoc(), batchUpdate: async () => ({}) };
+  const img = (id: string): Prose => ({ kind: "prose", id: "i", tag: "img", image: { driveFileId: id, alt: "" } });
+  const insert = (node: Prose): Op => ({ op: "insertProse", sectionId: "s_start", index: 0, node });
+  await assert.rejects(commitOpsLive(google, "t", "d", blankDoc(), [insert(img("m_abcd1234"))]), /APP_URL is not set/);
+  await assert.rejects(
+    commitOpsLive(google, "t", "d", blankDoc(), [insert(img("kix.123"))], { mediaBase: "https://pagefirst.io" }),
+    /only insert images uploaded in Pagefirst/,
+  );
+});
+
+test("setImage swaps the picture, and an alt-only change writes nothing", async () => {
+  const withImage = (): DocsDocument => ({
+    body: {
+      content: [
+        { startIndex: 0, endIndex: 1 },
+        { startIndex: 1, endIndex: 3, paragraph: { elements: [{ inlineObjectElement: { inlineObjectId: "kix.old" } }, { textRun: { content: "\n" } }] } },
+        para(3, ""),
+      ],
+    },
+    namedRanges: { "pg/node/i": { name: "pg/node/i", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 3 }] }] } },
+  });
+  const writes: string[] = [];
+  let doc = withImage();
+  const google: DocsWriter = {
+    fetchDocument: async () => doc,
+    batchUpdate: async (_t, _f, requests) => {
+      writes.push(Object.keys(requests[0])[0]);
+      if ("deleteContentRange" in requests[0]) doc = blankDoc();
+      return {};
+    },
+  };
+  const options = { mediaBase: "https://pagefirst.io" };
+  await commitOpsLive(google, "t", "d", withImage(), [{ op: "setImage", nodeId: "i", driveFileId: "kix.old", alt: "new alt" }], options);
+  assert.deepEqual(writes, []);
+  await commitOpsLive(google, "t", "d", withImage(), [{ op: "setImage", nodeId: "i", driveFileId: "m_zzzz9999", alt: "" }], options);
+  assert.deepEqual(writes, ["deleteContentRange", "insertText"]);
 });

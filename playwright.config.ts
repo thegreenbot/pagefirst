@@ -33,7 +33,6 @@ export default defineConfig({
     env: {
       GOOGLE_CLIENT_ID: "",
       GOOGLE_CLIENT_SECRET: "",
-      CLOUDFLARE_API_TOKEN: "",
       CLOUDFLARE_ACCOUNT_ID: "",
       NEXT_TELEMETRY_DISABLED: "1",
     },

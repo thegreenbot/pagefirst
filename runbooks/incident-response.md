@@ -6,7 +6,7 @@ Use this when a Pagefirst credential may be exposed, or when someone may have ac
 
 1. **Revoke the Google OAuth client secret.** In Google Cloud Console, open *APIs & Services → Credentials*, open the Pagefirst OAuth client, add a new secret, deploy it as `GOOGLE_CLIENT_SECRET` (see [secret-rotation.md](secret-rotation.md)), then disable and delete the old one. If the client itself is compromised, disable it; every user will have to sign in again.
 2. **Revoke user tokens.** Today Pagefirst keeps the Google access token only in the `pf_access` cookie (one hour). Rotating the client secret stops new exchanges. If stored refresh tokens exist (planned under the security epic), delete or revoke every row with Google's revoke endpoint, `https://oauth2.googleapis.com/revoke?token=...`, and rotate the token-encryption key.
-3. **Rotate the Cloudflare API token** used for publishing (`CLOUDFLARE_API_TOKEN`), and check the Cloudflare audit log for Pages projects or deployments that Pagefirst did not create.
+3. **Rotate the Cloudflare API token** used for publishing (`R2_API_TOKEN`), and check the Cloudflare audit log for R2 writes or Workers that Pagefirst did not create.
 4. **Stop the bleeding in the app if needed.** Unset `GOOGLE_CLIENT_ID` in the deployment to force sample mode, which disables all Google access until you restore it.
 
 ## 2. Find what was affected

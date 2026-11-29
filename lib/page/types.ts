@@ -18,11 +18,16 @@ export type Node = Prose | Block;
 
 export type ProseTag = "h1" | "h2" | "h3" | "h4" | "p" | "ul" | "ol" | "img";
 
+/** Inline formatting over `Prose.text` (#227). Offsets are UTF-16 code units, end exclusive. */
+export type Mark = { type: "bold" | "italic" | "link"; start: number; end: number; href?: string };
+
 export type Prose = {
   kind: "prose";
   id: string;
   tag: ProseTag;
   text?: string;
+  /** Bold, italic and links in `text`. Paragraphs and headings only. */
+  marks?: Mark[];
   items?: string[];
   image?: { driveFileId: string; alt: string };
 };
@@ -41,13 +46,15 @@ export type Cell = {
 };
 
 export type Op =
-  | { op: "replaceText"; nodeId: string; text: string }
+  /** `marks` omitted keeps the paragraph's marks when the text is unchanged and clears them otherwise. */
+  | { op: "replaceText"; nodeId: string; text: string; marks?: Mark[] }
   | { op: "setTag"; nodeId: string; tag: ProseTag }
   | { op: "setBlockOptions"; nodeId: string; options: string[] }
   | { op: "setMetadata"; key: string; value: string }
   | { op: "insertBlock"; sectionId: string; index: number; block: Block }
   | { op: "insertProse"; sectionId: string; index: number; node: Prose }
-  | { op: "insertSection"; index: number }
+  /** `id` names the new section so later ops can use it; one is made when it is left out. */
+  | { op: "insertSection"; index: number; id?: string }
   | { op: "removeNode"; nodeId: string }
   | { op: "moveNode"; nodeId: string; toSectionId: string; index: number }
   | { op: "setImage"; nodeId: string; driveFileId: string; alt: string };
@@ -75,7 +82,10 @@ export type DocsStructuralElement = {
   endIndex?: number;
   paragraph?: {
     elements?: {
-      textRun?: { content?: string };
+      textRun?: {
+        content?: string;
+        textStyle?: { bold?: boolean; italic?: boolean; link?: { url?: string } };
+      };
       inlineObjectElement?: { inlineObjectId?: string };
     }[];
     paragraphStyle?: { namedStyleType?: string };
