@@ -1,0 +1,286 @@
+import { FIRST_SECTION_ID, parseDocument } from "@/lib/page/parse";
+import type { Block, DocsDocument, DocsStructuralElement, Op, Prose } from "@/lib/page/types";
+
+/**
+ * Live commit of inserted nodes (insertProse, insertBlock). Pure: each builder
+ * takes the Doc as Google last returned it and returns Docs requests.
+ *
+ * Insertion works from the Doc's top-level paragraphs. New paragraphs go in front
+ * of the paragraph that follows the insertion point; when a table follows, they
+ * go at the end of the paragraph before it. A block is a table, so it is built in
+ * two steps with a refetch between them: insertBlockTable, then fillBlockTable
+ * once the real cell indexes are known.
+ */
+
+type Span = { start: number; end: number };
+
+type ParagraphPlan = {
+  text: string;
+  style: string;
+  list?: "ul" | "ol";
+};
+
+const HEADING: Record<string, string> = { h1: "HEADING_1", h2: "HEADING_2", h3: "HEADING_3", h4: "HEADING_4" };
+
+function oneLine(text: string | undefined): string {
+  return (text ?? "").replace(/[\r\n]+/g, " ");
+}
+
+function paragraphsOf(node: Prose): ParagraphPlan[] {
+  if (node.tag === "img") throw new Error("Live commit does not support inserting images");
+  if (node.tag === "ul" || node.tag === "ol") {
+    const items = node.items && node.items.length > 0 ? node.items : [""];
+    return items.map((item) => ({ text: oneLine(item), style: "NORMAL_TEXT", list: node.tag as "ul" | "ol" }));
+  }
+  return [{ text: oneLine(node.text), style: HEADING[node.tag] ?? "NORMAL_TEXT" }];
+}
+
+/** Every range a node's named range covers, as one span. */
+export function nodeBounds(doc: DocsDocument, nodeId: string): Span {
+  const wanted = `pg/node/${nodeId}`;
+  let start = Infinity;
+  let end = -Infinity;
+  for (const [key, group] of Object.entries(doc.namedRanges ?? {})) {
+    if (key !== wanted && group?.name !== wanted) continue;
+    for (const named of group?.namedRanges ?? []) {
+      for (const range of named.ranges ?? []) {
+        if (range.startIndex == null || range.endIndex == null || range.endIndex <= range.startIndex) continue;
+        start = Math.min(start, range.startIndex);
+        end = Math.max(end, range.endIndex);
+      }
+    }
+  }
+  if (start === Infinity) throw new Error(`Missing named range for ${nodeId}`);
+  return { start, end };
+}
+
+function sectionBreakBounds(doc: DocsDocument, sectionId: string): Span {
+  const wanted = `pg/section/${sectionId}`;
+  for (const [key, group] of Object.entries(doc.namedRanges ?? {})) {
+    if (key !== wanted && group?.name !== wanted) continue;
+    for (const named of group?.namedRanges ?? []) {
+      const range = named.ranges?.[0];
+      if (range?.startIndex != null && range.endIndex != null) {
+        return { start: range.startIndex, end: range.endIndex };
+      }
+    }
+  }
+  throw new Error(`Missing named range for ${sectionId}`);
+}
+
+function tableLabel(el: DocsStructuralElement): string {
+  let text = "";
+  for (const part of el.table?.rows?.[0]?.tableCells?.[0]?.content ?? []) {
+    for (const run of part.paragraph?.elements ?? []) text += run.textRun?.content ?? "";
+  }
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/** Where a section with no children starts: after its break and any metadata tables. */
+function emptySectionStart(doc: DocsDocument, sectionId: string): number {
+  const els = doc.body?.content ?? [];
+  let i = 0;
+  if (sectionId !== FIRST_SECTION_ID) {
+    const brk = sectionBreakBounds(doc, sectionId);
+    i = els.findIndex((el) => el.startIndex === brk.start);
+    if (i === -1) throw new Error(`Missing named range for ${sectionId}`);
+    i += 1;
+  }
+  while (i < els.length) {
+    const el = els[i];
+    const label = el.table ? tableLabel(el) : "";
+    if (!el.paragraph && !el.table) {
+      i += 1; // the body's opening section break
+      continue;
+    }
+    if (el.table && (label === "metadata" || label === "section metadata")) {
+      i += 1;
+      continue;
+    }
+    break;
+  }
+  if (i < els.length) return els[i].startIndex ?? 1;
+  const last = els[els.length - 1];
+  return last?.endIndex ?? 1;
+}
+
+/** The Doc index a node inserted at `index` of a section goes in front of. */
+export function insertionIndex(doc: DocsDocument, sectionId: string, index: number): number {
+  const page = parseDocument(doc);
+  const section = page.sections.find((item) => item.id === sectionId);
+  if (!section) throw new Error(`Missing named range for ${sectionId}`);
+  const children = section.children;
+  const at = Math.min(Math.max(Number.isFinite(index) ? Math.trunc(index) : 0, 0), children.length);
+  if (at < children.length) return nodeBounds(doc, children[at].id).start;
+  if (children.length > 0) return nodeBounds(doc, children[children.length - 1].id).end;
+  return emptySectionStart(doc, sectionId);
+}
+
+type Anchor = { insertAt: number; lead: string; trail: string; inherits: boolean };
+
+/** Where text for new top-level paragraphs is typed so they start at `at`. */
+function anchorFor(doc: DocsDocument, at: number): Anchor {
+  const els = doc.body?.content ?? [];
+  const next = els.find((el) => el.startIndex === at && el.paragraph);
+  if (next) return { insertAt: at, lead: "", trail: "\n", inherits: !!next.paragraph?.bullet };
+  const prev = els.find((el) => el.endIndex === at && el.paragraph);
+  if (prev) return { insertAt: at - 1, lead: "\n", trail: "", inherits: !!prev.paragraph?.bullet };
+  throw new Error(`Live commit cannot find a paragraph to insert at ${at}`);
+}
+
+/** Style requests for paragraphs laid out one after another from `start`. */
+function styleRequests(start: number, plans: ParagraphPlan[], inheritedBullet: boolean): object[] {
+  const requests: object[] = [];
+  const bullets: object[] = [];
+  let pos = start;
+  let run: { list: "ul" | "ol"; startIndex: number } | null = null;
+  const closeRun = (endIndex: number) => {
+    if (!run) return;
+    bullets.push({
+      createParagraphBullets: {
+        range: { startIndex: run.startIndex, endIndex },
+        bulletPreset: run.list === "ol" ? "NUMBERED_DECIMAL_ALPHA_ROMAN" : "BULLET_DISC_CIRCLE_SQUARE",
+      },
+    });
+    run = null;
+  };
+  for (const plan of plans) {
+    const range = { startIndex: pos, endIndex: pos + plan.text.length + 1 };
+    requests.push({
+      updateParagraphStyle: { range, paragraphStyle: { namedStyleType: plan.style }, fields: "namedStyleType" },
+    });
+    if (run && run.list !== plan.list) closeRun(pos);
+    if (plan.list && !run) run = { list: plan.list, startIndex: pos };
+    if (!plan.list && inheritedBullet) bullets.push({ deleteParagraphBullets: { range } });
+    pos = range.endIndex;
+  }
+  closeRun(pos);
+  return [...requests, ...bullets];
+}
+
+/** One named range per paragraph, so a list keeps every item addressable. */
+function nameRequests(nodeId: string, start: number, plans: ParagraphPlan[]): object[] {
+  const requests: object[] = [];
+  let pos = start;
+  for (const plan of plans) {
+    const end = pos + plan.text.length + 1;
+    requests.push({ createNamedRange: { name: `pg/node/${nodeId}`, range: { startIndex: pos, endIndex: end } } });
+    pos = end;
+  }
+  return requests;
+}
+
+export function insertProseRequests(doc: DocsDocument, op: Extract<Op, { op: "insertProse" }>): object[] {
+  const plans = paragraphsOf(op.node);
+  const at = insertionIndex(doc, op.sectionId, op.index);
+  const anchor = anchorFor(doc, at);
+  // Typed after the previous paragraph's text (lead) or in front of the next paragraph (trail): either way
+  // every new paragraph ends in a newline, the last one borrowing the existing one.
+  const typed = anchor.trail
+    ? plans.map((plan) => `${plan.text}\n`).join("")
+    : `\n${plans.map((plan) => plan.text).join("\n")}`;
+  return [
+    { insertText: { text: typed, location: { index: anchor.insertAt } } },
+    ...styleRequests(at, plans, anchor.inherits),
+    ...nameRequests(op.node.id, at, plans),
+  ];
+}
+
+/** Step one for a block: the table itself, empty. Returns where to look for it after the refetch. */
+export function insertBlockTable(
+  doc: DocsDocument,
+  op: Extract<Op, { op: "insertBlock" }>,
+): { requests: object[]; from: number } {
+  const at = insertionIndex(doc, op.sectionId, op.index);
+  const anchor = anchorFor(doc, at);
+  const columns = Math.max(1, ...op.block.rows.map((row) => row.length));
+  return {
+    from: at,
+    requests: [
+      {
+        insertTable: {
+          rows: 1 + op.block.rows.length,
+          columns,
+          // Docs puts a newline in front of the table, so a table typed at the start of the next paragraph
+          // lands after it, and one typed at the end of the previous paragraph lands after that line.
+          location: { index: anchor.insertAt },
+        },
+      },
+    ],
+  };
+}
+
+function blockLabel(block: Block): string {
+  return oneLine(block.options.length > 0 ? `${block.name} (${block.options.join(", ")})` : block.name);
+}
+
+/** The table the first step made: the first one at or after the insertion point. */
+export function findInsertedTable(doc: DocsDocument, from: number): DocsStructuralElement {
+  const table = (doc.body?.content ?? []).find((el) => el.table && (el.startIndex ?? -1) >= from);
+  if (!table || table.startIndex == null || table.endIndex == null) {
+    throw new Error("Live commit could not find the table it inserted");
+  }
+  return table;
+}
+
+/** Step two for a block: label, cell text, styles, names and the merged header, on the real indexes. */
+export function fillBlockTable(table: DocsStructuralElement, block: Block): object[] {
+  const rows = table.table?.rows ?? [];
+  const columns = Math.max(1, ...block.rows.map((row) => row.length));
+  type Group = { index: number; requests: object[] };
+  const groups: Group[] = [];
+
+  const fill = (start: number, plans: ParagraphPlan[]): object[] => [
+    { insertText: { text: plans.map((plan) => plan.text).join("\n"), location: { index: start } } },
+    ...styleRequests(start, plans, false),
+  ];
+
+  const label = rows[0]?.tableCells?.[0]?.content?.[0]?.startIndex;
+  if (label == null) throw new Error("Live commit could not find the block's label cell");
+  groups.push({ index: label, requests: fill(label, [{ text: blockLabel(block), style: "NORMAL_TEXT" }]) });
+
+  block.rows.forEach((row, r) => {
+    row.forEach((cell, c) => {
+      const start = rows[r + 1]?.tableCells?.[c]?.content?.[0]?.startIndex;
+      if (start == null) throw new Error("Live commit could not find a cell in the table it inserted");
+      const perChild = cell.children.map((child) => ({ child, plans: paragraphsOf(child) }));
+      const plans = perChild.flatMap((entry) => entry.plans);
+      if (plans.length === 0) return;
+      const requests = fill(start, plans);
+      let pos = start;
+      for (const entry of perChild) {
+        requests.push(...nameRequests(entry.child.id, pos, entry.plans));
+        pos += entry.plans.reduce((sum, plan) => sum + plan.text.length + 1, 0);
+      }
+      groups.push({ index: start, requests });
+    });
+  });
+
+  // Highest index first, so a cell's insert never moves a cell still to be written.
+  groups.sort((a, b) => b.index - a.index);
+  const requests: object[] = [];
+  // The table's own range is made first; text typed inside it widens it.
+  requests.push({
+    createNamedRange: {
+      name: `pg/node/${block.id}`,
+      range: { startIndex: table.startIndex, endIndex: table.endIndex },
+    },
+  });
+  for (const group of groups) requests.push(...group.requests);
+  if (columns > 1) {
+    requests.push({
+      mergeTableCells: {
+        tableRange: {
+          tableCellLocation: {
+            tableStartLocation: { index: table.startIndex },
+            rowIndex: 0,
+            columnIndex: 0,
+          },
+          rowSpan: 1,
+          columnSpan: columns,
+        },
+      },
+    });
+  }
+  return requests;
+}
