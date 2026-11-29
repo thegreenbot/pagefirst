@@ -9,7 +9,10 @@
 import type { Section } from "@/lib/page/types";
 
 /** A box in the preview frame's coordinates (CSS pixels). */
-export type NodeRect = { id: string; top: number; bottom: number; left: number; right: number };
+export type Box = { top: number; bottom: number; left: number; right: number };
+
+/** `cells` are the direct cell boxes of a block (#229), in source order. */
+export type NodeRect = Box & { id: string; cells?: Box[] };
 
 export type InsertionSlot = {
   /** Stable across renders, for React keys and focus return. */

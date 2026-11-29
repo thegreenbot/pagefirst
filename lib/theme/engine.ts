@@ -1,4 +1,5 @@
 import { Liquid, Tag, Value, type Context, type Emitter, type TagToken, type TopLevelToken } from "liquidjs";
+import { appliedTokens, columnsLayoutCss, isLayoutToken } from "@/lib/page/columns";
 import { marksToHtml } from "@/lib/page/marks";
 import type { Block, Page, Prose } from "@/lib/page/types";
 import { CRITICAL_CSS_BUDGET_BYTES, minifyCss, pruneUnusedOptions } from "./css";
@@ -401,6 +402,7 @@ function planCss(
   optimizer: RenderOptions["optimizer"],
   tokens: string,
   customCss: string,
+  layoutCss = "",
 ): { critical: string; deferred: TextAsset | null } {
   const unused: Record<string, string[]> = {};
   for (const name of usedBlocks) {
@@ -417,10 +419,12 @@ function planCss(
   const layer = (name: string, css: string) => (css ? `@layer ${name}{${css}}` : "");
   const themeCss = layer("theme", base);
   const customer = layer("customer", customCss);
-  const all = themeCss + layer("blocks", blocks.map((block) => block.css).join("")) + customer;
+  // Column widths and order (#229) come from the page, not the theme, and follow the theme's block CSS.
+  const layout = layer("blocks", layoutCss);
+  const all = themeCss + layer("blocks", blocks.map((block) => block.css).join("")) + layout + customer;
   if (!optimizer || optimizer.gzipSize(tokens + all) <= CRITICAL_CSS_BUDGET_BYTES) return { critical: all, deferred: null };
 
-  const critical = themeCss + layer("blocks", blocks.filter((block) => firstSection.has(block.name)).map((block) => block.css).join("")) + customer;
+  const critical = themeCss + layer("blocks", blocks.filter((block) => firstSection.has(block.name)).map((block) => block.css).join("")) + layout + customer;
   const rest = layer("blocks", blocks.filter((block) => !firstSection.has(block.name)).map((block) => block.css).join(""));
   if (!rest) return { critical, deferred: null };
   return {
@@ -466,7 +470,8 @@ export function renderPage(page: Page, theme: ThemePackage, options: RenderOptio
     let options = [...node.options];
     if (declared) {
       const allowed = new Set(declared.options ?? []);
-      const dropped = options.filter((option) => !allowed.has(option));
+      // Column layout tokens (#229) belong to the page, not the theme: they are checked against the block's cells below.
+      const dropped = options.filter((option) => !allowed.has(option) && !(node.name === "columns" && isLayoutToken(option)));
       if (dropped.length) warnings.push(`Block "${node.name}" does not support ${dropped.map((o) => `"${o}"`).join(", ")}`);
       options = options.filter((option) => allowed.has(option));
       usedBlocks.add(node.name);
@@ -477,6 +482,7 @@ export function renderPage(page: Page, theme: ThemePackage, options: RenderOptio
     } else {
       warnings.push(`Block "${node.name}" is not in ${manifest.name}; it renders with plain markup`);
     }
+    if (node.name === "columns") options = [...options, ...appliedTokens(node.options, node.rows[0]?.length ?? 0, node.rows.length)];
     const view: BlockView = {
       kind: "block",
       id: node.id,
@@ -560,9 +566,16 @@ export function renderPage(page: Page, theme: ThemePackage, options: RenderOptio
 
   const fonts = planFonts(theme, resolvedTokens, mode, optimizer?.hash, warnings);
   const customCss = options.customCss?.trim() ? minifyCss(options.customCss) : "";
-  const css = planCss(theme, usedBlocks, usedOptions, firstSectionBlocks, optimizer, tokenStyle, customCss);
+  const layoutCss = columnsLayoutCss(
+    page.sections.flatMap((section) =>
+      section.children.flatMap((child) =>
+        child.kind === "block" && child.name === "columns" ? [appliedTokens(child.options, child.rows[0]?.length ?? 0, child.rows.length)] : [],
+      ),
+    ),
+  );
+  const css = planCss(theme, usedBlocks, usedOptions, firstSectionBlocks, optimizer, tokenStyle, customCss, layoutCss);
   if (optimizer && customCss) {
-    const without = planCss(theme, usedBlocks, usedOptions, firstSectionBlocks, optimizer, tokenStyle, "").critical;
+    const without = planCss(theme, usedBlocks, usedOptions, firstSectionBlocks, optimizer, tokenStyle, "", layoutCss).critical;
     const over = optimizer.gzipSize(tokenStyle + css.critical) - CRITICAL_CSS_BUDGET_BYTES;
     if (over > 0 && optimizer.gzipSize(tokenStyle + without) <= CRITICAL_CSS_BUDGET_BYTES) {
       warnings.push(`Custom CSS pushed the critical CSS ${over} bytes over its ${CRITICAL_CSS_BUDGET_BYTES} byte budget; shorten it`);
