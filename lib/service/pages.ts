@@ -193,7 +193,7 @@ async function commitLive(ctx: ServiceContext, token: string, fileId: string, ba
     return fail("conflict", "This doc changed. Reload to see it.", parseDocument(doc, slugify(doc.title ?? "")));
   }
 
-  await commitOpsLive(google, token, fileId, doc, ops);
+  await commitOpsLive(google, token, fileId, doc, ops, { mediaBase: process.env.APP_URL?.trim() || undefined });
   let updated = await google.fetchDocument(token, fileId);
   // Content typed in Docs has no id yet; track it now so the snapshot below holds ids that last (#32).
   const adopt = planAdopt(updated);
