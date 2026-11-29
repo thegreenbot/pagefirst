@@ -29,9 +29,7 @@ export async function startApp({ google = false, env: extraEnv = {} } = {}) {
     NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import ${JSON.stringify(fake).slice(1, -1)}`.trim(),
     GOOGLE_CLIENT_ID: google ? "test-client-id" : "",
     GOOGLE_CLIENT_SECRET: google ? "test-client-secret" : "",
-    CLOUDFLARE_API_TOKEN: "",
     CLOUDFLARE_ACCOUNT_ID: "",
-    PUBLISH_ALLOWLIST: "author@example.com",
     // Production sets APP_URL; without it `next start` reports a localhost origin.
     APP_URL: `http://127.0.0.1:${port}`,
     ...extraEnv,

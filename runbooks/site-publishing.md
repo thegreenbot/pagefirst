@@ -10,4 +10,4 @@ Each account publishes to its own folder in one R2 bucket, and one Worker serves
 6. **Vercel env vars** (Production): `R2_BUCKET=pagefirst-sites`, `R2_API_TOKEN=<token from step 3>`, `CLOUDFLARE_ACCOUNT_ID=<account id>`, `PUBLISH_DOMAIN=<your domain>`. Redeploy.
 7. **Check.** Publish a page with "public" on. The response URL should be `https://p……….<your domain>/<path>` and load with a `Content-Security-Policy` header.
 
-Once this works, the shared Pages project, `CLOUDFLARE_API_TOKEN` and `PUBLISH_ALLOWLIST` can be removed.
+The old shared Pages project, its `CLOUDFLARE_API_TOKEN` and `PUBLISH_ALLOWLIST` are no longer used by the app (#94). If they are still set in your deployment environment, delete them and the Pages project.

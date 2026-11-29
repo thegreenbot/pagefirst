@@ -2,7 +2,7 @@
  * Shared redaction for anything that might reach a log line or an error body.
  * Removes the given secrets plus every server secret from the environment.
  */
-const SECRET_ENV = ["GOOGLE_CLIENT_SECRET", "TOKEN_ENCRYPTION_KEY", "CLOUDFLARE_API_TOKEN", "KV_REST_API_TOKEN"];
+const SECRET_ENV = ["GOOGLE_CLIENT_SECRET", "TOKEN_ENCRYPTION_KEY", "KV_REST_API_TOKEN", "R2_API_TOKEN"];
 
 export function redact(message: string, ...secrets: (string | null | undefined)[]): string {
   const all = [...secrets, ...SECRET_ENV.map((name) => process.env[name])]

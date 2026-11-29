@@ -194,7 +194,7 @@ Publish is a function of the page at one revision and the site's stored theme co
 4. Upload the directory.
 5. Record a manifest entry `{ path, revisionId, publishedAt }`.
 
-Locally, with no Cloudflare token, publish writes `./out` and the dev server can serve it. With `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, publish uses Cloudflare Pages Direct Upload. Assets are immutable and cached for a long time. HTML is purged on that URL at the end of the upload.
+Public publish writes the page and its assets to R2 under the site's own folder, and one Worker serves every site (#94). Without R2 configured, publish gives a preview only. Assets are immutable and cached for a long time.
 
 Uploading the same `revisionId` for the same path a second time does not upload again.
 

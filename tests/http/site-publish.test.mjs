@@ -29,7 +29,6 @@ describe("publishing to your own site", { skip: dbUrl ? false : "set TEST_DATABA
         DATABASE_URL: dbUrl,
         TOKEN_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
         // Nobody is allow-listed: per-site publishing doesn't need it.
-        PUBLISH_ALLOWLIST: "",
         PUBLISH_DOMAIN: "sites.example",
         CLOUDFLARE_ACCOUNT_ID: "acct",
         R2_BUCKET: "pagefirst-sites",
