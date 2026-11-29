@@ -253,6 +253,9 @@ export function fillBlockTable(table: DocsStructuralElement, block: Block): obje
       let pos = start;
       for (const entry of perChild) {
         requests.push(...nameRequests(entry.child.id, pos, entry.plans));
+        if (entry.child.tag !== "ul" && entry.child.tag !== "ol") {
+          requests.push(...markRequests(pos, entry.plans[0]!.text, entry.child.marks));
+        }
         pos += entry.plans.reduce((sum, plan) => sum + plan.text.length + 1, 0);
       }
       groups.push({ index: start, requests });
