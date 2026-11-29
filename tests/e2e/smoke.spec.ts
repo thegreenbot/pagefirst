@@ -121,12 +121,28 @@ test("contextual insertion: plus between blocks opens a menu, Escape restores fo
   await expect(commit).toBeEnabled();
 });
 
-test("contextual insertion on a phone uses a bottom sheet", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 800 });
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
+
+test("contextual insertion uses a bottom sheet", async ({ page }) => {
   await page.goto("/edit/about");
   await page.getByRole("button", { name: /^Add at the end of section 1/ }).click();
   const menu = page.getByRole("menu", { name: "Insert a block" });
   const box = await menu.boundingBox();
   expect(box!.y + box!.height).toBeGreaterThan(780);
   expect(box!.width).toBeGreaterThan(380);
+});
+});
+
+test("bold typed in the page is kept as a mark and survives a re-render", async ({ page }) => {
+  await page.goto("/edit/about");
+  const preview = page.frameLocator('iframe[title="Page preview"]');
+  const paragraph = preview.locator("p[data-pf-id]").first();
+  await paragraph.click();
+  await paragraph.press("Control+a");
+  await paragraph.press("Control+b");
+  // Leaving the paragraph reports its text and marks; the editor re-renders from the model.
+  await paragraph.evaluate((element) => (element as HTMLElement).blur());
+  await expect(page.getByRole("button", { name: "Commit" })).toBeEnabled();
+  await expect(preview.locator("p[data-pf-id] strong").first()).toBeVisible();
 });

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DomainsPanel } from "@/components/editor/domains-panel";
 import { InsertionLayer, type InsertKind } from "@/components/editor/insertion-layer";
 import { PreviewFrame } from "@/components/editor/preview-frame";
+import { sameMarks } from "@/lib/page/marks";
 import { insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
 import { applyOps } from "@/lib/page/ops";
 import { rebaseOps } from "@/lib/editor/rebase";
@@ -13,6 +14,7 @@ import {
   createId,
   type Block,
   type Cell,
+  type Mark,
   type Op,
   type Page,
   type Prose,
@@ -301,11 +303,11 @@ export function PageEditor({
     edit({ op: "moveNode", nodeId, toSectionId: sectionId, index });
   }
 
-  function onPreviewText(id: string, text: string) {
+  function onPreviewText(id: string, text: string, marks: Mark[]) {
     const node = locate(modelRef.current.draft, id)?.prose;
     if (!node || node.tag === "img" || node.tag === "ul" || node.tag === "ol") return;
-    if ((node.text ?? "") === text) return;
-    edit({ op: "replaceText", nodeId: id, text });
+    if ((node.text ?? "") === text && sameMarks(text, node.marks, marks)) return;
+    edit({ op: "replaceText", nodeId: id, text, marks });
   }
 
   function changeBrand(next: { tokens: TokenValues; settings: Record<string, string | number | boolean> }) {

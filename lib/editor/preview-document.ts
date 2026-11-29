@@ -9,6 +9,8 @@
  */
 
 import type { NodeRect } from "@/lib/editor/insertion-slots";
+import { MAX_MARKS, normalizeMarks } from "@/lib/page/marks";
+import type { Mark } from "@/lib/page/types";
 
 /** iframe sandbox tokens. Never add allow-same-origin: it would give theme code the app's origin. */
 export const PREVIEW_SANDBOX = "allow-scripts";
@@ -33,11 +35,24 @@ function parseRects(value: unknown): NodeRect[] | null {
   return rects;
 }
 
+/** Marks from the frame are untrusted: keep only well-formed ones, with safe links. */
+function parseMarks(value: unknown, text: string): Mark[] {
+  if (!Array.isArray(value)) return [];
+  const marks: Mark[] = [];
+  for (const item of value.slice(0, MAX_MARKS)) {
+    if (!isRecord(item) || typeof item.start !== "number" || typeof item.end !== "number") continue;
+    if (!Number.isFinite(item.start) || !Number.isFinite(item.end)) continue;
+    if (item.type !== "bold" && item.type !== "italic" && item.type !== "link") continue;
+    marks.push({ type: item.type, start: item.start, end: item.end, ...(typeof item.href === "string" ? { href: item.href } : {}) });
+  }
+  return normalizeMarks(text, marks);
+}
+
 /** Messages from the preview to the editor. */
 export type FromPreview =
   | { pf: 1; type: "ready" }
   | { pf: 1; type: "select"; id: string }
-  | { pf: 1; type: "text"; id: string; text: string }
+  | { pf: 1; type: "text"; id: string; text: string; marks: Mark[] }
   | { pf: 1; type: "height"; height: number }
   /** Boxes of the tagged elements, for the editor's insertion points (#226). */
   | { pf: 1; type: "layout"; rects: NodeRect[] }
@@ -67,9 +82,8 @@ export function parseFromPreview(data: unknown): FromPreview | null {
     case "select":
       return typeof data.id === "string" && data.id.length <= 200 ? { pf: 1, type: "select", id: data.id } : null;
     case "text":
-      return typeof data.id === "string" && data.id.length <= 200 && typeof data.text === "string" && data.text.length <= 20_000
-        ? { pf: 1, type: "text", id: data.id, text: data.text }
-        : null;
+      if (!(typeof data.id === "string" && data.id.length <= 200 && typeof data.text === "string" && data.text.length <= 20_000)) return null;
+      return { pf: 1, type: "text", id: data.id, text: data.text, marks: parseMarks(data.marks, data.text) };
     case "height":
       return typeof data.height === "number" && Number.isFinite(data.height)
         ? { pf: 1, type: "height", height: Math.max(0, Math.min(data.height, 100_000)) }
@@ -119,6 +133,29 @@ export const BRIDGE_SOURCE = `(() => {
   let selected = null;
   const TEXT = /^(H1|H2|H3|H4|P)$/;
   const editable = (el) => !!el && el.nodeType === 1 && TEXT.test(el.tagName) && el.hasAttribute("data-pf-id");
+  const SAFE = /^(https?:\\/\\/|mailto:|\\/(?!\\/)|#)/i;
+  // Reads the paragraph's text and its bold, italic and link ranges back out of the DOM.
+  const serialize = (root) => {
+    let text = "";
+    const marks = [];
+    const walk = (node, active) => {
+      if (node.nodeType === 3) { text += node.nodeValue.replace(/[\\r\\n]+/g, " "); return; }
+      if (node.nodeType !== 1) return;
+      const tag = node.tagName;
+      if (tag === "BR") return;
+      const start = text.length;
+      const kinds = [];
+      const weight = node.style ? node.style.fontWeight : "";
+      if (tag === "B" || tag === "STRONG" || weight === "bold" || Number(weight) >= 600) kinds.push({ type: "bold" });
+      if (tag === "I" || tag === "EM" || (node.style && node.style.fontStyle === "italic")) kinds.push({ type: "italic" });
+      const href = tag === "A" ? node.getAttribute("href") : null;
+      if (href && SAFE.test(href)) kinds.push({ type: "link", href });
+      for (const child of node.childNodes) walk(child);
+      for (const kind of kinds) if (text.length > start) marks.push(Object.assign({ start, end: text.length }, kind));
+    };
+    for (const child of root.childNodes) walk(child);
+    return { text, marks };
+  };
   const height = () => {
     send({ type: "height", height: document.documentElement.scrollHeight });
     const rects = [];
@@ -139,8 +176,7 @@ export const BRIDGE_SOURCE = `(() => {
   const decorate = () => {
     for (const el of document.querySelectorAll("[data-pf-id]")) {
       if (!editable(el)) continue;
-      el.contentEditable = "plaintext-only";
-      if (el.contentEditable !== "plaintext-only") el.contentEditable = "true";
+      el.contentEditable = "true";
       el.setAttribute("role", "textbox");
       el.setAttribute("aria-multiline", "true");
       el.setAttribute("aria-label", el.tagName.toLowerCase() + " text");
@@ -178,8 +214,21 @@ export const BRIDGE_SOURCE = `(() => {
     if (!editable(el)) return;
     // The editor answers every text message with a fresh render, so an older deferred one is stale.
     pending = null;
-    send({ type: "text", id: el.getAttribute("data-pf-id"), text: el.textContent || "" });
+    const out = serialize(el);
+    send({ type: "text", id: el.getAttribute("data-pf-id"), text: out.text, marks: out.marks });
   });
+  // One paragraph per node: Enter would split it into divs. New paragraphs come from the insertion points.
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && editable(event.target)) event.preventDefault();
+  });
+  // Pasted and dropped content is text only; formatting is applied with the editor's own controls.
+  document.addEventListener("paste", (event) => {
+    if (!editable(event.target)) return;
+    event.preventDefault();
+    const text = (event.clipboardData ? event.clipboardData.getData("text/plain") : "").replace(/[\\r\\n]+/g, " ");
+    if (text) document.execCommand("insertText", false, text);
+  });
+  document.addEventListener("drop", (event) => { if (editable(event.target)) event.preventDefault(); });
   window.addEventListener("message", (event) => {
     if (event.source !== host) return;
     const data = event.data;

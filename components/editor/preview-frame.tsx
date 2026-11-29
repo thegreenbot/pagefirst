@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Mark } from "@/lib/page/types";
 import type { NodeRect } from "@/lib/editor/insertion-slots";
 import {
   PREVIEW_SANDBOX,
@@ -43,7 +44,7 @@ type Props = {
   /** Bumped when the editor wants the selected node focused in the page. */
   focusToken: number;
   onSelect: (id: string) => void;
-  onText: (id: string, text: string) => void;
+  onText: (id: string, text: string, marks: Mark[]) => void;
   /** Boxes of the tagged elements, reported after every layout change. */
   onLayout?: (rects: NodeRect[]) => void;
   /** Pointer height inside the frame, null when it leaves. */
@@ -100,7 +101,7 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
           // The bridge drops any render it deferred while the author typed and
           // waits for a fresh one, so always answer, even when nothing changed.
           shown.current = "";
-          latest.current.onText(message.id, message.text);
+          latest.current.onText(message.id, message.text, message.marks);
           setTimeout(() => showHtml(latest.current.html), 0);
           break;
         case "height":

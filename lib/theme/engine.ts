@@ -1,4 +1,5 @@
 import { Liquid, Tag, Value, type Context, type Emitter, type TagToken, type TopLevelToken } from "liquidjs";
+import { marksToHtml } from "@/lib/page/marks";
 import type { Block, Page, Prose } from "@/lib/page/types";
 import { CRITICAL_CSS_BUDGET_BYTES, minifyCss, pruneUnusedOptions } from "./css";
 import { beaconScript, type Beacon } from "./beacon";
@@ -366,7 +367,7 @@ function renderProse(node: Prose, mode: RenderMode, lcp: boolean, images: Render
     return `<${node.tag}${id}>${items}</${node.tag}>`;
   }
   const tag = node.tag === "h1" || node.tag === "h2" || node.tag === "h3" || node.tag === "h4" ? node.tag : "p";
-  return `<${tag}${id}>${escapeHtml(node.text ?? "")}</${tag}>`;
+  return `<${tag}${id}>${marksToHtml(node.text ?? "", node.marks, escapeHtml)}</${tag}>`;
 }
 
 /** Markup for a block the theme does not declare: the plain EDS shape. */

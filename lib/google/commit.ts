@@ -1,5 +1,34 @@
 import { namedRangeSpecs } from "@/lib/page/parse";
-import type { DocsDocument, DocsStructuralElement, Op } from "@/lib/page/types";
+import { normalizeMarks } from "@/lib/page/marks";
+import type { DocsDocument, DocsStructuralElement, Mark, Op } from "@/lib/page/types";
+
+/**
+ * Styles for text just written at `from` (#227). Text typed into a paragraph
+ * inherits the style around it, so first reset bold, italic and link over the
+ * whole run, then apply each mark.
+ */
+export function markRequests(from: number, text: string, marks: readonly Mark[] | undefined): object[] {
+  if (marks === undefined) return [];
+  const requests: object[] = [];
+  if (text.length > 0) {
+    requests.push({
+      updateTextStyle: {
+        range: { startIndex: from, endIndex: from + text.length },
+        textStyle: { bold: false, italic: false },
+        fields: "bold,italic,link",
+      },
+    });
+  }
+  for (const mark of normalizeMarks(text, marks)) {
+    const range = { startIndex: from + mark.start, endIndex: from + mark.end };
+    if (mark.type === "link") {
+      requests.push({ updateTextStyle: { range, textStyle: { link: { url: mark.href } }, fields: "link" } });
+    } else {
+      requests.push({ updateTextStyle: { range, textStyle: { [mark.type]: true }, fields: mark.type } });
+    }
+  }
+  return requests;
+}
 
 type Span = { startIndex: number; endIndex: number };
 
@@ -107,6 +136,7 @@ export function buildCommitRequests(doc: DocsDocument, ops: Op[]): { requests: o
         index: span.startIndex,
         requests: [
           ...replaceSpan(span.startIndex, span.endIndex, op.text),
+          ...markRequests(span.startIndex, op.text, op.marks),
           // Text inserted at a named range's start falls outside it, and the
           // old content is gone, so Google drops or collapses the range. Put it
           // back over the new text plus the character we kept, or the next

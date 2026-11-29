@@ -1,5 +1,6 @@
 import { createId, nextRevision } from "./types";
-import type { Block, Op, Page, Prose, Section } from "./types";
+import { normalizeMarks } from "./marks";
+import type { Block, Mark, Op, Page, Prose, Section } from "./types";
 
 function clampIndex(index: number, length: number): number {
   if (!Number.isFinite(index)) return 0;
@@ -42,13 +43,17 @@ function sectionById(page: Page, id: string): Section {
   return section;
 }
 
-function replaceText(page: Page, id: string, text: string): void {
+function replaceText(page: Page, id: string, text: string, marks?: Mark[]): void {
   const prose = proseById(page, id);
   if (prose.tag === "ul" || prose.tag === "ol") {
     prose.items = text === "" ? [] : text.split("\n");
     return;
   }
+  const unchanged = (prose.text ?? "") === text;
   prose.text = text;
+  const next = marks !== undefined ? normalizeMarks(text, marks) : unchanged ? normalizeMarks(text, prose.marks) : [];
+  if (next.length > 0) prose.marks = next;
+  else delete prose.marks;
 }
 
 function setTag(page: Page, id: string, tag: Prose["tag"]): void {
@@ -112,7 +117,7 @@ function moveNode(page: Page, nodeId: string, toSectionId: string, index: number
 function applyOp(page: Page, op: Op): void {
   switch (op.op) {
     case "replaceText":
-      replaceText(page, op.nodeId, op.text);
+      replaceText(page, op.nodeId, op.text, op.marks);
       return;
     case "setTag":
       setTag(page, op.nodeId, op.tag);
