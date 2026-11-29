@@ -125,7 +125,10 @@ test("a block can be dragged by its grip to another boundary, as one undo step",
   await grip.hover();
   await page.mouse.down();
   await page.mouse.move(first!.x + 10, frame!.y + 700, { steps: 8 });
-  await expect(page.locator("main span.bg-green").first()).toBeVisible();
+  // The ghost follows the pointer over the preview frame.
+  await expect(page.locator("main div.border-dashed")).toBeVisible();
+  const ghost = (await page.locator("main div.border-dashed").boundingBox())!;
+  expect(ghost.y).toBeGreaterThan(frame!.y + 300);
   await page.keyboard.press("Escape");
   await page.mouse.up();
   // Escape cancelled the move.

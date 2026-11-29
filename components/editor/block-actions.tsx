@@ -101,6 +101,8 @@ export function BlockActions({
     event.preventDefault();
     // Focus the grip so Escape reaches this page and not the frame the text focus was in.
     (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+    // The preview frame would swallow pointer events once the pointer leaves the grip; keep them here.
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     const y = event.clientY - (root.current?.getBoundingClientRect().top ?? 0);
     const next = { y, grab: y - rect.top };
     dragRef.current = next;
