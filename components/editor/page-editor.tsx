@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DomainsPanel } from "@/components/editor/domains-panel";
+import { BlockActions } from "@/components/editor/block-actions";
+import { ReorderSheet } from "@/components/editor/reorder-sheet";
+import { duplicateNode, moveTarget, nodeLabel, nodeSnippet } from "@/lib/editor/reorder";
 import { InsertionLayer, type InsertKind } from "@/components/editor/insertion-layer";
 import { PreviewFrame } from "@/components/editor/preview-frame";
 import { sameMarks } from "@/lib/page/marks";
@@ -37,7 +40,14 @@ type EditorState = {
   basePage: Page;
   savedRevision: string;
   pending: Op[];
+  /** Earlier states of the draft, newest last, for undo. One entry per edit; consecutive typing in one node is one. */
+  history: Snapshot[];
+  future: Snapshot[];
 };
+
+type Snapshot = { draft: Page; pending: Op[] };
+
+const HISTORY_LIMIT = 100;
 
 type Published = {
   previewPath: string;
@@ -51,6 +61,8 @@ function createModel(page: Page): EditorState {
     basePage: structuredClone(draft),
     savedRevision: draft.revisionId,
     pending: [],
+    history: [],
+    future: [],
   };
 }
 
@@ -69,7 +81,35 @@ function coalesce(pending: Op[], op: Op): Op[] {
 function applyEdit(state: EditorState, op: Op): EditorState {
   const draft = applyOps(structuredClone(state.draft), [op]);
   if (!draft?.sections) throw new Error("Edit failed");
-  return { ...state, draft, pending: coalesce(state.pending, op) };
+  const pending = coalesce(state.pending, op);
+  // Typing into one node again replaces its pending op, so it stays one undo step.
+  const merged = pending.length === state.pending.length;
+  const history = merged ? state.history : [...state.history, { draft: state.draft, pending: state.pending }].slice(-HISTORY_LIMIT);
+  return { ...state, draft, pending, history, future: merged ? state.future : [] };
+}
+
+function undoState(state: EditorState): EditorState {
+  const snap = state.history[state.history.length - 1];
+  if (!snap) return state;
+  return {
+    ...state,
+    draft: snap.draft,
+    pending: snap.pending,
+    history: state.history.slice(0, -1),
+    future: [{ draft: state.draft, pending: state.pending }, ...state.future],
+  };
+}
+
+function redoState(state: EditorState): EditorState {
+  const snap = state.future[0];
+  if (!snap) return state;
+  return {
+    ...state,
+    draft: snap.draft,
+    pending: snap.pending,
+    history: [...state.history, { draft: state.draft, pending: state.pending }],
+    future: state.future.slice(1),
+  };
 }
 
 function messageOf(error: unknown): string {
@@ -219,6 +259,9 @@ export function PageEditor({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusToken, setFocusToken] = useState(0);
   const [rects, setRects] = useState<NodeRect[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const [reordering, setReordering] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
   const [presentation, setPresentation] = useState<PagePresentation>(
     () => initialPresentation ?? { template: "page", sectionStyles: {} },
   );
@@ -249,6 +292,24 @@ export function PageEditor({
   const tokenStyle = useMemo(() => compileTokens(resolveTokens(theme, brand.tokens)), [theme, brand.tokens]);
   const located = locate(draft, selectedId);
   const slots = useMemo(() => insertionSlots(draft.sections, rects), [draft.sections, rects]);
+  const topNode = located ? (located.block ?? located.prose ?? null) : null;
+  const topRect = topNode ? rects.find((rect) => rect.id === topNode.id) : undefined;
+  const topSection = located?.section;
+  const topIndex = topNode && topSection ? topSection.children.findIndex((child) => child.id === topNode.id) : -1;
+  const history = useRef({ undo: () => {}, redo: () => {} });
+  history.current = { undo, redo };
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z") return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      event.preventDefault();
+      if (event.shiftKey) history.current.redo();
+      else history.current.undo();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const slotsRef = useRef(slots);
   slotsRef.current = slots;
   const [nearKey, setNearKey] = useState<string | null>(null);
@@ -294,13 +355,64 @@ export function PageEditor({
     }
   }
 
+  function undo() {
+    const next = undoState(modelRef.current);
+    if (next === modelRef.current) return;
+    modelRef.current = next;
+    setModel(next);
+    setStatus("");
+    if (selectedId && !locate(next.draft, selectedId)) setSelectedId(null);
+  }
+
+  function redo() {
+    const next = redoState(modelRef.current);
+    if (next === modelRef.current) return;
+    modelRef.current = next;
+    setModel(next);
+    setStatus("");
+    if (selectedId && !locate(next.draft, selectedId)) setSelectedId(null);
+  }
+
+  /** Moves a top-level node and says where it went, for screen readers. */
+  function moveNodeTo(nodeId: string, toSectionId: string, index: number): boolean {
+    if (!edit({ op: "moveNode", nodeId, toSectionId, index })) return false;
+    const section = findSection(modelRef.current.draft, toSectionId);
+    const node = section?.children.find((child) => child.id === nodeId);
+    if (section && node) setAnnouncement(`Moved ${nodeLabel(node)} to position ${section.children.indexOf(node) + 1} of ${section.children.length}.`);
+    return true;
+  }
+
   function moveBlock(sectionId: string, nodeId: string, direction: -1 | 1) {
     const section = findSection(modelRef.current.draft, sectionId);
     if (!section) return;
     const from = section.children.findIndex((node) => node.id === nodeId);
     const index = from + direction;
     if (from < 0 || index < 0 || index >= section.children.length) return;
-    edit({ op: "moveNode", nodeId, toSectionId: sectionId, index });
+    moveNodeTo(nodeId, sectionId, index);
+  }
+
+  function duplicateTopNode(sectionId: string, nodeId: string) {
+    const section = findSection(modelRef.current.draft, sectionId);
+    const at = section?.children.findIndex((child) => child.id === nodeId) ?? -1;
+    const source = section?.children[at];
+    if (!section || !source) return;
+    const copy = duplicateNode(source);
+    const ok = copy.kind === "block"
+      ? edit({ op: "insertBlock", sectionId, index: at + 1, block: copy })
+      : edit({ op: "insertProse", sectionId, index: at + 1, node: copy });
+    if (ok) {
+      setSelectedId(copy.id);
+      setAnnouncement(`Duplicated ${nodeLabel(source)}.`);
+    }
+  }
+
+  function deleteTopNode(nodeId: string) {
+    const node = locate(modelRef.current.draft, nodeId);
+    const label = node?.block ? nodeLabel(node.block) : node?.prose ? nodeLabel(node.prose) : "block";
+    if (edit({ op: "removeNode", nodeId })) {
+      setSelectedId(null);
+      setAnnouncement(`Deleted ${label}.`);
+    }
   }
 
   function onPreviewText(id: string, text: string, marks: Mark[]) {
@@ -399,6 +511,8 @@ export function PageEditor({
       basePage: structuredClone(docPage),
       savedRevision: docPage.revisionId,
       pending: kept,
+      history: [],
+      future: [],
     };
     modelRef.current = next;
     setModel(next);
@@ -496,6 +610,12 @@ export function PageEditor({
           <p className="min-w-0 max-w-full break-all text-sm text-ink-soft">{draft.path}</p>
           {sample ? <span className="text-sm text-green">Sample</span> : null}
           <div className="flex flex-wrap items-start gap-2 sm:ml-auto">
+            <button type="button" className={buttonClass} disabled={model.history.length === 0} onClick={undo}>
+              Undo
+            </button>
+            <button type="button" className={buttonClass} disabled={model.future.length === 0} onClick={redo}>
+              Redo
+            </button>
             <button
               type="button"
               className={buttonClass}
@@ -610,7 +730,30 @@ export function PageEditor({
               onText={onPreviewText}
               onLayout={setRects}
               onPointer={onPreviewPointer}
-              overlay={<InsertionLayer slots={slots} nearKey={nearKey} onInsert={insertAt} />}
+              overlay={
+                <>
+                  {dragging ? null : <InsertionLayer slots={slots} nearKey={nearKey} onInsert={insertAt} />}
+                  {topNode && topRect && topSection ? (
+                    <BlockActions
+                      label={nodeLabel(topNode)}
+                      rect={topRect}
+                      slots={slots}
+                      canMoveUp={topIndex > 0}
+                      canMoveDown={topIndex >= 0 && topIndex < topSection.children.length - 1}
+                      canDrop={(slot) => moveTarget(draft.sections, topNode.id, slot) !== null}
+                      onMove={(direction) => moveBlock(topSection.id, topNode.id, direction)}
+                      onDuplicate={() => duplicateTopNode(topSection.id, topNode.id)}
+                      onDelete={() => deleteTopNode(topNode.id)}
+                      onReorder={() => setReordering(true)}
+                      onDrop={(slot) => {
+                        const to = moveTarget(draft.sections, topNode.id, slot);
+                        if (to) moveNodeTo(topNode.id, to.toSectionId, to.index);
+                      }}
+                      onDragChange={setDragging}
+                    />
+                  ) : null}
+                </>
+              }
             />
           )}
         </div>
@@ -621,10 +764,6 @@ export function PageEditor({
             theme={theme}
             onEdit={edit}
             onReport={setStatus}
-            onMove={(sectionId, nodeId, direction) => moveBlock(sectionId, nodeId, direction)}
-            onRemove={(nodeId) => {
-              if (edit({ op: "removeNode", nodeId })) setSelectedId(null);
-            }}
             presentation={siteConfig ? presentation : null}
             onPresentation={(next) => {
               void savePresentation(next);
@@ -645,6 +784,17 @@ export function PageEditor({
           <MetadataEditor metadata={draft.metadata} onEdit={edit} />
         </aside>
       </main>
+      <p aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+      {reordering && topSection ? (
+        <ReorderSheet
+          rows={topSection.children.map((child) => ({ id: child.id, label: nodeLabel(child), snippet: nodeSnippet(child) }))}
+          selectedId={topNode?.id ?? null}
+          onMove={(id, index) => moveNodeTo(id, topSection.id, index)}
+          onClose={() => setReordering(false)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -858,8 +1008,6 @@ function Inspector({
   theme,
   onEdit,
   onReport,
-  onMove,
-  onRemove,
   presentation,
   onPresentation,
 }: {
@@ -868,8 +1016,6 @@ function Inspector({
   theme: ThemePackage;
   onEdit: (op: Op) => boolean;
   onReport: (message: string) => void;
-  onMove: (sectionId: string, nodeId: string, direction: -1 | 1) => void;
-  onRemove: (nodeId: string) => void;
   /** Null when presentation cannot be stored (sample mode). */
   presentation: PagePresentation | null;
   onPresentation: (next: PagePresentation) => void;
@@ -877,7 +1023,6 @@ function Inspector({
   const section = located?.section ?? sections[sections.length - 1];
   const sectionNumber = section ? sections.indexOf(section) + 1 : 0;
   const { block, prose } = located ?? {};
-  const blockIndex = block && section ? section.children.indexOf(block) : -1;
   const declared = block ? Object.hasOwn(theme.manifest.blocks, block.name) : true;
 
   return (
@@ -913,27 +1058,6 @@ function Inspector({
               </span>
             ) : null}
           </p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => onMove(section.id, block.id, -1)}
-              disabled={blockIndex <= 0}
-            >
-              Move up
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => onMove(section.id, block.id, 1)}
-              disabled={blockIndex < 0 || blockIndex >= section.children.length - 1}
-            >
-              Move down
-            </button>
-            <button type="button" className={buttonClass} onClick={() => onRemove(block.id)}>
-              Remove
-            </button>
-          </div>
         </div>
       ) : null}
 
@@ -947,11 +1071,6 @@ function Inspector({
           ) : (
             <p className="text-xs text-ink-soft">Edit the text in the page.</p>
           )}
-          {!block ? (
-            <button type="button" className={`${buttonClass} justify-self-start`} onClick={() => onRemove(prose.id)}>
-              Remove
-            </button>
-          ) : null}
         </div>
       ) : null}
 
