@@ -5,6 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DomainsPanel } from "@/components/editor/domains-panel";
 import { BlockActions } from "@/components/editor/block-actions";
 import { ColumnDividers, ColumnLayoutPanel, ColumnSheet } from "@/components/editor/column-layout";
+import { EditorChip } from "@/components/editor/editor-chip";
+import { EditorMenu } from "@/components/editor/editor-menu";
 import { ReorderSheet } from "@/components/editor/reorder-sheet";
 import { duplicateNode, moveTarget, nodeLabel, nodeSnippet } from "@/lib/editor/reorder";
 import { InsertionLayer, type InsertKind } from "@/components/editor/insertion-layer";
@@ -302,6 +304,9 @@ export function PageEditor({
   const topRect = topNode ? rects.find((rect) => rect.id === topNode.id) : undefined;
   const topSection = located?.section;
   const topIndex = topNode && topSection ? topSection.children.findIndex((child) => child.id === topNode.id) : -1;
+  // Where the Editor chip's Insert block goes: after the selected block, else the end of the page.
+  const chipSlot =
+    (topNode && topSection ? slots.find((slot) => slot.sectionId === topSection.id && slot.index === topIndex + 1) : undefined) ?? slots[slots.length - 1] ?? null;
   const history = useRef({ undo: () => {}, redo: () => {} });
   history.current = { undo, redo };
   useEffect(() => {
@@ -619,66 +624,6 @@ export function PageEditor({
           </Link>
           <p className="min-w-0 max-w-full break-all text-sm text-ink-soft">{draft.path}</p>
           {sample ? <span className="text-sm text-green">Sample</span> : null}
-          <div className="flex flex-wrap items-start gap-2 sm:ml-auto">
-            <button type="button" className={buttonClass} disabled={model.history.length === 0} onClick={undo}>
-              Undo
-            </button>
-            <button type="button" className={buttonClass} disabled={model.future.length === 0} onClick={redo}>
-              Redo
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={!dirty || committing}
-              onClick={() => {
-                void onCommit();
-              }}
-            >
-              Commit
-            </button>
-            <div className="flex flex-col items-start">
-              <button
-                type="button"
-                className={buttonClass}
-                disabled={dirty || publishing}
-                onClick={() => {
-                  void onPublish();
-                }}
-              >
-                Publish
-              </button>
-              <label className="flex max-w-[16rem] items-start gap-2 text-xs leading-snug text-ink-soft">
-                <input
-                  type="checkbox"
-                  className="mt-0.5"
-                  checked={publicCopy}
-                  onChange={(event) => setPublicCopy(event.target.checked)}
-                />
-                Public copy. Anyone with the Cloudflare link can read it.
-              </label>
-              {usage ? <UsageMeter usage={usage} /> : null}
-              {dirty ? (
-                <p className="mt-1 max-w-[16rem] text-xs leading-snug text-ink-soft">
-                  Commit this draft, then publish.
-                </p>
-              ) : null}
-              {published ? (
-                <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                  <a
-                    href={published.previewPath}
-                    className="text-green underline underline-offset-2"
-                  >
-                    Open snapshot
-                  </a>
-                  {cloudflare ? (
-                    <a href={cloudflare} className="text-green underline underline-offset-2">
-                      Open on Cloudflare
-                    </a>
-                  ) : null}
-                </p>
-              ) : null}
-            </div>
-          </div>
         </div>
         <div
           className={`mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 ${status || conflict ? "pb-3" : ""}`}
@@ -799,6 +744,40 @@ export function PageEditor({
           <MetadataEditor metadata={draft.metadata} onEdit={edit} />
         </aside>
       </main>
+      <EditorChip>
+        {({ close, dock, setDock }) => (
+          <EditorMenu
+            close={close}
+            dock={dock}
+            setDock={setDock}
+            selection={topNode ? nodeLabel(topNode) : null}
+            canInsert={chipSlot !== null}
+            onInsert={(kind) => chipSlot && insertAt(chipSlot, kind)}
+            canReorder={Boolean(topNode && topSection)}
+            onReorder={() => setReordering(true)}
+            canColumns={topNode?.kind === "block" && topNode.name === "columns"}
+            onColumns={() => setColumnSheet(true)}
+            canUndo={model.history.length > 0}
+            onUndo={undo}
+            canRedo={model.future.length > 0}
+            onRedo={redo}
+            dirty={dirty}
+            committing={committing}
+            onCommit={() => {
+              void onCommit();
+            }}
+            publishing={publishing}
+            onPublish={() => {
+              void onPublish();
+            }}
+            publicCopy={publicCopy}
+            onPublicCopy={setPublicCopy}
+            usage={usage ? <UsageMeter usage={usage} /> : null}
+            snapshotHref={published?.previewPath ?? null}
+            cloudflareHref={cloudflare}
+          />
+        )}
+      </EditorChip>
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>

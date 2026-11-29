@@ -5,7 +5,7 @@ import type { InsertionSlot } from "@/lib/editor/insertion-slots";
 
 export type InsertKind = "text" | "hero" | "columns" | "cards";
 
-const choices: { kind: InsertKind; label: string; icon: string }[] = [
+export const insertChoices: { kind: InsertKind; label: string; icon: string }[] = [
   { kind: "text", label: "Text", icon: "T" },
   { kind: "hero", label: "Hero", icon: "▭" },
   { kind: "columns", label: "Columns", icon: "◫" },
@@ -110,7 +110,7 @@ export function InsertionLayer({
               } as React.CSSProperties
             }
           >
-            {choices.map((choice) => (
+            {insertChoices.map((choice) => (
               <button
                 key={choice.kind}
                 type="button"
