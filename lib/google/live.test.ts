@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { removeRequests, setBlockOptionsRequests, setTagRequests } from "./edit";
 import { commitOpsLive, foldInserts, type DocsWriter } from "./live";
 import { fillBlockTable, findInsertedTable, insertBlockTable, insertProseRequests } from "./insert";
 import type { Block, DocsDocument, DocsStructuralElement, Op, Prose } from "@/lib/page/types";
@@ -196,4 +197,112 @@ test("commitOpsLive refetches between inserts so the second lands on real indexe
     { op: "insertProse", sectionId: "s_start", index: 1, node: prose("b", "B") },
   ]);
   assert.deepEqual(calls, ["write:insertText", "fetch", "write:insertText"]);
+});
+
+/** A Doc with a heading, a paragraph and a bulleted item, all named. */
+function editDoc(): DocsDocument {
+  return {
+    body: {
+      content: [
+        { startIndex: 0, endIndex: 1 },
+        para(1, "Title"),
+        para(7, "Body"),
+        para(12, "Item", { bullet: { listId: "kix.ul" } }),
+        para(17, ""),
+      ],
+    },
+    namedRanges: {
+      "pg/node/h": { name: "pg/node/h", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 7 }] }] },
+      "pg/node/p": { name: "pg/node/p", namedRanges: [{ ranges: [{ startIndex: 7, endIndex: 12 }] }] },
+      "pg/node/l": { name: "pg/node/l", namedRanges: [{ ranges: [{ startIndex: 12, endIndex: 17 }] }] },
+    },
+  };
+}
+
+test("removeNode deletes the paragraph including its newline", () => {
+  assert.deepEqual(removeRequests(editDoc(), "p"), [{ deleteContentRange: { range: { startIndex: 7, endIndex: 12 } } }]);
+});
+
+test("removeNode keeps the body's last newline", () => {
+  const doc = editDoc();
+  doc.body!.content!.pop();
+  assert.deepEqual(removeRequests(doc, "l"), [{ deleteContentRange: { range: { startIndex: 12, endIndex: 16 } } }]);
+});
+
+test("setTag restyles a paragraph and lifts a list item out of its list", () => {
+  assert.deepEqual(setTagRequests(editDoc(), "p", "h2"), [
+    {
+      updateParagraphStyle: {
+        range: { startIndex: 7, endIndex: 12 },
+        paragraphStyle: { namedStyleType: "HEADING_2" },
+        fields: "namedStyleType",
+      },
+    },
+  ]);
+  const toP = setTagRequests(editDoc(), "l", "p");
+  assert.deepEqual(toP[0], { deleteParagraphBullets: { range: { startIndex: 12, endIndex: 17 } } });
+  const toList = setTagRequests(editDoc(), "p", "ol") as { createParagraphBullets?: { bulletPreset: string } }[];
+  assert.equal(toList[1].createParagraphBullets?.bulletPreset, "NUMBERED_DECIMAL_ALPHA_ROMAN");
+});
+
+test("setBlockOptions rewrites the label cell", () => {
+  const doc: DocsDocument = {
+    body: {
+      content: [
+        { startIndex: 0, endIndex: 1 },
+        { startIndex: 1, endIndex: 40, table: { rows: [{ tableCells: [{ content: [para(4, "columns (contained)")] }] }] } },
+        para(40, ""),
+      ],
+    },
+    namedRanges: { "pg/node/t": { name: "pg/node/t", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 40 }] }] } },
+  };
+  assert.deepEqual(setBlockOptionsRequests(doc, "t", ["highlight"]), [
+    { deleteContentRange: { range: { startIndex: 4, endIndex: 23 } } },
+    { insertText: { text: "columns (highlight)", location: { index: 4 } } },
+  ]);
+});
+
+test("foldInserts drops a node inserted and removed in the same commit", () => {
+  const folded = foldInserts([
+    { op: "insertProse", sectionId: "s_start", index: 0, node: prose("n", "x") },
+    { op: "removeNode", nodeId: "n" },
+  ]);
+  assert.deepEqual(folded, []);
+});
+
+test("moveNode takes the paragraph out and writes it back at the new index", async () => {
+  let doc = editDoc();
+  const writes: string[] = [];
+  const google: DocsWriter = {
+    fetchDocument: async () => doc,
+    batchUpdate: async (_t, _f, requests) => {
+      writes.push(Object.keys(requests[0])[0]);
+      if ("deleteContentRange" in requests[0]) {
+        // After the delete: Title, Item, empty.
+        doc = {
+          body: { content: [{ startIndex: 0, endIndex: 1 }, para(1, "Title"), para(7, "Item", { bullet: { listId: "kix.ul" } }), para(12, "")] },
+          namedRanges: {
+            "pg/node/h": { name: "pg/node/h", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 7 }] }] },
+            "pg/node/l": { name: "pg/node/l", namedRanges: [{ ranges: [{ startIndex: 7, endIndex: 12 }] }] },
+          },
+        };
+      }
+      return {};
+    },
+  };
+  await commitOpsLive(google, "t", "d", editDoc(), [{ op: "moveNode", nodeId: "p", toSectionId: "s_start", index: 2 }]);
+  assert.deepEqual(writes, ["deleteContentRange", "insertText"]);
+});
+
+test("moveNode refuses before removing anything when the node holds an image", async () => {
+  const doc = editDoc();
+  doc.body!.content![2] = { startIndex: 7, endIndex: 9, paragraph: { elements: [{ inlineObjectElement: { inlineObjectId: "kix.img" } }, { textRun: { content: "\n" } }] } };
+  doc.namedRanges!["pg/node/p"] = { name: "pg/node/p", namedRanges: [{ ranges: [{ startIndex: 7, endIndex: 9 }] }] };
+  const writes: unknown[] = [];
+  const google: DocsWriter = { fetchDocument: async () => doc, batchUpdate: async (_t, _f, r) => writes.push(r) };
+  await assert.rejects(
+    commitOpsLive(google, "t", "d", doc, [{ op: "moveNode", nodeId: "p", toSectionId: "s_start", index: 0 }]),
+    /does not support moving images/,
+  );
+  assert.equal(writes.length, 0);
 });
