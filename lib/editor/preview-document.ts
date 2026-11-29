@@ -8,6 +8,8 @@
  * No Node imports: the editor builds this document in the browser.
  */
 
+import type { NodeRect } from "@/lib/editor/insertion-slots";
+
 /** iframe sandbox tokens. Never add allow-same-origin: it would give theme code the app's origin. */
 export const PREVIEW_SANDBOX = "allow-scripts";
 
@@ -17,12 +19,30 @@ export function isMediaPath(value: unknown): value is string {
   return typeof value === "string" && MEDIA_PATH.test(value);
 }
 
+const MAX_RECTS = 3000;
+
+function parseRects(value: unknown): NodeRect[] | null {
+  if (!Array.isArray(value) || value.length > MAX_RECTS) return null;
+  const rects: NodeRect[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.id !== "string" || item.id.length === 0 || item.id.length > 200) return null;
+    const { top, bottom, left, right } = item;
+    if (![top, bottom, left, right].every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+    rects.push({ id: item.id, top: top as number, bottom: bottom as number, left: left as number, right: right as number });
+  }
+  return rects;
+}
+
 /** Messages from the preview to the editor. */
 export type FromPreview =
   | { pf: 1; type: "ready" }
   | { pf: 1; type: "select"; id: string }
   | { pf: 1; type: "text"; id: string; text: string }
   | { pf: 1; type: "height"; height: number }
+  /** Boxes of the tagged elements, for the editor's insertion points (#226). */
+  | { pf: 1; type: "layout"; rects: NodeRect[] }
+  /** Pointer height in the frame, or null once it leaves (reveals the nearest insertion point). */
+  | { pf: 1; type: "pointer"; y: number | null }
   | { pf: 1; type: "image"; src: string };
 
 /** Messages from the editor to the preview. */
@@ -54,6 +74,13 @@ export function parseFromPreview(data: unknown): FromPreview | null {
       return typeof data.height === "number" && Number.isFinite(data.height)
         ? { pf: 1, type: "height", height: Math.max(0, Math.min(data.height, 100_000)) }
         : null;
+    case "pointer":
+      if (data.y === null) return { pf: 1, type: "pointer", y: null };
+      return typeof data.y === "number" && Number.isFinite(data.y) ? { pf: 1, type: "pointer", y: data.y } : null;
+    case "layout": {
+      const rects = parseRects(data.rects);
+      return rects ? { pf: 1, type: "layout", rects } : null;
+    }
     case "image":
       return isMediaPath(data.src) ? { pf: 1, type: "image", src: data.src } : null;
     default:
@@ -92,7 +119,16 @@ export const BRIDGE_SOURCE = `(() => {
   let selected = null;
   const TEXT = /^(H1|H2|H3|H4|P)$/;
   const editable = (el) => !!el && el.nodeType === 1 && TEXT.test(el.tagName) && el.hasAttribute("data-pf-id");
-  const height = () => send({ type: "height", height: document.documentElement.scrollHeight });
+  const height = () => {
+    send({ type: "height", height: document.documentElement.scrollHeight });
+    const rects = [];
+    for (const el of document.querySelectorAll("[data-pf-id]")) {
+      if (rects.length >= 3000) break;
+      const box = el.getBoundingClientRect();
+      rects.push({ id: el.getAttribute("data-pf-id"), top: box.top + window.scrollY, bottom: box.bottom + window.scrollY, left: box.left, right: box.right });
+    }
+    send({ type: "layout", rects });
+  };
   const mark = () => {
     for (const el of document.querySelectorAll("[data-pf-selected]")) el.removeAttribute("data-pf-selected");
     if (!selected) return;
@@ -126,6 +162,13 @@ export const BRIDGE_SOURCE = `(() => {
     document.body.replaceChildren(...[...next.body.childNodes].map((node) => document.importNode(node, true)));
     decorate();
   };
+  let frame = 0;
+  document.addEventListener("mousemove", (event) => {
+    const y = event.clientY + window.scrollY;
+    if (frame) cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => { frame = 0; send({ type: "pointer", y }); });
+  });
+  document.documentElement.addEventListener("mouseleave", () => send({ type: "pointer", y: null }));
   document.addEventListener("click", (event) => {
     const el = event.target instanceof Element ? event.target.closest("[data-pf-id]") : null;
     if (el) send({ type: "select", id: el.getAttribute("data-pf-id") });

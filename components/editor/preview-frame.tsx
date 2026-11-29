@@ -1,6 +1,8 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { NodeRect } from "@/lib/editor/insertion-slots";
 import {
   PREVIEW_SANDBOX,
   deferMedia,
@@ -42,6 +44,12 @@ type Props = {
   focusToken: number;
   onSelect: (id: string) => void;
   onText: (id: string, text: string) => void;
+  /** Boxes of the tagged elements, reported after every layout change. */
+  onLayout?: (rects: NodeRect[]) => void;
+  /** Pointer height inside the frame, null when it leaves. */
+  onPointer?: (y: number | null) => void;
+  /** Drawn over the frame, in its coordinates (insertion points). */
+  overlay?: ReactNode;
 };
 
 /**
@@ -49,7 +57,7 @@ type Props = {
  * lib/editor/preview-document.ts). The document is written once; later drafts
  * are posted to the bridge, which swaps the body without a reload.
  */
-export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, onSelect, onText }: Props) {
+export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, onSelect, onText, onLayout, onPointer, overlay }: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [initialDoc] = useState(() => previewDocument(html, enforcedNonce(nonce)));
   // The HTML the frame shows now. Posting the same HTML again would swap the
@@ -57,8 +65,8 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
   const shown = useRef(deferMedia(html));
   const [height, setHeight] = useState(480);
   const readyRef = useRef(false);
-  const latest = useRef({ html, selectedId, onSelect, onText });
-  latest.current = { html, selectedId, onSelect, onText };
+  const latest = useRef({ html, selectedId, onSelect, onText, onLayout, onPointer });
+  latest.current = { html, selectedId, onSelect, onText, onLayout, onPointer };
   const media = useRef(new Map<string, Promise<Blob | null>>());
   const focusedToken = useRef(0);
   const refs = useRef<FrameRefs>({ frame: frameRef, ready: readyRef }).current;
@@ -98,6 +106,12 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
         case "height":
           setHeight(Math.max(320, Math.ceil(message.height)));
           break;
+        case "pointer":
+          latest.current.onPointer?.(message.y);
+          break;
+        case "layout":
+          latest.current.onLayout?.(message.rects);
+          break;
         case "image": {
           const src = message.src;
           let bytes = media.current.get(src);
@@ -135,13 +149,16 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
   }, [refs, selectedId, focusToken]);
 
   return (
-    <iframe
-      ref={frameRef}
-      title="Page preview"
-      sandbox={PREVIEW_SANDBOX}
-      srcDoc={initialDoc}
-      className="block w-full border border-rule bg-white"
-      style={{ height }}
-    />
+    <div className="relative">
+      <iframe
+        ref={frameRef}
+        title="Page preview"
+        sandbox={PREVIEW_SANDBOX}
+        srcDoc={initialDoc}
+        className="block w-full border border-rule bg-white"
+        style={{ height }}
+      />
+      {overlay}
+    </div>
   );
 }
