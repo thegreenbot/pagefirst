@@ -69,3 +69,24 @@ describe("messages from the preview", () => {
     assert.equal(isMediaPath("/api/media/ok_id-1"), true);
   });
 });
+
+describe("layout messages", () => {
+  const rect = { id: "a", top: 1, bottom: 2, left: 3, right: 4 };
+
+  test("accepts well-formed boxes", () => {
+    assert.deepEqual(parseFromPreview({ pf: 1, type: "layout", rects: [rect] }), { pf: 1, type: "layout", rects: [rect] });
+  });
+
+  test("rejects malformed or oversized reports", () => {
+    assert.equal(parseFromPreview({ pf: 1, type: "layout", rects: "x" }), null);
+    assert.equal(parseFromPreview({ pf: 1, type: "layout", rects: [{ ...rect, top: Number.NaN }] }), null);
+    assert.equal(parseFromPreview({ pf: 1, type: "layout", rects: [{ ...rect, id: "" }] }), null);
+    assert.equal(parseFromPreview({ pf: 1, type: "layout", rects: new Array(3001).fill(rect) }), null);
+  });
+});
+
+test("pointer messages carry a height or null", () => {
+  assert.deepEqual(parseFromPreview({ pf: 1, type: "pointer", y: 12 }), { pf: 1, type: "pointer", y: 12 });
+  assert.deepEqual(parseFromPreview({ pf: 1, type: "pointer", y: null }), { pf: 1, type: "pointer", y: null });
+  assert.equal(parseFromPreview({ pf: 1, type: "pointer", y: "9" }), null);
+});

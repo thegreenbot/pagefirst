@@ -96,7 +96,37 @@ test("selecting a block in the preview shows its controls", async ({ page }) => 
   // It is the only node in its section.
   await expect(inspector.getByRole("button", { name: "Move up" })).toBeDisabled();
   await expect(inspector.getByRole("button", { name: "Remove" })).toBeEnabled();
+});
 
-  await inspector.getByRole("button", { name: "Paragraph" }).click();
-  await expect(page.getByRole("button", { name: "Commit" })).toBeEnabled();
+test("contextual insertion: plus between blocks opens a menu, Escape restores focus, choosing inserts", async ({ page }) => {
+  await page.goto("/edit/about");
+  const commit = page.getByRole("button", { name: "Commit" });
+  await expect(commit).toBeDisabled();
+
+  const plus = page.getByRole("button", { name: /^Add at the end of section 1/ });
+  await plus.focus();
+  await plus.press("Enter");
+  const menu = page.getByRole("menu", { name: "Insert a block" });
+  await expect(menu.getByRole("menuitem")).toHaveText([/Text$/, /Hero$/, /Columns$/, /Cards$/]);
+  await expect(menu.getByRole("menuitem", { name: "Text" })).toBeFocused();
+
+  // Dismissing changes nothing and returns focus to the trigger.
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(plus).toBeFocused();
+  await expect(commit).toBeDisabled();
+
+  await plus.press("Enter");
+  await page.getByRole("menuitem", { name: "Columns" }).click();
+  await expect(commit).toBeEnabled();
+});
+
+test("contextual insertion on a phone uses a bottom sheet", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/edit/about");
+  await page.getByRole("button", { name: /^Add at the end of section 1/ }).click();
+  const menu = page.getByRole("menu", { name: "Insert a block" });
+  const box = await menu.boundingBox();
+  expect(box!.y + box!.height).toBeGreaterThan(780);
+  expect(box!.width).toBeGreaterThan(380);
 });

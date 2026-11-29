@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DomainsPanel } from "@/components/editor/domains-panel";
+import { InsertionLayer, type InsertKind } from "@/components/editor/insertion-layer";
 import { PreviewFrame } from "@/components/editor/preview-frame";
+import { insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
 import { applyOps } from "@/lib/page/ops";
 import { rebaseOps } from "@/lib/editor/rebase";
 import { ImportReview } from "./import-review";
@@ -214,6 +216,7 @@ export function PageEditor({
   const [publicCopy, setPublicCopy] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusToken, setFocusToken] = useState(0);
+  const [rects, setRects] = useState<NodeRect[]>([]);
   const [presentation, setPresentation] = useState<PagePresentation>(
     () => initialPresentation ?? { template: "page", sectionStyles: {} },
   );
@@ -243,6 +246,19 @@ export function PageEditor({
   }, [draft, theme, hasSite, presentation, brand.settings]);
   const tokenStyle = useMemo(() => compileTokens(resolveTokens(theme, brand.tokens)), [theme, brand.tokens]);
   const located = locate(draft, selectedId);
+  const slots = useMemo(() => insertionSlots(draft.sections, rects), [draft.sections, rects]);
+  const slotsRef = useRef(slots);
+  slotsRef.current = slots;
+  const [nearKey, setNearKey] = useState<string | null>(null);
+  function onPreviewPointer(y: number | null) {
+    let best: InsertionSlot | null = null;
+    if (y !== null) {
+      for (const slot of slotsRef.current) {
+        if (Math.abs(slot.y - y) <= 16 && (!best || Math.abs(slot.y - y) < Math.abs(best.y - y))) best = slot;
+      }
+    }
+    setNearKey(best?.key ?? null);
+  }
 
   function edit(op: Op): boolean {
     const current = modelRef.current;
@@ -258,21 +274,21 @@ export function PageEditor({
     }
   }
 
-  function insertParagraph(sectionId: string) {
-    const section = findSection(modelRef.current.draft, sectionId);
-    if (!section) return;
-    const node = paragraphNode();
-    if (edit({ op: "insertProse", sectionId, index: section.children.length, node })) {
-      setSelectedId(node.id);
-      setFocusToken((token) => token + 1);
+  /** Inserts at a boundary and moves the caret to the first thing the author can type in. */
+  function insertAt(slot: InsertionSlot, kind: InsertKind) {
+    if (!findSection(modelRef.current.draft, slot.sectionId)) return;
+    if (kind === "text") {
+      const node = paragraphNode();
+      if (edit({ op: "insertProse", sectionId: slot.sectionId, index: slot.index, node })) {
+        setSelectedId(node.id);
+        setFocusToken((token) => token + 1);
+      }
+      return;
     }
-  }
-
-  function insertNamedBlock(sectionId: string, block: Block) {
-    const section = findSection(modelRef.current.draft, sectionId);
-    if (!section) return;
-    if (edit({ op: "insertBlock", sectionId, index: section.children.length, block })) {
-      setSelectedId(block.id);
+    const block = kind === "hero" ? heroBlock() : kind === "columns" ? columnsBlock() : cardsBlock();
+    if (edit({ op: "insertBlock", sectionId: slot.sectionId, index: slot.index, block })) {
+      setSelectedId(block.rows[0]?.[0]?.children[0]?.id ?? block.id);
+      setFocusToken((token) => token + 1);
     }
   }
 
@@ -590,6 +606,9 @@ export function PageEditor({
               focusToken={focusToken}
               onSelect={setSelectedId}
               onText={onPreviewText}
+              onLayout={setRects}
+              onPointer={onPreviewPointer}
+              overlay={<InsertionLayer slots={slots} nearKey={nearKey} onInsert={insertAt} />}
             />
           )}
         </div>
@@ -604,8 +623,6 @@ export function PageEditor({
             onRemove={(nodeId) => {
               if (edit({ op: "removeNode", nodeId })) setSelectedId(null);
             }}
-            onInsertParagraph={insertParagraph}
-            onInsertBlock={insertNamedBlock}
             presentation={siteConfig ? presentation : null}
             onPresentation={(next) => {
               void savePresentation(next);
@@ -841,8 +858,6 @@ function Inspector({
   onReport,
   onMove,
   onRemove,
-  onInsertParagraph,
-  onInsertBlock,
   presentation,
   onPresentation,
 }: {
@@ -853,8 +868,6 @@ function Inspector({
   onReport: (message: string) => void;
   onMove: (sectionId: string, nodeId: string, direction: -1 | 1) => void;
   onRemove: (nodeId: string) => void;
-  onInsertParagraph: (sectionId: string) => void;
-  onInsertBlock: (sectionId: string, block: Block) => void;
   /** Null when presentation cannot be stored (sample mode). */
   presentation: PagePresentation | null;
   onPresentation: (next: PagePresentation) => void;
@@ -885,7 +898,7 @@ function Inspector({
       ) : null}
 
       {!located ? (
-        <p className="text-sm text-ink-soft">Select part of the page to edit it. Type in headings and paragraphs directly.</p>
+        <p className="text-sm text-ink-soft">Select part of the page to edit it. Type in headings and paragraphs directly, and use the plus between blocks to add something.</p>
       ) : null}
 
       {block && section ? (
@@ -969,23 +982,6 @@ function Inspector({
               })}
             </fieldset>
           ) : null}
-          <p className="text-xs font-medium uppercase tracking-[0.14em] text-ink-soft">
-            Add to section {sectionNumber}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={buttonClass} onClick={() => onInsertParagraph(section.id)}>
-              Paragraph
-            </button>
-            <button type="button" className={buttonClass} onClick={() => onInsertBlock(section.id, heroBlock())}>
-              Hero
-            </button>
-            <button type="button" className={buttonClass} onClick={() => onInsertBlock(section.id, columnsBlock())}>
-              Columns
-            </button>
-            <button type="button" className={buttonClass} onClick={() => onInsertBlock(section.id, cardsBlock())}>
-              Cards
-            </button>
-          </div>
         </div>
       ) : null}
     </div>
