@@ -53,7 +53,8 @@ export type Op =
   | { op: "setMetadata"; key: string; value: string }
   | { op: "insertBlock"; sectionId: string; index: number; block: Block }
   | { op: "insertProse"; sectionId: string; index: number; node: Prose }
-  | { op: "insertSection"; index: number }
+  /** `id` names the new section so later ops can use it; one is made when it is left out. */
+  | { op: "insertSection"; index: number; id?: string }
   | { op: "removeNode"; nodeId: string }
   | { op: "moveNode"; nodeId: string; toSectionId: string; index: number }
   | { op: "setImage"; nodeId: string; driveFileId: string; alt: string };
