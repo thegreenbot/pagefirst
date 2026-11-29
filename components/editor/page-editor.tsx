@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DomainsPanel } from "@/components/editor/domains-panel";
 import { BlockActions } from "@/components/editor/block-actions";
+import { ColumnDividers, ColumnLayoutPanel, ColumnSheet } from "@/components/editor/column-layout";
 import { ReorderSheet } from "@/components/editor/reorder-sheet";
 import { duplicateNode, moveTarget, nodeLabel, nodeSnippet } from "@/lib/editor/reorder";
 import { InsertionLayer, type InsertKind } from "@/components/editor/insertion-layer";
@@ -66,8 +67,12 @@ function createModel(page: Page): EditorState {
   };
 }
 
-function coalesce(pending: Op[], op: Op): Op[] {
+function coalesce(pending: Op[], op: Op, merge = false): Op[] {
   const last = pending[pending.length - 1];
+  // Dragging a column divider sends an edit per step; the drag is one pending op and one undo step.
+  if (merge && op.op === "setBlockOptions" && last?.op === "setBlockOptions" && last.nodeId === op.nodeId) {
+    return [...pending.slice(0, -1), op];
+  }
   if (
     op.op === "replaceText" &&
     last?.op === "replaceText" &&
@@ -78,10 +83,10 @@ function coalesce(pending: Op[], op: Op): Op[] {
   return [...pending, op];
 }
 
-function applyEdit(state: EditorState, op: Op): EditorState {
+function applyEdit(state: EditorState, op: Op, merge = false): EditorState {
   const draft = applyOps(structuredClone(state.draft), [op]);
   if (!draft?.sections) throw new Error("Edit failed");
-  const pending = coalesce(state.pending, op);
+  const pending = coalesce(state.pending, op, merge);
   // Typing into one node again replaces its pending op, so it stays one undo step.
   const merged = pending.length === state.pending.length;
   const history = merged ? state.history : [...state.history, { draft: state.draft, pending: state.pending }].slice(-HISTORY_LIMIT);
@@ -261,6 +266,7 @@ export function PageEditor({
   const [rects, setRects] = useState<NodeRect[]>([]);
   const [dragging, setDragging] = useState(false);
   const [reordering, setReordering] = useState(false);
+  const [columnSheet, setColumnSheet] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [presentation, setPresentation] = useState<PagePresentation>(
     () => initialPresentation ?? { template: "page", sectionStyles: {} },
@@ -323,10 +329,10 @@ export function PageEditor({
     setNearKey(best?.key ?? null);
   }
 
-  function edit(op: Op): boolean {
+  function edit(op: Op, merge = false): boolean {
     const current = modelRef.current;
     try {
-      const next = applyEdit(current, op);
+      const next = applyEdit(current, op, merge);
       modelRef.current = next;
       setModel(next);
       setStatus("");
@@ -353,6 +359,10 @@ export function PageEditor({
       setSelectedId(block.rows[0]?.[0]?.children[0]?.id ?? block.id);
       setFocusToken((token) => token + 1);
     }
+  }
+
+  function setColumnOptions(blockId: string, options: string[], merge: boolean) {
+    edit({ op: "setBlockOptions", nodeId: blockId, options }, merge);
   }
 
   function undo() {
@@ -733,6 +743,9 @@ export function PageEditor({
               overlay={
                 <>
                   {dragging ? null : <InsertionLayer slots={slots} nearKey={nearKey} onInsert={insertAt} />}
+                  {topNode?.kind === "block" && topNode.name === "columns" && topRect && !dragging ? (
+                    <ColumnDividers block={topNode} rect={topRect} onSet={(options, merge) => setColumnOptions(topNode.id, options, merge)} />
+                  ) : null}
                   {topNode && topRect && topSection ? (
                     <BlockActions
                       label={nodeLabel(topNode)}
@@ -745,6 +758,7 @@ export function PageEditor({
                       onDuplicate={() => duplicateTopNode(topSection.id, topNode.id)}
                       onDelete={() => deleteTopNode(topNode.id)}
                       onReorder={() => setReordering(true)}
+                      onColumnLayout={topNode.kind === "block" && topNode.name === "columns" ? () => setColumnSheet(true) : undefined}
                       onDrop={(slot) => {
                         const to = moveTarget(draft.sections, topNode.id, slot);
                         if (to) moveNodeTo(topNode.id, to.toSectionId, to.index);
@@ -764,6 +778,7 @@ export function PageEditor({
             theme={theme}
             onEdit={edit}
             onReport={setStatus}
+            onColumnOptions={(blockId, options, merge) => setColumnOptions(blockId, options, merge)}
             presentation={siteConfig ? presentation : null}
             onPresentation={(next) => {
               void savePresentation(next);
@@ -787,6 +802,9 @@ export function PageEditor({
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
+      {columnSheet && topNode?.kind === "block" ? (
+        <ColumnSheet block={topNode} onSet={(options, merge) => setColumnOptions(topNode.id, options, merge)} onClose={() => setColumnSheet(false)} />
+      ) : null}
       {reordering && topSection ? (
         <ReorderSheet
           rows={topSection.children.map((child) => ({ id: child.id, label: nodeLabel(child), snippet: nodeSnippet(child) }))}
@@ -1008,6 +1026,7 @@ function Inspector({
   theme,
   onEdit,
   onReport,
+  onColumnOptions,
   presentation,
   onPresentation,
 }: {
@@ -1016,6 +1035,7 @@ function Inspector({
   theme: ThemePackage;
   onEdit: (op: Op) => boolean;
   onReport: (message: string) => void;
+  onColumnOptions: (blockId: string, options: string[], merge: boolean) => void;
   /** Null when presentation cannot be stored (sample mode). */
   presentation: PagePresentation | null;
   onPresentation: (next: PagePresentation) => void;
@@ -1058,6 +1078,9 @@ function Inspector({
               </span>
             ) : null}
           </p>
+          {block.name === "columns" ? (
+            <ColumnLayoutPanel block={block} onSet={(options, merge) => onColumnOptions(block.id, options, merge)} />
+          ) : null}
         </div>
       ) : null}
 

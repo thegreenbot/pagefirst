@@ -8,7 +8,7 @@
  * No Node imports: the editor builds this document in the browser.
  */
 
-import type { NodeRect } from "@/lib/editor/insertion-slots";
+import type { Box, NodeRect } from "@/lib/editor/insertion-slots";
 import { MAX_MARKS, normalizeMarks, safeHref } from "@/lib/page/marks";
 import type { Mark } from "@/lib/page/types";
 
@@ -30,7 +30,16 @@ function parseRects(value: unknown): NodeRect[] | null {
     if (!isRecord(item) || typeof item.id !== "string" || item.id.length === 0 || item.id.length > 200) return null;
     const { top, bottom, left, right } = item;
     if (![top, bottom, left, right].every((n) => typeof n === "number" && Number.isFinite(n))) return null;
-    rects.push({ id: item.id, top: top as number, bottom: bottom as number, left: left as number, right: right as number });
+    const rect: NodeRect = { id: item.id, top: top as number, bottom: bottom as number, left: left as number, right: right as number };
+    if (Array.isArray(item.cells)) {
+      const cells: Box[] = [];
+      for (const cell of item.cells.slice(0, 12)) {
+        if (!isRecord(cell) || ![cell.top, cell.bottom, cell.left, cell.right].every((n) => typeof n === "number" && Number.isFinite(n))) continue;
+        cells.push({ top: cell.top as number, bottom: cell.bottom as number, left: cell.left as number, right: cell.right as number });
+      }
+      if (cells.length > 0) rect.cells = cells;
+    }
+    rects.push(rect);
   }
   return rects;
 }
@@ -186,7 +195,18 @@ export const BRIDGE_SOURCE = `(() => {
     for (const el of document.querySelectorAll("[data-pf-id]")) {
       if (rects.length >= 3000) break;
       const box = el.getBoundingClientRect();
-      rects.push({ id: el.getAttribute("data-pf-id"), top: box.top + window.scrollY, bottom: box.bottom + window.scrollY, left: box.left, right: box.right });
+      const rect = { id: el.getAttribute("data-pf-id"), top: box.top + window.scrollY, bottom: box.bottom + window.scrollY, left: box.left, right: box.right };
+      // A block's cells are the plain divs inside it, one level down (themes put the cell wrapper there).
+      if (el.tagName === "DIV" && el.parentElement && el.parentElement.hasAttribute("data-pf-id")) {
+        const cells = [];
+        for (const cell of el.children) {
+          if (cell.tagName !== "DIV" || cell.hasAttribute("data-pf-id")) continue;
+          const c = cell.getBoundingClientRect();
+          cells.push({ top: c.top + window.scrollY, bottom: c.bottom + window.scrollY, left: c.left, right: c.right });
+        }
+        if (cells.length > 1) rect.cells = cells;
+      }
+      rects.push(rect);
     }
     send({ type: "layout", rects });
   };

@@ -26,6 +26,7 @@ export function BlockActions({
   onDuplicate,
   onDelete,
   onReorder,
+  onColumnLayout,
   onDrop,
   onDragChange,
 }: {
@@ -40,6 +41,8 @@ export function BlockActions({
   onDuplicate: () => void;
   onDelete: () => void;
   onReorder: () => void;
+  /** Present for a Columns block: opens its layout sheet. */
+  onColumnLayout?: () => void;
   onDrop: (slot: InsertionSlot) => void;
   onDragChange: (dragging: boolean) => void;
 }) {
@@ -205,6 +208,11 @@ export function BlockActions({
             <button type="button" role="menuitem" className={item} onClick={() => choose(onReorder)}>
               <span aria-hidden className="w-5 text-center text-ink-soft">⇅</span>Reorder…
             </button>
+            {onColumnLayout ? (
+              <button type="button" role="menuitem" className={item} onClick={() => choose(onColumnLayout)}>
+                <span aria-hidden className="w-5 text-center text-ink-soft">◫</span>Column layout…
+              </button>
+            ) : null}
             <button type="button" role="menuitem" className={item} onClick={() => choose(onDuplicate)}>
               <span aria-hidden className="w-5 text-center text-ink-soft">⧉</span>Duplicate
             </button>
