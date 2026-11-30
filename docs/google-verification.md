@@ -11,7 +11,7 @@ The hosted app (`https://pagefirst.io`) shows Google's "unverified app" screen a
 
 No restricted scope (`drive`, `drive.readonly`, `drive.metadata`) is requested, so no CASA security assessment is required. Do not add one without reading the [restricted scope rules](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification).
 
-The hosted app runs with `GOOGLE_SCOPE_MODE=narrow`, so it asks for `drive.file` and identity only. The Docs API calls (`documents.get`, `documents.batchUpdate`) work on files Pagefirst created or the user picked, because `drive.file` grants access per file. Existing Docs enter through the Google Picker (#15). Without `GOOGLE_SCOPE_MODE=narrow` the app also asks for the sensitive `https://www.googleapis.com/auth/documents` scope; never submit for verification in that mode.
+The app asks for `drive.file` and identity only. The Docs API calls (`documents.get`, `documents.batchUpdate`) work on files Pagefirst created or the user picked, because `drive.file` grants access per file. Existing Docs enter through the Google Picker (#15). The sensitive `https://www.googleapis.com/auth/documents` scope is not requested and not on the consent screen; do not add it without a new verification plan.
 
 ### Scope justification (paste into the form)
 

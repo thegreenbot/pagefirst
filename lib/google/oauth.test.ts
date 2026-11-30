@@ -145,10 +145,8 @@ describe("exchangeCode", () => {
 });
 
 describe("googleScopes (#15)", () => {
-  test("narrow mode asks for drive.file and identity only", async () => {
+  test("asks for drive.file and identity only, never the documents scope", async () => {
     const { googleScopes } = await import("./oauth");
-    const narrow = googleScopes("narrow");
-    assert.deepEqual(narrow, ["openid", "email", "profile", "https://www.googleapis.com/auth/drive.file"]);
-    assert.equal(googleScopes(undefined).length, narrow.length + 1);
+    assert.deepEqual(googleScopes(), ["openid", "email", "profile", "https://www.googleapis.com/auth/drive.file"]);
   });
 });
