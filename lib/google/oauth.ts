@@ -3,17 +3,16 @@ import { callbackUrl } from "@/lib/google/origin";
 
 const IDENTITY_SCOPES = ["openid", "email", "profile"];
 const DRIVE_FILE = "https://www.googleapis.com/auth/drive.file";
-const DOCS = "https://www.googleapis.com/auth/documents";
 
 /**
- * The scopes asked at sign-in (#15). `GOOGLE_SCOPE_MODE=narrow` asks for
- * `drive.file` only: the app then sees the site folder it created and the
- * Docs a person opens with the Google Picker, never the rest of their Drive.
- * Left unset, the broad `documents` scope stays until the narrow mode is
- * proven against real accounts (docs/spikes/drive-file-access.md).
+ * The scopes asked at sign-in (#15): identity plus `drive.file`. The app sees
+ * the site folder it created and the Docs a person opens with the Google
+ * Picker, never the rest of their Drive. The sensitive `documents` scope is
+ * not requested and is not on the Google consent screen (#46); do not add it
+ * without a new verification plan.
  */
-export function googleScopes(mode = process.env.GOOGLE_SCOPE_MODE): string[] {
-  return mode === "narrow" ? [...IDENTITY_SCOPES, DRIVE_FILE] : [...IDENTITY_SCOPES, DOCS, DRIVE_FILE];
+export function googleScopes(): string[] {
+  return [...IDENTITY_SCOPES, DRIVE_FILE];
 }
 
 export function createPkce(): { verifier: string; state: string } {
