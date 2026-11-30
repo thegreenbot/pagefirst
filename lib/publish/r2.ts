@@ -2,7 +2,8 @@ import { candidateKeys } from "@/lib/publish/site-worker";
 
 /**
  * Writes published files to the sites bucket through Cloudflare's R2 REST API
- * (#94). The token is scoped to that one bucket. Every key is built here from
+ * (#94). The token needs Workers R2 Storage: Edit (account-wide; the REST API
+ * rejects the bucket-scoped Bucket Item permission). Every key is built here from
  * a validated siteId and path, so a caller can't write outside its folder.
  */
 
