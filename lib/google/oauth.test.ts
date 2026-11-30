@@ -64,13 +64,12 @@ describe("buildAuthUrl", () => {
     assert.equal(offline.searchParams.get("prompt"), "consent");
   });
 
-  test("asks only for Docs and per-file Drive access", () => {
+  test("asks only for identity and per-file Drive access", () => {
     const scopes = new URL(buildAuthUrl({ origin: "https://a", state: "s", verifier: "v" }))
       .searchParams.get("scope")!
       .split(" ");
     assert.deepEqual(scopes.sort(), [
       "email",
-      "https://www.googleapis.com/auth/documents",
       "https://www.googleapis.com/auth/drive.file",
       "openid",
       "profile",
