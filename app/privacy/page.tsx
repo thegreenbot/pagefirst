@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: "What Pagefirst stores about you and your Google Docs, and how Google user data is used.",
 };
 
-const updated = "27 November 2026";
+const updated = "1 December 2026";
 
 export default function PrivacyPage() {
   return (
@@ -103,7 +103,11 @@ export default function PrivacyPage() {
         <Link href="/terms" className="underline">
           Terms of use
         </Link>
-        . Questions can be raised as an issue at{" "}
+        . Questions:{" "}
+        <a className="underline" href="mailto:help@pagefirst.io">
+          help@pagefirst.io
+        </a>
+        , or an issue at{" "}
         <a className="underline" href="https://github.com/thegreenbot/pagefirst/issues">
           github.com/thegreenbot/pagefirst
         </a>

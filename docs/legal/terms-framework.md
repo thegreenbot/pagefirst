@@ -1,6 +1,9 @@
 # Pagefirst terms framework (draft for counsel)
 
-This note explains the structure behind `/terms`. It is **not** legal advice. Have qualified counsel review before treating the live Terms as final—especially governing law, entity name, paid-plan language, and DMCA/notice contacts.
+This note explains the structure behind `/terms`. It is **not** legal advice. Have qualified counsel review before treating the live Terms as final.
+
+**Operator:** Salt and Light Labs LLC (North Carolina LLC)  
+**Contact / DMCA agent email:** help@pagefirst.io
 
 ## Goals
 
@@ -18,20 +21,26 @@ This note explains the structure behind `/terms`. It is **not** legal advice. Ha
 | Accounts | Google OAuth reality; revoke path |
 | Your content | User owns Docs; limited ops license; publish = public |
 | Acceptable use | Illegal content, abuse, security, Google ToS, scraping, resale |
+| Copyright / DMCA | Takedown + counter-notice path; repeat-infringer policy; agent email |
 | Third parties | Google / Cloudflare / Vercel boundary |
 | IP / feedback | Protect product; OSS pointer |
 | Disclaimer / liability / indemnity | SaaS baseline; dollar floor for unpaid use |
 | Suspension | Abuse and risk response |
-| Changes / general / contact | Amendment + GitHub issues until support email exists |
+| Changes | Amendment by posting |
+| Governing law / venue | North Carolina; Wake County state courts; EDNC federal |
+| Contact | help@pagefirst.io (+ GitHub issues) |
 
 ## Open items for counsel / William
 
-- [ ] Legal entity name and address (replace “maintainers” where needed).
-- [ ] Governing law and venue (placeholder left in §12 of the live page).
-- [ ] Monitored support email (also needed for Google branding / privacy).
-- [ ] DMCA or copyright agent designation if required for US hosting.
+- [x] Legal entity name: Salt and Light Labs LLC (NC LLC).
+- [x] Contact email: help@pagefirst.io (Terms + privacy).
+- [x] Governing law: North Carolina; venue Wake County state courts / U.S. District Court for the Eastern District of North Carolina.
+- [ ] Physical / mailing address for the LLC (and for DMCA agent directory if required beyond email).
+- [ ] **Register the DMCA designated agent** with the [U.S. Copyright Office](https://www.copyright.gov/dmca-directory/) (agent contact currently listed as help@pagefirst.io in the Terms; registration still outstanding).
+- [ ] Confirm help@pagefirst.io is monitored and listed under Google OAuth branding support email.
 - [ ] Paid plan / SLA addendum when billing ships.
 - [ ] Whether published sites need a separate Acceptable Use Policy (AUP) linked from the Worker.
+- [ ] Counsel pass on liability cap, indemnity, and consumer-protection carve-outs.
 
 ## Related product surfaces
 

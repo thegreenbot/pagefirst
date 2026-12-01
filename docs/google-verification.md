@@ -42,5 +42,5 @@ Google wants to see the OAuth consent screen with the client id in the address b
 ## Known gaps
 
 - The Picker integration (#15, shipped) needs `GOOGLE_PICKER_API_KEY` and `GOOGLE_CLOUD_PROJECT_NUMBER`. Step 5 of the video needs them set in the environment you record in.
-- The privacy policy points users to GitHub issues for requests. Add a monitored support email under *Branding* and in the policy before submitting, because Google emails that address.
+- Privacy and Terms point users to `help@pagefirst.io` (and GitHub issues as a fallback). Set that same address under *Branding* support email before submitting, because Google emails that address.
 - Dedicated instances in a customer's own Workspace, set to *Internal*, skip verification entirely (see `infra/instance/README.md`).
