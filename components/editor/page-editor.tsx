@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { BrandLink } from "@/components/brand-link";
 import { DomainsPanel } from "@/components/editor/domains-panel";
 import { BlockActions } from "@/components/editor/block-actions";
 import { ColumnDividers, ColumnLayoutPanel, ColumnSheet } from "@/components/editor/column-layout";
@@ -619,9 +620,7 @@ export function PageEditor({
     <div className="min-h-screen bg-paper text-ink">
       <header className="sticky top-0 z-10 border-b border-rule bg-paper">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-          <Link href="/" className="font-serif text-lg tracking-tight text-ink">
-            Page-first
-          </Link>
+          <BrandLink />
           <p className="min-w-0 max-w-full break-all text-sm text-ink-soft">{draft.path}</p>
           {sample ? <span className="text-sm text-green">Sample</span> : null}
         </div>

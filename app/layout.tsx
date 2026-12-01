@@ -17,9 +17,13 @@ const newsreader = Newsreader({
 });
 
 export const metadata: Metadata = {
-  title: "Page-first editor",
+  title: "Pagefirst",
   description:
     "Edit a page, commit it to a Google Doc, and publish a static snapshot.",
+  icons: {
+    icon: [{ url: "/favicon.ico" }, { url: "/icon.png", type: "image/png" }],
+    apple: [{ url: "/apple-icon.png", type: "image/png" }],
+  },
 };
 
 export default async function RootLayout({
