@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BrandLink } from "@/components/brand-link";
+import { SiteFooter } from "@/components/site-footer";
 
 const stores = [
   {
@@ -202,7 +203,7 @@ export default function Home() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-5 pb-24">
+      <main className="mx-auto max-w-5xl px-5 pb-16">
         <section id="overview" className="scroll-mt-20 border-b border-rule py-14">
           <p className="text-xs font-medium uppercase tracking-[0.16em] text-green">
             Implementation plan
@@ -412,6 +413,7 @@ export default function Home() {
           </ul>
         </section>
       </main>
+      <SiteFooter />
     </>
   );
 }

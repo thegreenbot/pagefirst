@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { SiteFooter } from "@/components/site-footer";
 import { databaseConfigured } from "@/lib/db/client";
 import { getSessionSub } from "@/lib/session";
 import { createOrganization, listMemberships } from "@/lib/tenant/orgs";
@@ -27,6 +28,7 @@ export default async function Orgs({ searchParams }: { searchParams: Promise<{ e
   const memberships = sub ? await listMemberships(sub) : [];
 
   return (
+    <>
     <main className="mx-auto max-w-3xl px-5 py-14">
       <Link href="/" className="text-sm text-ink-soft hover:text-ink">← Pages</Link>
       <h1 className="mt-4 font-serif text-4xl tracking-tight text-ink">Organizations</h1>
@@ -60,5 +62,7 @@ export default async function Orgs({ searchParams }: { searchParams: Promise<{ e
         </>
       )}
     </main>
+    <SiteFooter className="mt-8" />
+    </>
   );
 }
