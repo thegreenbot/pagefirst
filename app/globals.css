@@ -8,6 +8,8 @@
   --rule: #d9d0c0;
   --green: #1a4738;
   --green-soft: #e4efe9;
+  /* Logo mark blue (~#3151FF; sampled from brand PNG as #304cf0). */
+  --brand-blue: #304cf0;
   color-scheme: light;
 }
 
@@ -19,6 +21,7 @@
   --color-rule: var(--rule);
   --color-green: var(--green);
   --color-green-soft: var(--green-soft);
+  --color-brand-blue: var(--brand-blue);
   --font-sans: var(--font-public);
   --font-serif: var(--font-newsreader);
 }

@@ -21,7 +21,7 @@ The app asks for `drive.file` and identity only. The Docs API calls (`documents.
 
 1. **Domain.** Decided: `pagefirst.io`. The app runs on the apex. **Will:** verify the domain in Google Search Console with the same Google account that owns the Cloud project, and add it under *Branding → Authorized domains*.
 2. **Homepage and privacy policy.** The privacy policy is `https://pagefirst.io/privacy` (source: `app/privacy/page.tsx`), with the Limited Use disclosure. Set both URLs under *Branding*. The homepage must be reachable without signing in and describe what the app does.
-3. **Brand verification.** **Will:** set the app name, support email and logo (120×120 PNG) under *Branding*. The name must match the homepage.
+3. **Brand verification.** **Will:** set the app name, support email and logo (120×120 PNG; use `public/brand/mark-120.png`) under *Branding*. The name must match the homepage.
 4. **Consent screen.** Publishing status *In production*, user type *External*. Add only the four scopes above (`openid`, `email`, `profile`, `drive.file`) under *Data Access*.
 5. **Redirect URI.** `https://pagefirst.io/api/auth/callback`, exactly. Remove localhost and Vercel preview URIs from the production client.
 6. **Demo video.** Record it (script below), upload to YouTube as *Unlisted*, and link it in the form.
