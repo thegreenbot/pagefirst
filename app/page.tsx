@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { BrandLink } from "@/components/brand-link";
 import { NewPageForm } from "@/components/new-page-form";
 import { OpenDocPicker } from "@/components/open-doc-picker";
 import { isSystemAdmin } from "@/lib/admin/system";
@@ -51,9 +52,7 @@ export default async function Home({
     <>
       <header className="sticky top-0 z-10 border-b border-rule bg-paper/95">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-3">
-          <Link href="/" className="shrink-0 font-serif text-lg tracking-tight text-ink">
-            Page-first
-          </Link>
+          <BrandLink />
           <nav className="flex gap-4 text-sm text-ink-soft">
             <Link href="/" className="shrink-0 text-ink">
               Pages
