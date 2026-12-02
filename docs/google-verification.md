@@ -11,7 +11,7 @@ The hosted app (`https://pagefirst.io`) shows Google's "unverified app" screen a
 
 No restricted scope (`drive`, `drive.readonly`, `drive.metadata`) is requested, so no CASA security assessment is required. Do not add one without reading the [restricted scope rules](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification).
 
-The hosted app runs with `GOOGLE_SCOPE_MODE=narrow`, so it asks for `drive.file` and identity only. The Docs API calls (`documents.get`, `documents.batchUpdate`) work on files Pagefirst created or the user picked, because `drive.file` grants access per file. Existing Docs enter through the Google Picker (#15). Without `GOOGLE_SCOPE_MODE=narrow` the app also asks for the sensitive `https://www.googleapis.com/auth/documents` scope; never submit for verification in that mode.
+The app asks for `drive.file` and identity only. The Docs API calls (`documents.get`, `documents.batchUpdate`) work on files Pagefirst created or the user picked, because `drive.file` grants access per file. Existing Docs enter through the Google Picker (#15). The sensitive `https://www.googleapis.com/auth/documents` scope is not requested and not on the consent screen; do not add it without a new verification plan.
 
 ### Scope justification (paste into the form)
 
@@ -21,7 +21,7 @@ The hosted app runs with `GOOGLE_SCOPE_MODE=narrow`, so it asks for `drive.file`
 
 1. **Domain.** Decided: `pagefirst.io`. The app runs on the apex. **Will:** verify the domain in Google Search Console with the same Google account that owns the Cloud project, and add it under *Branding → Authorized domains*.
 2. **Homepage and privacy policy.** The privacy policy is `https://pagefirst.io/privacy` (source: `app/privacy/page.tsx`), with the Limited Use disclosure. Set both URLs under *Branding*. The homepage must be reachable without signing in and describe what the app does.
-3. **Brand verification.** **Will:** set the app name, support email and logo (120×120 PNG) under *Branding*. The name must match the homepage.
+3. **Brand verification.** **Will:** set the app name, support email and logo (120×120 PNG; use `public/brand/mark-120.png`) under *Branding*. The name must match the homepage.
 4. **Consent screen.** Publishing status *In production*, user type *External*. Add only the four scopes above (`openid`, `email`, `profile`, `drive.file`) under *Data Access*.
 5. **Redirect URI.** `https://pagefirst.io/api/auth/callback`, exactly. Remove localhost and Vercel preview URIs from the production client.
 6. **Demo video.** Record it (script below), upload to YouTube as *Unlisted*, and link it in the form.

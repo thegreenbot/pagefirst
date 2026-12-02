@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { Newsreader, Public_Sans } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
+import { DevBanner } from "@/components/dev-banner";
 
 const publicSans = Public_Sans({
   subsets: ["latin"],
@@ -16,9 +18,13 @@ const newsreader = Newsreader({
 });
 
 export const metadata: Metadata = {
-  title: "Page-first editor",
+  title: "Pagefirst",
   description:
     "Edit a page, commit it to a Google Doc, and publish a static snapshot.",
+  icons: {
+    icon: [{ url: "/favicon.ico" }, { url: "/icon.png", type: "image/png" }],
+    apple: [{ url: "/apple-icon.png", type: "image/png" }],
+  },
 };
 
 export default async function RootLayout({
@@ -31,7 +37,11 @@ export default async function RootLayout({
   await headers();
   return (
     <html lang="en" className={`${publicSans.variable} ${newsreader.variable}`}>
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">
+        <DevBanner />
+        {children}
+        <Analytics />
+      </body>
     </html>
   );
 }

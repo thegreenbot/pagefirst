@@ -4,7 +4,7 @@ Each account publishes to its own folder in one R2 bucket, and one Worker serves
 
 1. **Domain.** Add the publish domain to Cloudflare (Websites → Add a site) if it isn't there already.
 2. **Bucket.** R2 → Create bucket → name it `pagefirst-sites`.
-3. **Token for the app.** R2 → Manage API tokens → Create API token → permission *Object Read & Write*, applied to `pagefirst-sites` only. Copy the token value.
+3. **Token for the app.** Create a Cloudflare *account* API token (Manage account → Account API tokens) with the permission *Workers R2 Storage: Edit*. The app writes objects through Cloudflare's REST API, which rejects a token that only has the bucket-scoped *Workers R2 Storage Bucket Item: Edit* permission (it answers 403, so publishing and custom domains fail). Cloudflare offers *Workers R2 Storage* only account-wide, so the token can reach every R2 bucket in the account; keep other buckets out of that account, or use a separate one. Copy the token value.
 4. **Worker.** From `worker/` in this repo, set the route in `wrangler.toml` to `*.<your domain>/*` with your zone, then run `npx wrangler deploy`. The Worker reads the bucket through its `SITES` binding and needs no token.
 5. **DNS.** Add a proxied wildcard record `*` (for example an `AAAA` to `100::`) so every site subdomain reaches the Worker.
 6. **Vercel env vars** (Production): `R2_BUCKET=pagefirst-sites`, `R2_API_TOKEN=<token from step 3>`, `CLOUDFLARE_ACCOUNT_ID=<account id>`, `PUBLISH_DOMAIN=<your domain>`. Redeploy.
