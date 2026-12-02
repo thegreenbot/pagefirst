@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { Newsreader, Public_Sans } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
+import { DevBanner } from "@/components/dev-banner";
 
 const publicSans = Public_Sans({
   subsets: ["latin"],
@@ -37,6 +38,7 @@ export default async function RootLayout({
   return (
     <html lang="en" className={`${publicSans.variable} ${newsreader.variable}`}>
       <body className="antialiased">
+        <DevBanner />
         {children}
         <Analytics />
       </body>
