@@ -47,6 +47,41 @@ function paragraphSpan(doc: DocsDocument, prefix: string): { startIndex: number;
   throw new Error(`No paragraph starting with "${prefix}"`);
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * files.get can return the modifiedTime from before a write. Poll until Drive
+ * moves it, then stop so a timestamp that never advances still fails the test.
+ */
+async function modifiedTimeAfter(token: string, fileId: string, previous: string) {
+  const previousMs = Date.parse(previous);
+  const deadline = Date.now() + 20_000;
+  let latest = await driveMeta(token, fileId);
+  while (Date.now() < deadline && !(latest.modifiedTime && Date.parse(latest.modifiedTime) > previousMs)) {
+    await sleep(1000);
+    latest = await driveMeta(token, fileId);
+  }
+  return latest;
+}
+
+function rangesOverlap(range: { startIndex?: number; endIndex?: number }, span: { startIndex: number; endIndex: number }): boolean {
+  return typeof range.startIndex === "number" && typeof range.endIndex === "number" && range.startIndex < span.endIndex && span.startIndex < range.endIndex;
+}
+
+/** pg/node names whose ranges overlap `spans`. Adopt's ranges have to go before a copied name can be the one a node claims. */
+function nodeRangeNamesCovering(doc: DocsDocument, spans: { startIndex: number; endIndex: number }[]): string[] {
+  const names: string[] = [];
+  for (const [key, value] of Object.entries(doc.namedRanges ?? {})) {
+    const name = value.name ?? key;
+    if (!name.startsWith("pg/node/")) continue;
+    const hit = (value.namedRanges ?? []).some((named) => (named.ranges ?? []).some((range) => spans.some((span) => rangesOverlap(range, span))));
+    if (hit) names.push(name);
+  }
+  return names;
+}
+
 describe("Import flow against real Google Docs", { skip: configured ? false : "TEST_GOOGLE_* secrets not set" }, () => {
   let token = "";
   let fileId = "";
@@ -83,8 +118,9 @@ describe("Import flow against real Google Docs", { skip: configured ? false : "T
     const before = await fetchDocument(token, fileId);
     const beforePage = parseDocument(before);
     const span = paragraphSpan(before, "Pasted one");
-    // Inside the paragraph, so the named range grows to hold the new text.
-    await batchUpdate(token, fileId, [{ insertText: { text: " and edited", location: { index: span.startIndex + 6 } } }]);
+    // After the prefix the merge test looks up, and inside the paragraph, so the
+    // named range grows. startIndex + 6 lands in "Pasted" and the later lookup misses.
+    await batchUpdate(token, fileId, [{ insertText: { text: " and edited", location: { index: span.startIndex + "Pasted one".length } } }]);
     const after = await fetchDocument(token, fileId);
     const changes = diffPages(beforePage, parseDocument(after));
     assert.deepEqual(changes.map((change) => change.kind), ["prose.text"], JSON.stringify(changes.map((change) => change.kind)));
@@ -95,11 +131,12 @@ describe("Import flow against real Google Docs", { skip: configured ? false : "T
   test("Drive reports the last modified time, and moves it forward on an edit", async () => {
     const first = await driveMeta(token, fileId);
     assert.ok(first.modifiedTime, "files.get returns modifiedTime");
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    // modifiedTime can be a whole second; step past the previous one before writing.
+    await sleep(1500);
     const span = paragraphSpan(await fetchDocument(token, fileId), "Pasted two");
     await batchUpdate(token, fileId, [{ insertText: { text: "!", location: { index: span.startIndex + 4 } } }]);
-    const second = await driveMeta(token, fileId);
-    assert.ok(Date.parse(second.modifiedTime!) > Date.parse(first.modifiedTime!));
+    const second = await modifiedTimeAfter(token, fileId, first.modifiedTime);
+    assert.ok(second.modifiedTime && Date.parse(second.modifiedTime) > Date.parse(first.modifiedTime), `modifiedTime did not advance (${first.modifiedTime} -> ${second.modifiedTime})`);
     // Whether drive.file returns the last editor is what ADR 0006 asks to learn; report it.
     console.log(`lastModifyingUser present: ${second.lastModifiedBy !== null}`);
   });
@@ -121,12 +158,18 @@ describe("Import flow against real Google Docs", { skip: configured ? false : "T
 
   test("a range copied onto a second paragraph is split: the first keeps the id, the copy gets a new one", async () => {
     let doc = await fetchDocument(token, fileId);
-    const a = paragraphSpan(doc, "Pasted three");
-    const b = paragraphSpan(doc, "Import title");
-    await batchUpdate(token, fileId, [
-      { createNamedRange: { name: "pg/node/copydup", range: { startIndex: b.startIndex, endIndex: b.endIndex - 1 } } },
-      { createNamedRange: { name: "pg/node/copydup", range: { startIndex: a.startIndex, endIndex: a.endIndex - 1 } } },
-    ]);
+    const kept = paragraphSpan(doc, "Import title");
+    const copied = paragraphSpan(doc, "Pasted three");
+    // Adopt already named these paragraphs. The parser keeps the closest span, so a
+    // second name that stops one character early is not the id duplicateIds counts.
+    // A paste carries one name onto both; clear the old names and use the paragraph
+    // span adopt writes, which is the span rangeMatches accepts after a round trip.
+    const blocking = nodeRangeNamesCovering(doc, [kept, copied]);
+    if (blocking.length > 0) await batchUpdate(token, fileId, blocking.map((name) => ({ deleteNamedRange: { name } })));
+    // Separate writes, so a batch that keeps one range per name cannot hide the second copy.
+    for (const span of [kept, copied]) {
+      await batchUpdate(token, fileId, [{ createNamedRange: { name: "pg/node/copydup", range: { startIndex: span.startIndex, endIndex: span.endIndex } } }]);
+    }
     doc = await fetchDocument(token, fileId);
     const claimed = duplicateIds(doc);
     assert.equal(claimed.copydup, 2, "two nodes claim the same id");
