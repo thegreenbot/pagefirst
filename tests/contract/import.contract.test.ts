@@ -47,20 +47,36 @@ function paragraphSpan(doc: DocsDocument, prefix: string): { startIndex: number;
   throw new Error(`No paragraph starting with "${prefix}"`);
 }
 
+function paragraphText(doc: DocsDocument, prefix: string): string {
+  for (const el of doc.body?.content ?? []) {
+    const text = (el.paragraph?.elements ?? []).map((part) => part.textRun?.content ?? "").join("");
+    if (text.startsWith(prefix)) return text;
+  }
+  throw new Error(`No paragraph starting with "${prefix}"`);
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** How long to wait for Drive to publish a newer modifiedTime after a Docs edit. */
+const MODIFIED_TIME_POLL_MS = 30_000;
+
 /**
- * files.get can return the modifiedTime from before a write. Poll until Drive
- * moves it, then stop so a timestamp that never advances still fails the test.
+ * files.get can return the modifiedTime from before a Docs write. Drive fills
+ * it in afterwards, so poll with backoff until it moves. Stop after 30s so a
+ * timestamp that never advances still fails the test.
  */
 async function modifiedTimeAfter(token: string, fileId: string, previous: string) {
   const previousMs = Date.parse(previous);
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + MODIFIED_TIME_POLL_MS;
+  let delay = 500;
   let latest = await driveMeta(token, fileId);
   while (Date.now() < deadline && !(latest.modifiedTime && Date.parse(latest.modifiedTime) > previousMs)) {
-    await sleep(1000);
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await sleep(Math.min(delay, remaining));
+    delay = Math.min(delay * 2, 4_000);
     latest = await driveMeta(token, fileId);
   }
   return latest;
@@ -131,12 +147,22 @@ describe("Import flow against real Google Docs", { skip: configured ? false : "T
   test("Drive reports the last modified time, and moves it forward on an edit", async () => {
     const first = await driveMeta(token, fileId);
     assert.ok(first.modifiedTime, "files.get returns modifiedTime");
-    // modifiedTime can be a whole second; step past the previous one before writing.
-    await sleep(1500);
-    const span = paragraphSpan(await fetchDocument(token, fileId), "Pasted two");
-    await batchUpdate(token, fileId, [{ insertText: { text: "!", location: { index: span.startIndex + 4 } } }]);
+    // modifiedTime can stay inside the same second. Edit only once the baseline is 1.1s old.
+    const untilWrite = Date.parse(first.modifiedTime) + 1_100 - Date.now();
+    if (untilWrite > 0) await sleep(untilWrite);
+    const before = await fetchDocument(token, fileId);
+    const span = paragraphSpan(before, "Pasted two");
+    // Same fileId as the baseline read. A word inside the paragraph is a content change.
+    const inserted = " changed";
+    await batchUpdate(token, fileId, [{ insertText: { text: inserted, location: { index: span.startIndex + "Pasted two".length } } }]);
+    const after = await fetchDocument(token, fileId);
+    assert.ok(before.revisionId && after.revisionId && after.revisionId !== before.revisionId, "batchUpdate must change the Doc revision");
+    assert.ok(paragraphText(after, "Pasted two").includes(inserted), "batchUpdate must insert the new text");
     const second = await modifiedTimeAfter(token, fileId, first.modifiedTime);
-    assert.ok(second.modifiedTime && Date.parse(second.modifiedTime) > Date.parse(first.modifiedTime), `modifiedTime did not advance (${first.modifiedTime} -> ${second.modifiedTime})`);
+    assert.ok(
+      second.modifiedTime && Date.parse(second.modifiedTime) > Date.parse(first.modifiedTime),
+      `modifiedTime did not advance within ${MODIFIED_TIME_POLL_MS / 1000}s (${first.modifiedTime} -> ${second.modifiedTime})`,
+    );
     // Whether drive.file returns the last editor is what ADR 0006 asks to learn; report it.
     console.log(`lastModifyingUser present: ${second.lastModifiedBy !== null}`);
   });
