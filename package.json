@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "scripts": {
     "dev": "next dev --turbopack -p 3847 -H 127.0.0.1",
+    "dev:mock": "PAGEFIRST_DEV_MOCK=1 next dev --turbopack -p 3847 -H 127.0.0.1",
     "build": "next build --turbopack",
     "start": "next start -p 3847 -H 127.0.0.1",
     "lint": "eslint",
