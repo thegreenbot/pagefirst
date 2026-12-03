@@ -1,7 +1,9 @@
 import Link from "next/link";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { PageEditor } from "@/components/editor/page-editor";
+import { devMockEnabled } from "@/lib/dev/mode";
+import { DEV_TEMPLATE_COOKIE, DEV_THEME_COOKIE, devThemeSeed, resolveDevTheme } from "@/lib/dev/themes";
 import { isSafeId } from "@/lib/page/types";
 import { ServiceError } from "@/lib/service/context";
 import { getPage } from "@/lib/store";
@@ -33,6 +35,12 @@ export default async function EditPage({
   const sub = payload.sample ? null : await getSessionSub();
   const context = await renderContextFor(sub, fileId);
   const themes = context.config ? await availableThemes(sub ? await siteForOwner(sub) : undefined) : [];
+  // Disk themes for the preview only (#266). Publish still uses the locked package.
+  const devMock = devMockEnabled();
+  const devJar = devMock ? await cookies() : null;
+  const devTheme = devJar
+    ? resolveDevTheme({ name: devJar.get(DEV_THEME_COOKIE)?.value ?? null, template: devJar.get(DEV_TEMPLATE_COOKIE)?.value ?? null })
+    : null;
   const drift = payload.changedInDoc;
   return (
     <>
@@ -40,7 +48,9 @@ export default async function EditPage({
         key={payload.page.fileId}
         initial={payload.page}
         sample={payload.sample}
-        theme={context.theme}
+        theme={devTheme?.theme ?? context.theme}
+        devMock={devMock}
+        devSnapshot={devTheme ? devThemeSeed(devTheme) : null}
         siteConfig={
           context.config
             ? {
