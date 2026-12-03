@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { configuredDomainProvider } from "@/lib/domains";
 import { r2Configured } from "@/lib/publish/r2";
 import { activeDomainCount, reverifyDomains, sweepOrphans } from "@/lib/domains/service";
+import { sweepPendingShares } from "@/lib/google/temp-share";
 import { advanceJob } from "@/lib/jobs/run";
 import { unfinishedJobIds } from "@/lib/jobs/store";
 import { deliverDue } from "@/lib/jobs/webhook";
@@ -12,8 +13,9 @@ export const maxDuration = 60;
 
 /**
  * Picks up work nobody is polling: jobs left unfinished by a process that died,
- * and webhooks due for a retry (#40). Called by a scheduler with
- * `Authorization: Bearer $CRON_SECRET`; Vercel cron sends that header itself.
+ * and webhooks due for a retry (#40). Also sweeps orphaned temporary Drive image
+ * shares (#20). Called by a scheduler with `Authorization: Bearer $CRON_SECRET`;
+ * Vercel cron sends that header itself.
  */
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET?.trim();
@@ -28,5 +30,6 @@ export async function GET(request: Request) {
   const domains = configuredDomainProvider() ? await reverifyDomains().catch(() => null) : null;
   const swept = r2Configured() ? await sweepOrphans().catch(() => null) : null;
   const activeDomains = await activeDomainCount().catch(() => null);
-  return NextResponse.json({ advanced: ids.length, webhooks, domains, swept, activeDomains });
+  const driveShares = await sweepPendingShares().catch(() => null);
+  return NextResponse.json({ advanced: ids.length, webhooks, domains, swept, activeDomains, driveShares });
 }

@@ -172,7 +172,12 @@ function nameRequests(nodeId: string, start: number, plans: ParagraphPlan[]): ob
   return requests;
 }
 
-/** Media ids of uploaded images. Docs fetches them from the app, so nothing else can be inserted. */
+/**
+ * Media ids of uploaded images. Docs fetches them from the app (`/api/media/...`),
+ * so insert never needs a temporary Drive "anyone with the link" share (#20).
+ * Real Drive file ids are refused here; see `withTempPublicShare` if a path must
+ * still share a Drive file briefly.
+ */
 const MEDIA_ID = /^m_[a-z0-9]{8}$/;
 
 export function imageUri(mediaBase: string | undefined, driveFileId: string): string {

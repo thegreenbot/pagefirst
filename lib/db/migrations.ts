@@ -786,4 +786,21 @@ export const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    id: 36,
+    name: "pending Drive temp shares",
+    sql: `
+      -- Temporary "anyone with the link" Drive permissions used around
+      -- insertInlineImage (#20). Rows older than a few minutes are swept.
+      CREATE TABLE pending_drive_shares (
+        id             bigserial PRIMARY KEY,
+        file_id        text NOT NULL,
+        permission_id  text NOT NULL,
+        actor_sub      text NOT NULL,
+        created_at     timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (file_id, permission_id)
+      );
+      CREATE INDEX pending_drive_shares_age_idx ON pending_drive_shares (created_at);
+    `,
+  },
 ];
