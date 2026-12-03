@@ -20,7 +20,7 @@ The app asks for `drive.file` and identity only. The Docs API calls (`documents.
 ## Checklist
 
 1. **Domain.** Decided: `pagefirst.io`. The app runs on the apex. **Will:** verify the domain in Google Search Console with the same Google account that owns the Cloud project, and add it under *Branding → Authorized domains*.
-2. **Homepage and privacy policy.** The privacy policy is `https://pagefirst.io/privacy` (source: `app/privacy/page.tsx`), with the Limited Use disclosure. Set both URLs under *Branding*. The homepage must be reachable without signing in and describe what the app does.
+2. **Homepage and privacy policy.** The privacy policy is `https://pagefirst.io/privacy` (source: `app/privacy/page.tsx`), with the Limited Use disclosure. Terms of use live at `https://pagefirst.io/terms` (source: `app/terms/page.tsx`). Set the homepage and privacy URLs under *Branding*. The homepage must be reachable without signing in and describe what the app does.
 3. **Brand verification.** **Will:** set the app name, support email and logo (120×120 PNG; use `public/brand/mark-120.png`) under *Branding*. The name must match the homepage.
 4. **Consent screen.** Publishing status *In production*, user type *External*. Add only the four scopes above (`openid`, `email`, `profile`, `drive.file`) under *Data Access*.
 5. **Redirect URI.** `https://pagefirst.io/api/auth/callback`, exactly. Remove localhost and Vercel preview URIs from the production client.
@@ -42,5 +42,5 @@ Google wants to see the OAuth consent screen with the client id in the address b
 ## Known gaps
 
 - The Picker integration (#15, shipped) needs `GOOGLE_PICKER_API_KEY` and `GOOGLE_CLOUD_PROJECT_NUMBER`. Step 5 of the video needs them set in the environment you record in.
-- The privacy policy points users to GitHub issues for requests. Add a monitored support email under *Branding* and in the policy before submitting, because Google emails that address.
+- Privacy and Terms point users to `help@pagefirst.io` (and GitHub issues as a fallback). Set that same address under *Branding* support email before submitting, because Google emails that address.
 - Dedicated instances in a customer's own Workspace, set to *Internal*, skip verification entirely (see `infra/instance/README.md`).

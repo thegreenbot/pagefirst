@@ -6,7 +6,12 @@ export function DevBanner() {
   if (!devMockEnabled()) return null;
   return (
     <div role="status" className="bg-ink px-4 py-1 text-center text-xs text-paper">
-      Local mock: pages live in memory and nothing is sent to Google.
+      Local mock: pages live in memory and nothing is sent to Google.{" "}
+      <form action="/api/dev/reset" method="post" className="inline">
+        <button type="submit" className="underline underline-offset-2">
+          Sign out / reset
+        </button>
+      </form>
       <DevThemeSwitcher />
     </div>
   );

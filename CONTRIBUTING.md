@@ -27,6 +27,8 @@ git push origin vX.Y.Z
 
 Then open a pull request from `main` into `develop` so the release commit is on the integration branch. The tag name matches the branch version: branch `release/v1.2.3`, tag `v1.2.3`.
 
+Repository admins and the Cursor release agent (the Cursor GitHub App) can create `v*` release tags. Those tags are still immutable: nobody can move, force-push, or delete them.
+
 ## Hotfixes
 
 Cut `hotfix/vX.Y.Z` from `main` for a production fix that should not wait for the rest of `develop`. Open it against `main`, tag the merge commit `vX.Y.Z`, then pull `main` back into `develop` the same way as a release.

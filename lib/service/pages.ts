@@ -1,4 +1,5 @@
 import { databaseConfigured } from "@/lib/db/client";
+import { devMockEnabled } from "@/lib/dev/mode";
 import { countSuggestions } from "@/lib/google/suggestions";
 import { planAdopt, type AdoptReport } from "@/lib/google/adopt";
 import { annotateChanged, changedInDoc } from "./changes";
@@ -59,8 +60,12 @@ function toSummary(page: Page): PageSummary {
   return { fileId: page.fileId, path: page.path, title: pageTitle(page), revisionId: page.revisionId };
 }
 
-/** Sample mode: no Google configured, or nobody signed in. */
+/**
+ * Sample mode: no Google configured, or nobody signed in.
+ * Dev-mock leaves it only once the mock client and its token are both attached (#263).
+ */
 export function isSample(ctx: ServiceContext): boolean {
+  if (devMockEnabled() && ctx.google && ctx.googleToken) return false;
   return !googleConfigured() || !ctx.googleToken;
 }
 
