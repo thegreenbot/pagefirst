@@ -112,6 +112,15 @@ function steps(ops: Op[]): Op[][] {
   return out;
 }
 
+export type CommitLiveOptions = {
+  mediaBase?: string;
+  /**
+   * Wraps each image insert the way a temporary public Drive share will (#20).
+   * Dev-mock supplies a simulation that never calls Google (#265).
+   */
+  withTempShare?: <T>(driveFileId: string, run: () => Promise<T>) => Promise<T>;
+};
+
 /**
  * Writes ops to a Doc. Content typed in Docs has no named range yet, so a step that
  * cannot find one adopts the Doc first and tries again.
@@ -122,7 +131,7 @@ export async function commitOpsLive(
   fileId: string,
   start: DocsDocument,
   ops: Op[],
-  options: { mediaBase?: string } = {},
+  options: CommitLiveOptions = {},
 ): Promise<void> {
   // Refuse before the first write: a later step failing would leave the Doc half committed.
   for (const op of ops) {
@@ -163,7 +172,13 @@ export async function commitOpsLive(
       insertOptions: { mediaBase?: string; imageUri?: string } = options,
     ) => {
       if (insertOp.op === "insertProse") {
-        await write(await attempt((d) => insertProseRequests(d, insertOp, insertOptions)));
+        const requests = await attempt((d) => insertProseRequests(d, insertOp, insertOptions));
+        const pictureId = insertOp.node.tag === "img" ? (insertOp.node.image?.driveFileId ?? "") : "";
+        if (pictureId && options.withTempShare) {
+          await options.withTempShare(pictureId, () => write(requests));
+        } else {
+          await write(requests);
+        }
         return;
       }
       const table = await attempt((d) => insertBlockTable(d, insertOp));
