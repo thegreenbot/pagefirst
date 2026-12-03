@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { databaseConfigured, query } from "@/lib/db/client";
 import {
+  cacheDevMedia,
   exportDevMedia,
   importDevMedia,
   isDevMediaStore,
@@ -147,4 +148,27 @@ export function seedMemoryMedia(): void {
     return;
   }
   mediaHolder.__pageFirstMedia = new Map<string, MediaRecord>([[SEED_ID, seedRecord()]]);
+}
+
+/**
+ * Stores bytes under a known id (Docs inline object id, or a seed). Does not
+ * mint a new `m_*` id and does not count against the upload cap (#245).
+ */
+export async function cacheMedia(id: string, bytes: Uint8Array, mime: string, ownerKey = "local"): Promise<void> {
+  checkSize(bytes);
+  if (isDevMediaStore()) {
+    await cacheDevMedia(id, bytes, mime);
+    noteDevPersistWrite();
+    return;
+  }
+  if (databaseConfigured() && id !== SEED_ID) {
+    await query(
+      `INSERT INTO media (id, owner_key, mime, bytes) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (id) DO UPDATE SET mime = EXCLUDED.mime, bytes = EXCLUDED.bytes, owner_key = EXCLUDED.owner_key`,
+      [id, ownerKey, mime, Buffer.from(bytes)],
+    );
+    return;
+  }
+  mediaMap().set(id, { mime, bytes: copyBytes(bytes) });
+  if (devMockEnabled()) noteDevPersistWrite();
 }

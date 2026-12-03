@@ -23,6 +23,7 @@ import {
   type PagePayload,
   type PageSummary,
 } from "@/lib/page/types";
+import { cacheDocImages } from "@/lib/publish/doc-images";
 import { messageOf, realGoogle, toServiceError } from "./google";
 import { quotaSubject, withGoogleQuota } from "./quota";
 import { requireScope, ServiceError, type GoogleClient, type ServiceContext } from "./context";
@@ -143,6 +144,8 @@ export async function getPage(ctx: ServiceContext, fileId: string): Promise<Page
     const google = googleFor(ctx);
     const doc = await google.fetchDocument(token, fileId);
     const page = parseDocument(doc, slugify(doc.title ?? ""));
+    // Cache Doc-pasted image bytes under their inline object ids so /api/media can serve the editor (#245).
+    await cacheDocImages(page, token, async () => doc, ctx.actor.sub ?? "local").catch(() => undefined);
     // The "changed in the Doc" note is a convenience: a Doc opened through the Picker, or one this account
     // can only view, may not answer the Drive metadata call, and that must not stop the page from opening.
     let drift: ChangedInDoc | null = null;

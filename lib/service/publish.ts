@@ -1,6 +1,7 @@
 import type { PublishResult } from "@/lib/page/types";
 import { renderPageHtml } from "@/lib/page/render";
 import { encodeMissing, planImages, recordSiteRenditions, siteHasRenditions } from "@/lib/publish/images";
+import { docImageReader } from "@/lib/publish/doc-images";
 import { readPreviewAsset, savePreview, savePreviewAssets } from "@/lib/publish/preview";
 import { publishToSite, siteHostname, sitePublishingEnabled } from "@/lib/publish/sites";
 import { isCurrentRender, recordRenderKey, renderKey } from "@/lib/site/render-key";
@@ -71,8 +72,19 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
       return { response, audit: { outcome: "ok", errorCode: "public:unchanged", siteId, resultRevisionId: payload.page.revisionId, pagePath: payload.page.path } };
     }
   }
-  // Image renditions (#61): planned once, encoded only for destinations that lack them.
-  const imagePlan = await planImages(payload.page);
+  // Image renditions (#61 / #245): media store first, then Docs inline-object contentUri.
+  const google = ctx.googleToken && !payload.sample ? googleFor(ctx) : null;
+  const imagePlan = await planImages(
+    payload.page,
+    docImageReader({
+      token: ctx.googleToken,
+      ownerKey: ctx.actor.sub ?? "local",
+      loadDoc: async () => {
+        if (!google || !ctx.googleToken) return {};
+        return google.fetchDocument(ctx.googleToken, fileId);
+      },
+    }),
+  );
   const { html, csp, assets, preloads, warnings } = renderPageHtml(payload.page, "publish", renderContext, imagePlan.images);
   // An organization can refuse to publish a page that renders over a performance budget (#69).
   if (wantsPublic && !payload.sample && databaseConfigured() && (ctx.siteId ?? ctx.actor.sub)) {

@@ -10,7 +10,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { randomInt } from "node:crypto";
 import { recordAudit } from "@/lib/audit";
-import { isSafeId } from "@/lib/page/types";
+import { isMediaId, isSafeId } from "@/lib/page/types";
 import { devMockEnabled } from "./mode";
 
 export type DevMediaRecord = { mime: string; bytes: Uint8Array };
@@ -193,6 +193,20 @@ export async function readDevMedia(id: string, cwd = process.cwd()): Promise<Dev
   const found = files().get(id);
   if (!found) return null;
   return { mime: found.mime, bytes: copyBytes(found.bytes) };
+}
+
+/**
+ * Stores bytes under a known id (Docs inline object id, or a seed). Does not
+ * mint a new `m_*` id and does not count against the upload cap (#245).
+ */
+export async function cacheDevMedia(id: string, bytes: Uint8Array, mime: string, cwd = process.cwd()): Promise<void> {
+  if (bytes.byteLength > MAX_BYTES) throw new Error("Image is too large");
+  if (!isMediaId(id)) throw new Error("Invalid media id");
+  loadDiskIfNeeded(cwd);
+  const record = { mime, bytes: copyBytes(bytes) };
+  files().set(id, record);
+  // Disk reload only accepts isSafeId names; kix.… ids stay in memory for the process.
+  if (isSafeId(id)) writeDisk(id, record, cwd);
 }
 
 /** Clears uploads and pending shares; restores seed images. Wipes the on-disk folder when disk mode is on. */
