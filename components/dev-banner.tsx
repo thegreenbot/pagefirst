@@ -1,3 +1,4 @@
+import { DevThemeSwitcher } from "@/components/dev-theme-live";
 import { devMockEnabled } from "@/lib/dev/mode";
 
 /** A thin strip on every page while the mocked Google backend is in use (#260), so it is never mistaken for real data. */
@@ -11,6 +12,7 @@ export function DevBanner() {
           Sign out / reset
         </button>
       </form>
+      <DevThemeSwitcher />
     </div>
   );
 }

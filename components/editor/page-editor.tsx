@@ -12,6 +12,7 @@ import { ReorderSheet } from "@/components/editor/reorder-sheet";
 import { duplicateNode, moveTarget, nodeLabel, nodeSnippet } from "@/lib/editor/reorder";
 import { InsertionLayer, type InsertKind } from "@/components/editor/insertion-layer";
 import { PreviewFrame } from "@/components/editor/preview-frame";
+import { useDevThemeLive } from "@/components/dev-theme-live";
 import { sameMarks } from "@/lib/page/marks";
 import { insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
 import { applyOps } from "@/lib/page/ops";
@@ -31,6 +32,7 @@ import {
 import { renderPage } from "@/lib/theme/engine";
 import { withPresentation } from "@/lib/theme/presentation";
 import { resolveTokens, tokenDefs, tokensCss as compileTokens, type TokenValues } from "@/lib/theme/tokens";
+import type { DevThemeSeed } from "@/lib/dev/theme-types";
 import type { AvailableTheme, PagePresentation, SiteThemeConfig } from "@/lib/site/theme-config";
 import type { ThemePackage } from "@/lib/theme/package";
 
@@ -238,6 +240,8 @@ export function PageEditor({
   presentation: initialPresentation,
   themes = [],
   drift = null,
+  devMock = false,
+  devSnapshot = null,
 }: {
   initial: Page;
   sample: boolean;
@@ -250,6 +254,9 @@ export function PageEditor({
   themes?: AvailableTheme[];
   /** Set when the Doc changed outside Pagefirst since the last save or publish (#31). */
   drift?: { modifiedBy?: string | null; modifiedTime?: string | null } | null;
+  /** Live disk themes (#266). Ignored unless dev-mock is on. */
+  devMock?: boolean;
+  devSnapshot?: DevThemeSeed | null;
 }) {
   const [reviewing, setReviewing] = useState(false);
   const [showDrift, setShowDrift] = useState(Boolean(drift));
@@ -289,16 +296,26 @@ export function PageEditor({
   modelRef.current = model;
   const dirty = model.pending.length > 0;
   const { draft } = model;
+  const liveTheme = useDevThemeLive(devMock, devSnapshot, theme);
+  const previewTheme = liveTheme?.theme ?? theme;
+  const fatalError = devMock && liveTheme && !liveTheme.theme ? liveTheme.error ?? "Theme failed to load" : null;
+  const themeNote = devMock && liveTheme?.theme && liveTheme.error ? liveTheme.error : null;
+  const devTemplate = devMock && liveTheme && Object.hasOwn(previewTheme.manifest.templates, liveTheme.template) ? liveTheme.template : null;
   const rendered = useMemo(() => {
+    if (fatalError) return { html: "", csp: "", warnings: [] as string[], error: fatalError };
     try {
       const site = hasSite ? { settings: brand.settings, tokens: tokensRef.current } : null;
       const applied = withPresentation(draft, site, site ? presentation : null);
-      return { ...renderPage(applied.page, theme, { ...applied.options, mode: "edit" }), error: "" };
+      const options = { ...applied.options, mode: "edit" as const };
+      if (devTemplate) options.template = devTemplate;
+      return { ...renderPage(applied.page, previewTheme, options), error: "" };
     } catch (error) {
       return { html: "", csp: "", warnings: [], error: messageOf(error) };
     }
-  }, [draft, theme, hasSite, presentation, brand.settings]);
-  const tokenStyle = useMemo(() => compileTokens(resolveTokens(theme, brand.tokens)), [theme, brand.tokens]);
+  }, [draft, previewTheme, hasSite, presentation, brand.settings, fatalError, devTemplate]);
+  const tokenStyle = useMemo(() => compileTokens(resolveTokens(previewTheme, brand.tokens)), [previewTheme, brand.tokens]);
+  const inlineError = fatalError || (devMock ? rendered.error || null : null);
+  const themeSignal = devMock && liveTheme ? `${liveTheme.revision}:${inlineError ?? ""}:${themeNote ?? ""}` : undefined;
   const located = locate(draft, selectedId);
   const slots = useMemo(() => insertionSlots(draft.sections, rects), [draft.sections, rects]);
   const topNode = located ? (located.block ?? located.prose ?? null) : null;
@@ -669,7 +686,7 @@ export function PageEditor({
       ) : null}
       <main className="mx-auto grid max-w-6xl gap-6 bg-paper px-4 pb-24 pt-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">
-          {rendered.error ? (
+          {!devMock && rendered.error ? (
             <p role="alert" className="border border-rule px-4 py-3 text-sm text-ink">
               The theme could not render this page: {rendered.error}
             </p>
@@ -684,6 +701,9 @@ export function PageEditor({
               onText={onPreviewText}
               onLayout={setRects}
               onPointer={onPreviewPointer}
+              themeSignal={themeSignal}
+              themeError={inlineError}
+              themeNote={themeNote}
               overlay={
                 <>
                   {dragging ? null : <InsertionLayer slots={slots} nearKey={nearKey} onInsert={insertAt} />}
@@ -719,7 +739,7 @@ export function PageEditor({
           <Inspector
             located={located}
             sections={draft.sections}
-            theme={theme}
+            theme={previewTheme}
             onEdit={edit}
             onReport={setStatus}
             onColumnOptions={(blockId, options, merge) => setColumnOptions(blockId, options, merge)}
@@ -738,7 +758,7 @@ export function PageEditor({
           {hasSite && themes.length > 1 ? (
             <ThemePicker current={theme.manifest.name} themes={themes} disabled={dirty} onStatus={setStatus} />
           ) : null}
-          {hasSite ? <BrandPanel theme={theme} brand={brand} onChange={changeBrand} /> : null}
+          {hasSite ? <BrandPanel theme={previewTheme} brand={brand} onChange={changeBrand} /> : null}
           {hasSite ? <DomainsPanel /> : null}
           <MetadataEditor metadata={draft.metadata} onEdit={edit} />
         </aside>
