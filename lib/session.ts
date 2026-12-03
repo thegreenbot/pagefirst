@@ -2,6 +2,8 @@ import { cookies, headers } from "next/headers";
 import { ABSOLUTE_TIMEOUT_MS, accessTokenFor, readSession } from "@/lib/auth/server-sessions";
 import { encryptionConfigured } from "@/lib/crypto/secretbox";
 import { databaseConfigured } from "@/lib/db/client";
+import { DEV_MOCK_ACCESS_TOKEN, DEV_MOCK_SUB } from "@/lib/dev/identity";
+import { devMockEnabled } from "@/lib/dev/mode";
 import { googleConfigured } from "@/lib/google/config";
 import { oauthOriginFromHeaders } from "@/lib/google/origin";
 
@@ -48,8 +50,12 @@ export async function getSessionId(): Promise<string | null> {
   return value ? value : null;
 }
 
-/** The signed-in Google account id for this request's session, when server sessions are on. */
+/**
+ * The signed-in Google account id for this request's session, when server sessions are on.
+ * Dev-mock skips Google and Postgres and reports one stable local user (#263).
+ */
 export async function getSessionSub(): Promise<string | null> {
+  if (devMockEnabled()) return DEV_MOCK_SUB;
   if (!serverSessionsEnabled()) return null;
   const id = await getSessionId();
   if (!id) return null;
@@ -57,6 +63,7 @@ export async function getSessionSub(): Promise<string | null> {
 }
 
 export async function getAccessToken(): Promise<string | null> {
+  if (devMockEnabled()) return DEV_MOCK_ACCESS_TOKEN;
   if (serverSessionsEnabled()) {
     const sub = await getSessionSub();
     if (sub) return accessTokenFor(sub);

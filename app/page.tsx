@@ -4,6 +4,7 @@ import { BrandLink } from "@/components/brand-link";
 import { NewPageForm } from "@/components/new-page-form";
 import { OpenDocPicker } from "@/components/open-doc-picker";
 import { isSystemAdmin } from "@/lib/admin/system";
+import { devMockEnabled } from "@/lib/dev/mode";
 import { pickerConfig } from "@/lib/google/config";
 import { getSessionSub } from "@/lib/session";
 import type { Library } from "@/lib/page/types";
@@ -93,7 +94,7 @@ export default async function Home({
               </a>{" "}
               to edit Docs you own.
             </p>
-          ) : (
+          ) : devMockEnabled() ? null : (
             <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2">
               <form action="/api/auth/logout" method="post">
                 <button type="submit" className="text-sm text-green underline underline-offset-2">
