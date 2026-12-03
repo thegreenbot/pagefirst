@@ -137,6 +137,31 @@ export type MockDocsOptions = {
   user?: { name: string; email: string };
 };
 
+/** HTTP statuses the panel can force through `toServiceError` (#267). */
+export const DEV_HTTP_FAULTS = [401, 403, 404, 429] as const;
+export type DevHttpFault = (typeof DEV_HTTP_FAULTS)[number];
+
+/** Sticky knobs the `/dev` panel turns to force hard-to-reach Google states (#267). */
+export type DevSimState = {
+  /** Every Google call fails with this status until cleared. */
+  httpStatus: DevHttpFault | null;
+  /** Delay every Google call by this many milliseconds. */
+  slowMs: number;
+  /**
+   * `batchUpdate` applies the first N requests, keeps that partial Doc (unlike a
+   * real atomic Google failure), then throws. Null means normal atomic batches.
+   */
+  batchFailAfter: number | null;
+};
+
+export const DEFAULT_DEV_SIM: DevSimState = { httpStatus: null, slowMs: 0, batchFailAfter: null };
+
+const BATCH_LOG_CAP = 200;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 let sequence = 0;
 
 /** Applies one batch to a copy of the Doc. Throws without touching the original on the first bad request. */
@@ -534,12 +559,23 @@ function importBlocks(elements: RawElement[] | undefined): Block[] {
 
 // ---- the store ----------------------------------------------------------------------------------------------
 
+export type MockBatchLogEntry = {
+  fileId: string;
+  requests: object[];
+  at: string;
+  /** Set when a mid-batch fault kept only a prefix of the requested writes. */
+  applied?: number;
+  failed?: boolean;
+};
+
 export class MockDocs {
   private docs = new Map<string, MockDoc>();
   private readonly now: () => Date;
   private readonly user: { name: string; email: string };
+  /** Sticky fault knobs for the `/dev` panel (#267). */
+  private sim: DevSimState = { ...DEFAULT_DEV_SIM };
   /** The batchUpdate request bodies most recently accepted, newest last, for the dev panel (#267). */
-  readonly log: { fileId: string; requests: object[]; at: string }[] = [];
+  readonly log: MockBatchLogEntry[] = [];
 
   constructor(options: MockDocsOptions = {}) {
     this.now = options.now ?? (() => new Date());
@@ -556,6 +592,68 @@ export class MockDocs {
     const doc = this.docs.get(fileId);
     if (!doc) throw new MockDocsError(404, `Requested entity was not found: ${fileId}`);
     return doc;
+  }
+
+  /** Delay and/or throw before a Google call when the panel has faults armed. */
+  private async gate(): Promise<void> {
+    if (this.sim.slowMs > 0) await sleep(this.sim.slowMs);
+    if (this.sim.httpStatus != null) {
+      throw new MockDocsError(this.sim.httpStatus, `Simulated Google ${this.sim.httpStatus}`);
+    }
+  }
+
+  private pushLog(entry: MockBatchLogEntry): void {
+    this.log.push(entry);
+    while (this.log.length > BATCH_LOG_CAP) this.log.shift();
+  }
+
+  /** Current fault knobs (a copy). */
+  getSim(): DevSimState {
+    return { ...this.sim };
+  }
+
+  /** Merge panel knobs; omit a field to leave it alone, pass null/0 to clear. */
+  setSim(patch: Partial<DevSimState>): DevSimState {
+    if (patch.httpStatus !== undefined) {
+      if (patch.httpStatus !== null && !(DEV_HTTP_FAULTS as readonly number[]).includes(patch.httpStatus)) {
+        throw new MockDocsError(400, `httpStatus must be one of ${DEV_HTTP_FAULTS.join(", ")} or null`);
+      }
+      this.sim.httpStatus = patch.httpStatus;
+    }
+    if (patch.slowMs !== undefined) {
+      if (!Number.isFinite(patch.slowMs) || patch.slowMs < 0 || patch.slowMs > 60_000) {
+        throw new MockDocsError(400, "slowMs must be between 0 and 60000");
+      }
+      this.sim.slowMs = Math.floor(patch.slowMs);
+    }
+    if (patch.batchFailAfter !== undefined) {
+      if (patch.batchFailAfter !== null && (!Number.isInteger(patch.batchFailAfter) || patch.batchFailAfter < 0)) {
+        throw new MockDocsError(400, "batchFailAfter must be a non-negative integer or null");
+      }
+      this.sim.batchFailAfter = patch.batchFailAfter;
+    }
+    return this.getSim();
+  }
+
+  clearSim(): DevSimState {
+    this.sim = { ...DEFAULT_DEV_SIM };
+    return this.getSim();
+  }
+
+  /** Docs currently in memory, for the panel's file pickers. */
+  list(): { id: string; title: string; revisionId: string; modifiedTime: string }[] {
+    return [...this.docs.values()].map((doc) => ({
+      id: doc.id,
+      title: doc.title,
+      revisionId: `mock-rev-${doc.revision}`,
+      modifiedTime: doc.modifiedTime,
+    }));
+  }
+
+  /** Newest-last slice of recorded batchUpdate bodies. */
+  batches(limit = 20): MockBatchLogEntry[] {
+    const n = Math.max(0, Math.min(BATCH_LOG_CAP, Math.floor(limit)));
+    return this.log.slice(Math.max(0, this.log.length - n)).map((entry) => structuredClone(entry));
   }
 
   /** Adds a Doc from Docs-API JSON (plain paragraphs and tables, named ranges optional). Replaces one with the same id. */
@@ -594,6 +692,7 @@ export class MockDocs {
   reset(): void {
     this.docs.clear();
     this.log.length = 0;
+    this.clearSim();
   }
 
   has(fileId: string): boolean {
@@ -620,23 +719,60 @@ export class MockDocs {
   /** The Docs-shaped client the service layer takes. Any token is accepted. */
   client(): GoogleClient {
     return {
-      listDocuments: async (_token, folderIds) =>
-        [...this.docs.values()]
+      listDocuments: async (_token, folderIds) => {
+        await this.gate();
+        return [...this.docs.values()]
           .filter((d) => !folderIds || d.folders.some((f) => folderIds.includes(f)))
-          .map((d) => ({ id: d.id, name: d.title, modifiedTime: d.modifiedTime })),
-      fetchDocument: async (_token, fileId) => render(this.get(fileId)),
-      createDocument: async (_token, title) => this.create(title),
+          .map((d) => ({ id: d.id, name: d.title, modifiedTime: d.modifiedTime }));
+      },
+      fetchDocument: async (_token, fileId) => {
+        await this.gate();
+        return render(this.get(fileId));
+      },
+      createDocument: async (_token, title) => {
+        await this.gate();
+        return this.create(title);
+      },
       batchUpdate: async (_token, fileId, requests) => {
+        await this.gate();
         const doc = this.get(fileId);
+        const failAfter = this.sim.batchFailAfter;
+        if (failAfter != null) {
+          const applied = requests.slice(0, failAfter);
+          if (applied.length > 0) {
+            const next = applyRequests(doc, applied);
+            this.docs.set(fileId, next);
+            this.stamp(next);
+            this.pushLog({
+              fileId,
+              requests: structuredClone(applied),
+              at: next.modifiedTime,
+              applied: applied.length,
+              failed: true,
+            });
+          } else {
+            this.pushLog({
+              fileId,
+              requests: [],
+              at: this.now().toISOString(),
+              applied: 0,
+              failed: true,
+            });
+          }
+          throw new MockDocsError(500, `Simulated batchUpdate failure after ${failAfter} request(s)`);
+        }
         const next = applyRequests(doc, requests);
         this.docs.set(fileId, next);
         this.stamp(next);
-        this.log.push({ fileId, requests: structuredClone(requests), at: next.modifiedTime });
-        if (this.log.length > 200) this.log.shift();
+        this.pushLog({ fileId, requests: structuredClone(requests), at: next.modifiedTime });
         return {};
       },
-      parentsOf: async (_token, fileId) => [...this.get(fileId).folders],
+      parentsOf: async (_token, fileId) => {
+        await this.gate();
+        return [...this.get(fileId).folders];
+      },
       driveMeta: async (_token, fileId): Promise<DriveMeta> => {
+        await this.gate();
         const doc = this.get(fileId);
         return { modifiedTime: doc.modifiedTime, lastModifiedBy: { name: doc.modifiedBy.name, email: doc.modifiedBy.email } };
       },
