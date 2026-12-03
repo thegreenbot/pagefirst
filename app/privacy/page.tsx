@@ -1,15 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { SiteFooter } from "@/components/site-footer";
 
 export const metadata: Metadata = {
   title: "Privacy policy · Pagefirst",
   description: "What Pagefirst stores about you and your Google Docs, and how Google user data is used.",
 };
 
-const updated = "27 November 2026";
+const updated = "1 December 2026";
 
 export default function PrivacyPage() {
   return (
+    <>
     <main className="mx-auto max-w-2xl px-6 py-12 leading-relaxed">
       <p>
         <Link href="/" className="underline">
@@ -97,12 +99,22 @@ export default function PrivacyPage() {
 
       <h2 className="mt-8 text-xl font-semibold">Changes and contact</h2>
       <p className="mt-2">
-        We will update this page when practices change and change the date above. Questions can be raised as an issue at{" "}
+        We will update this page when practices change and change the date above. See also the{" "}
+        <Link href="/terms" className="underline">
+          Terms of use
+        </Link>
+        . Questions:{" "}
+        <a className="underline" href="mailto:help@pagefirst.io">
+          help@pagefirst.io
+        </a>
+        , or an issue at{" "}
         <a className="underline" href="https://github.com/thegreenbot/pagefirst/issues">
           github.com/thegreenbot/pagefirst
         </a>
         .
       </p>
     </main>
+    <SiteFooter className="mt-8" />
+    </>
   );
 }

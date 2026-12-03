@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { BrandLink } from "@/components/brand-link";
 import { NewPageForm } from "@/components/new-page-form";
 import { OpenDocPicker } from "@/components/open-doc-picker";
+import { SiteFooter } from "@/components/site-footer";
 import { isSystemAdmin } from "@/lib/admin/system";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { pickerConfig } from "@/lib/google/config";
@@ -75,11 +76,14 @@ export default async function Home({
             <Link href="/privacy" className="shrink-0 hover:text-ink">
               Privacy
             </Link>
+            <Link href="/terms" className="shrink-0 hover:text-ink">
+              Terms
+            </Link>
           </nav>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-5 pb-24">
+      <main className="mx-auto max-w-5xl px-5 pb-16">
         <section className="border-b border-rule py-14">
           <h1 className="font-serif text-5xl tracking-tight text-ink">Pages</h1>
           <p className="mt-4 max-w-2xl text-lg leading-relaxed text-ink-soft">
@@ -146,6 +150,7 @@ export default async function Home({
           {pickerConfig() && !showSampleNote ? <OpenDocPicker /> : null}
         </section>
       </main>
+      <SiteFooter />
     </>
   );
 }
