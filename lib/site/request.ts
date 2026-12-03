@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { databaseConfigured } from "@/lib/db/client";
+import { DEV_MOCK_SUB } from "@/lib/dev/identity";
+import { devMockEnabled } from "@/lib/dev/mode";
 import { callerKey, checkRateLimit, requireGoogleWriter, tooManyRequests } from "@/lib/guard";
 import { readTextCapped } from "@/lib/http/body";
 import { canAccessSite, type Role } from "@/lib/tenant/orgs";
@@ -16,7 +18,9 @@ export async function requireSite(
 ): Promise<{ ok: true; siteId: string } | { ok: false; response: NextResponse }> {
   const writer = await requireGoogleWriter();
   if (!writer.ok) return { ok: false, response: NextResponse.json({ error: writer.error }, { status: 401 }) };
-  if (!writer.sub || !databaseConfigured()) {
+  // Dev-mock keeps one in-memory site for its user when Postgres is not configured (#263).
+  const memory = !databaseConfigured() && devMockEnabled() && writer.sub === DEV_MOCK_SUB;
+  if (!writer.sub || (!databaseConfigured() && !memory)) {
     return {
       ok: false,
       response: NextResponse.json({ error: "Theme settings are saved per site, which needs a signed-in account." }, { status: 409 }),
@@ -26,6 +30,12 @@ export async function requireSite(
   if (!limit.ok) return { ok: false, response: tooManyRequests("Too many changes. Wait a moment.", limit) };
   // The caller's own site by default; a member of an organization picks one of its sites with X-Pagefirst-Site.
   const requested = request.headers.get("x-pagefirst-site");
+  if (memory) {
+    const siteId = await siteForOwner(writer.sub);
+    if (!requested) return { ok: true, siteId };
+    if (requested !== siteId) return { ok: false, response: NextResponse.json({ error: "Site not found" }, { status: 404 }) };
+    return { ok: true, siteId };
+  }
   if (!requested) return { ok: true, siteId: await siteForOwner(writer.sub) };
   // A site the caller can't use looks the same as one that doesn't exist.
   if (!/^[\w-]{1,64}$/.test(requested) || !(await canAccessSite(writer.sub, requested, "viewer"))) {
