@@ -181,12 +181,38 @@ export function imageUri(mediaBase: string | undefined, driveFileId: string): st
   return `${mediaBase.replace(/\/+$/, "")}/api/media/${driveFileId}`;
 }
 
+/** Short-lived content URI for a picture already in the Doc, when the Docs response includes it. */
+export function contentUriOf(doc: DocsDocument | undefined, objectId: string): string | undefined {
+  const uri = doc?.inlineObjects?.[objectId]?.inlineObjectProperties?.embeddedObject?.imageProperties?.contentUri;
+  return uri ? uri : undefined;
+}
+
+/**
+ * URI for `insertInlineImage`: an uploaded `m_*` media URL, a caller-supplied URI
+ * (captured before a move deletes the old object), or the Doc's current `contentUri`.
+ */
+export function resolveImageUri(
+  mediaBase: string | undefined,
+  driveFileId: string,
+  options: { doc?: DocsDocument; imageUri?: string } = {},
+): string {
+  if (options.imageUri) return options.imageUri;
+  if (MEDIA_ID.test(driveFileId)) return imageUri(mediaBase, driveFileId);
+  const fromDoc = contentUriOf(options.doc, driveFileId);
+  if (fromDoc) return fromDoc;
+  if (!mediaBase) throw new Error("Live commit cannot insert images: APP_URL is not set, so Google cannot fetch them");
+  throw new Error("Live commit can only insert images uploaded in Pagefirst");
+}
+
 export function insertProseRequests(
   doc: DocsDocument,
   op: Extract<Op, { op: "insertProse" }>,
-  options: { mediaBase?: string } = {},
+  options: { mediaBase?: string; imageUri?: string } = {},
 ): object[] {
-  const picture = op.node.tag === "img" ? imageUri(options.mediaBase, op.node.image?.driveFileId ?? "") : null;
+  const picture =
+    op.node.tag === "img"
+      ? resolveImageUri(options.mediaBase, op.node.image?.driveFileId ?? "", { doc, imageUri: options.imageUri })
+      : null;
   const plans = paragraphsOf(op.node);
   const at = insertionIndex(doc, op.sectionId, op.index);
   const anchor = anchorFor(doc, at);
