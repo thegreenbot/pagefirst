@@ -579,6 +579,8 @@ export type MockBatchLogEntry = {
 
 export class MockDocs {
   private docs = new Map<string, MockDoc>();
+  /** Base revision ids for "changed in Doc" without Postgres (#264 seed, #267 panel). */
+  private bases = new Map<string, string>();
   private readonly now: () => Date;
   private readonly user: { name: string; email: string };
   /** Sticky fault knobs for the `/dev` panel (#267). */
@@ -729,6 +731,7 @@ export class MockDocs {
 
   reset(): void {
     this.docs.clear();
+    this.bases.clear();
     this.log.length = 0;
     this.clearSim();
     this.changed();
@@ -736,6 +739,25 @@ export class MockDocs {
 
   has(fileId: string): boolean {
     return this.docs.has(fileId);
+  }
+
+  /** Remembers the current revision as the last Pagefirst snapshot of this Doc. */
+  markSnapshot(fileId: string): void {
+    const doc = this.get(fileId);
+    this.bases.set(fileId, `mock-rev-${doc.revision}`);
+  }
+
+  /**
+   * Drift relative to `markSnapshot`, when the Doc's revision has moved on.
+   * Used by the seed library and the future /dev panel when Postgres is off.
+   */
+  driftOf(fileId: string): { baseRevisionId: string; modifiedTime: string; modifiedBy: string } | null {
+    const doc = this.docs.get(fileId);
+    const base = this.bases.get(fileId);
+    if (!doc || !base) return null;
+    const current = `mock-rev-${doc.revision}`;
+    if (base === current) return null;
+    return { baseRevisionId: base, modifiedTime: doc.modifiedTime, modifiedBy: doc.modifiedBy.email };
   }
 
   /** Someone edits the Doc in Google, not through Pagefirst: their text lands at `index`, and the named ranges are theirs to disturb. */
@@ -755,6 +777,26 @@ export class MockDocs {
     for (const atom of hit.p.atoms) if (atom.c !== "\n") atom.suggested = id;
     this.stamp(doc, { name: "Pat Collaborator", email: "pat@example.com" });
     this.changed();
+  }
+
+  /**
+   * Suggestion on the first top-level paragraph that has visible text, so a
+   * metadata table in front of the page does not steal the mark (#264).
+   */
+  suggestLead(fileId: string, id = "suggest.mock1"): void {
+    const doc = this.get(fileId);
+    const hit = paragraphs(doc.body, 1).find((l) => l.list === doc.body && l.p.atoms.some((a) => a.c !== "\n"));
+    if (!hit) throw new MockDocsError(400, "no top-level paragraph to mark as a suggestion");
+    for (const atom of hit.p.atoms) if (atom.c !== "\n") atom.suggested = id;
+    this.stamp(doc, { name: "Pat Collaborator", email: "pat@example.com" });
+  }
+
+  /** External edit that prefixes the first top-level paragraph (skips table cells). */
+  touchExternally(fileId: string, prefix = "External edit: "): void {
+    const doc = this.get(fileId);
+    const hit = paragraphs(doc.body, 1).find((l) => l.list === doc.body);
+    if (!hit) throw new MockDocsError(400, "no top-level paragraph to edit");
+    this.editExternally(fileId, [{ insertText: { text: prefix, location: { index: hit.start } } }]);
   }
 
   /** The Docs-shaped client the service layer takes. Any token is accepted. */

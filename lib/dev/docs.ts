@@ -1,10 +1,12 @@
 import { MockDocs, type MockDocsSnapshot } from "./mock-docs";
 import { ensureDevPersistLoaded, noteDevPersistWrite } from "./persist";
+import { seedMockLibrary } from "./seed";
 
 /**
  * The process-wide mock Google Docs backend (#262, wired in #263). One instance
  * so the editor, the API and the dev banner's reset all see the same Docs.
  * Held on globalThis so Next.js HMR keeps it; optional disk persistence is #268.
+ * First creation with an empty store loads the seed library (#264).
  */
 
 const holder = globalThis as typeof globalThis & { __pagefirstMockDocs?: MockDocs };
@@ -24,5 +26,9 @@ export function exportPersistedDocs(): MockDocsSnapshot {
 
 export function devMockDocs(): MockDocs {
   ensureDevPersistLoaded();
-  return (holder.__pagefirstMockDocs ??= createStore());
+  if (holder.__pagefirstMockDocs) return holder.__pagefirstMockDocs;
+  const mock = createStore();
+  seedMockLibrary(mock);
+  holder.__pagefirstMockDocs = mock;
+  return mock;
 }

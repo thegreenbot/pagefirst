@@ -1,4 +1,5 @@
 import { databaseConfigured } from "@/lib/db/client";
+import { devMockDocs } from "@/lib/dev/docs";
 import { mockMediaBase, withSimulatedTempShare } from "@/lib/dev/media";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { countSuggestions } from "@/lib/google/suggestions";
@@ -14,6 +15,7 @@ import { parseDocument } from "@/lib/page/parse";
 import {
   isSafeId,
   pageTitle,
+  type ChangedInDoc,
   type CommitResult,
   type Library,
   type Op,
@@ -101,6 +103,12 @@ function liveToken(ctx: ServiceContext): string {
   return ctx.googleToken;
 }
 
+function annotateMockChanged(pages: PageSummary[]): PageSummary[] {
+  if (!devMockEnabled()) return pages;
+  const mock = devMockDocs();
+  return pages.map((page) => (mock.driftOf(page.fileId) ? { ...page, changed: true } : page));
+}
+
 export async function listPages(ctx: ServiceContext, options: { changed?: boolean } = {}): Promise<Library> {
   requireScope(ctx, "pages:read");
   if (isSample(ctx)) {
@@ -112,7 +120,8 @@ export async function listPages(ctx: ServiceContext, options: { changed?: boolea
     const files = await googleFor(ctx).listDocuments(token, ctx.siteFolders);
     const summaries: PageSummary[] = files.map((file) => ({ fileId: file.id, path: slugify(file.name), title: file.name, revisionId: "", ...(file.modifiedTime ? { modifiedTime: file.modifiedTime } : {}) }));
     // Compared with the stored snapshots: one query, no Docs call per page (#30).
-    const annotated = databaseConfigured() ? await annotateChanged(summaries) : summaries;
+    // Dev-mock without Postgres uses the seed/panel snapshot marks (#264).
+    const annotated = databaseConfigured() ? await annotateChanged(summaries) : annotateMockChanged(summaries);
     return { sample: false, pages: options.changed ? annotated.filter((page) => page.changed === true) : annotated };
   } catch (err) {
     throw toServiceError(err, "Could not list pages.", (text) => redact(text, token));
@@ -136,12 +145,16 @@ export async function getPage(ctx: ServiceContext, fileId: string): Promise<Page
     const page = parseDocument(doc, slugify(doc.title ?? ""));
     // The "changed in the Doc" note is a convenience: a Doc opened through the Picker, or one this account
     // can only view, may not answer the Drive metadata call, and that must not stop the page from opening.
-    const drift = databaseConfigured()
-      ? await changedInDoc(fileId, page.revisionId, async () => {
-          const meta = await google.driveMeta!(token, fileId);
-          return { modifiedTime: meta.modifiedTime, modifiedBy: meta.lastModifiedBy?.email ?? meta.lastModifiedBy?.name ?? null };
-        }).catch(() => null)
-      : null;
+    let drift: ChangedInDoc | null = null;
+    if (databaseConfigured()) {
+      drift = await changedInDoc(fileId, page.revisionId, async () => {
+        const meta = await google.driveMeta!(token, fileId);
+        return { modifiedTime: meta.modifiedTime, modifiedBy: meta.lastModifiedBy?.email ?? meta.lastModifiedBy?.name ?? null };
+      }).catch(() => null);
+    } else if (devMockEnabled()) {
+      const mock = devMockDocs().driftOf(fileId);
+      if (mock) drift = mock;
+    }
     const suggestions = countSuggestions(doc);
     return { page, sample: false, ...(drift ? { changedInDoc: drift } : {}), ...(suggestions > 0 ? { pendingSuggestions: suggestions } : {}) };
   } catch (err) {
