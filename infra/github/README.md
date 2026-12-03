@@ -37,3 +37,34 @@ Each name in `required_checks` is a job name from `.github/workflows/`. A requir
 ## Not managed here
 
 The UI's *Require an additional approval for unattributed Copilot pull requests* and *Allowed merge methods* settings may show as drift if your provider version doesn't support them yet. Keep the UI values: Copilot approval on, all merge methods allowed.
+
+## Actions event policy for CLA
+
+From 2026-12-02 GitHub blocks `pull_request_target` in public repositories unless an Actions event policy allows it. Without that, `.github/workflows/cla.yml` fails at startup (`startup_failure`, no jobs) and the required `cla` check never appears on the pull request.
+
+This is a repository Actions policy (Settings → Actions → Policies), not a branch ruleset, and the current Terraform GitHub provider does not manage it. Recreate it with:
+
+```bash
+gh api -X POST repos/thegreenbot/pagefirst/actions/policies --input - <<'EOF'
+{
+  "name": "Allow CLA pull_request_target",
+  "enforcement": "active",
+  "conditions": {
+    "workflow_path": {
+      "include": [".github/workflows/cla.yml"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {
+      "type": "restrict_action_events",
+      "parameters": {
+        "allowed_events": ["pull_request_target", "issue_comment"]
+      }
+    }
+  ]
+}
+EOF
+```
+
+List with `gh api repos/thegreenbot/pagefirst/actions/policies`. Scope stays on `cla.yml` only so other workflows keep the default `pull_request_target` block.
