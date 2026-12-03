@@ -5,7 +5,7 @@ The branch and tag rulesets for `thegreenbot/pagefirst`, as Terraform. Change th
 | Ruleset | Targets | Rules |
 | --- | --- | --- |
 | `main and develop` | `main`, `develop` | Pull request required with 0 approvals and resolved conversations; the checks in `variables.tf` must pass; no force pushes; no deletion; no bypass |
-| `release tags: create` | `v*` tags | Only repository admins may create them |
+| `release tags: create` | `v*` tags | Repository admins and the Cursor release agent may create them |
 | `release tags: immutable` | `v*` tags | Nobody may move, force-push or delete them; no bypass |
 
 Required approvals is 0 because the repository has one maintainer, and GitHub never lets an author approve their own pull request. Raise it, and turn on code-owner review, once there is a second maintainer.
