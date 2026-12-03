@@ -135,6 +135,15 @@ export type MockDocsOptions = {
   now?: () => Date;
   /** The Drive user a write is attributed to. */
   user?: { name: string; email: string };
+  /** Called after a write that changes the store (for optional disk persistence, #268). */
+  onChange?: () => void;
+};
+
+/** JSON-serializable MockDocs state for `.pagefirst-dev/state.json` (#268). */
+export type MockDocsSnapshot = {
+  docs: object[];
+  log: { fileId: string; requests: object[]; at: string }[];
+  sequence: number;
 };
 
 /** HTTP statuses the panel can force through `toServiceError` (#267). */
@@ -574,18 +583,45 @@ export class MockDocs {
   private readonly user: { name: string; email: string };
   /** Sticky fault knobs for the `/dev` panel (#267). */
   private sim: DevSimState = { ...DEFAULT_DEV_SIM };
+  private readonly onChange: (() => void) | undefined;
   /** The batchUpdate request bodies most recently accepted, newest last, for the dev panel (#267). */
   readonly log: MockBatchLogEntry[] = [];
 
   constructor(options: MockDocsOptions = {}) {
     this.now = options.now ?? (() => new Date());
     this.user = options.user ?? { name: "Dev User", email: "dev@example.com" };
+    this.onChange = options.onChange;
+  }
+
+  private changed(): void {
+    this.onChange?.();
   }
 
   private stamp(doc: MockDoc, by = this.user): void {
     doc.revision += 1;
     doc.modifiedTime = this.now().toISOString();
     doc.modifiedBy = by;
+  }
+
+  /** Full store for optional disk persistence (#268). */
+  snapshot(): MockDocsSnapshot {
+    return {
+      docs: [...this.docs.values()].map((doc) => structuredClone(doc) as object),
+      log: structuredClone(this.log),
+      sequence,
+    };
+  }
+
+  /** Replaces the store. Does not call onChange (boot hydrate / reset). */
+  restore(snapshot: MockDocsSnapshot): void {
+    this.docs.clear();
+    for (const raw of snapshot.docs) {
+      const doc = structuredClone(raw) as MockDoc;
+      this.docs.set(doc.id, doc);
+    }
+    this.log.length = 0;
+    this.log.push(...structuredClone(snapshot.log));
+    sequence = Math.max(0, Math.floor(snapshot.sequence));
   }
 
   private get(fileId: string): MockDoc {
@@ -679,6 +715,7 @@ export class MockDocs {
       modifiedBy: this.user,
       folders: options.folders ?? [],
     });
+    this.changed();
     return id;
   }
 
@@ -686,6 +723,7 @@ export class MockDocs {
   create(title: string, options: { id?: string; folders?: string[] } = {}): DocsDocument {
     const id = options.id ?? `mockdoc${++sequence}`;
     this.docs.set(id, { id, title, revision: 1, body: [emptyPara()], named: [], modifiedTime: this.now().toISOString(), modifiedBy: this.user, folders: options.folders ?? [] });
+    this.changed();
     return render(this.get(id));
   }
 
@@ -693,6 +731,7 @@ export class MockDocs {
     this.docs.clear();
     this.log.length = 0;
     this.clearSim();
+    this.changed();
   }
 
   has(fileId: string): boolean {
@@ -705,6 +744,7 @@ export class MockDocs {
     const next = applyRequests(doc, requests);
     this.docs.set(fileId, next);
     this.stamp(next, by);
+    this.changed();
   }
 
   /** Marks every inserted character in paragraph `n` (0-based, document order) as an unaccepted suggestion. */
@@ -714,6 +754,7 @@ export class MockDocs {
     if (!hit) throw new MockDocsError(400, `paragraph ${n} does not exist`);
     for (const atom of hit.p.atoms) if (atom.c !== "\n") atom.suggested = id;
     this.stamp(doc, { name: "Pat Collaborator", email: "pat@example.com" });
+    this.changed();
   }
 
   /** The Docs-shaped client the service layer takes. Any token is accepted. */
@@ -750,6 +791,7 @@ export class MockDocs {
               applied: applied.length,
               failed: true,
             });
+            this.changed();
           } else {
             this.pushLog({
               fileId,
@@ -765,6 +807,7 @@ export class MockDocs {
         this.docs.set(fileId, next);
         this.stamp(next);
         this.pushLog({ fileId, requests: structuredClone(requests), at: next.modifiedTime });
+        this.changed();
         return {};
       },
       parentsOf: async (_token, fileId) => {
