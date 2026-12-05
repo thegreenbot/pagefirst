@@ -1,5 +1,13 @@
 import { randomInt } from "node:crypto";
 import { databaseConfigured, query } from "@/lib/db/client";
+import {
+  exportDevMedia,
+  importDevMedia,
+  isDevMediaStore,
+  readDevMedia,
+  resetDevMedia,
+  saveDevMedia,
+} from "@/lib/dev/media";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { devPersistEnabled, ensureDevPersistLoaded, noteDevPersistWrite } from "@/lib/dev/persist";
 
@@ -62,12 +70,17 @@ function checkSize(bytes: Uint8Array): void {
 }
 
 /**
- * Stores an uploaded image (#18). With Postgres, every instance can serve it
- * and the cap of MAX_UPLOADS is per account; without it, images live in this
- * process's memory with one shared cap.
+ * Stores an uploaded image (#18). In dev-mock, bytes go to the local mock store
+ * (#265) instead of Drive or Postgres. Otherwise Postgres when configured, else
+ * this process's memory with one shared cap.
  */
 export async function saveMedia(bytes: Uint8Array, mime: string, ownerKey = "local"): Promise<{ id: string }> {
   checkSize(bytes);
+  if (isDevMediaStore()) {
+    const saved = await saveDevMedia(bytes, mime);
+    noteDevPersistWrite();
+    return saved;
+  }
   if (databaseConfigured()) {
     const [row] = await query<{ uploads: number }>("SELECT count(*)::int AS uploads FROM media WHERE owner_key = $1", [ownerKey]);
     if ((row?.uploads ?? 0) >= MAX_UPLOADS) throw new Error("Image library is full");
@@ -91,6 +104,9 @@ export async function saveMedia(bytes: Uint8Array, mime: string, ownerKey = "loc
 }
 
 export async function readMedia(id: string): Promise<{ mime: string; bytes: Uint8Array } | null> {
+  if (isDevMediaStore()) {
+    return readDevMedia(id);
+  }
   if (databaseConfigured() && id !== SEED_ID) {
     const [row] = await query<{ mime: string; bytes: Buffer }>("SELECT mime, bytes FROM media WHERE id = $1", [id]);
     return row ? { mime: row.mime, bytes: new Uint8Array(row.bytes) } : null;
@@ -101,6 +117,7 @@ export async function readMedia(id: string): Promise<{ mime: string; bytes: Uint
 }
 
 export function exportMemoryMedia(): MemoryMediaSnapshot {
+  if (isDevMediaStore()) return exportDevMedia();
   const media = mediaHolder.__pageFirstMedia ?? new Map<string, MediaRecord>([[SEED_ID, seedRecord()]]);
   return [...media.entries()].map(([id, record]) => ({
     id,
@@ -110,6 +127,10 @@ export function exportMemoryMedia(): MemoryMediaSnapshot {
 }
 
 export function importMemoryMedia(snapshot: MemoryMediaSnapshot): void {
+  if (isDevMediaStore()) {
+    importDevMedia(snapshot);
+    return;
+  }
   const next = new Map<string, MediaRecord>();
   for (const row of snapshot) {
     if (!row || typeof row.id !== "string" || typeof row.mime !== "string" || typeof row.bytesBase64 !== "string") continue;
@@ -119,7 +140,11 @@ export function importMemoryMedia(snapshot: MemoryMediaSnapshot): void {
   mediaHolder.__pageFirstMedia = next;
 }
 
-/** Restores the sample seed image only (used by mock reset / persist wipe). */
+/** Restores seed images only (used by mock reset / persist wipe). */
 export function seedMemoryMedia(): void {
+  if (isDevMediaStore()) {
+    resetDevMedia();
+    return;
+  }
   mediaHolder.__pageFirstMedia = new Map<string, MediaRecord>([[SEED_ID, seedRecord()]]);
 }

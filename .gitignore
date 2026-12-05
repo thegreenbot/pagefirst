@@ -53,3 +53,6 @@ next-env.d.ts
 /test-results/
 /playwright-report/
 /blob-report/
+
+# local dev-mock state (#265, #268)
+.pagefirst-dev/
