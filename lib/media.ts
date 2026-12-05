@@ -1,10 +1,14 @@
 import { randomInt } from "node:crypto";
 import { databaseConfigured, query } from "@/lib/db/client";
+import { devMockEnabled } from "@/lib/dev/mode";
+import { devPersistEnabled, ensureDevPersistLoaded, noteDevPersistWrite } from "@/lib/dev/persist";
 
 type MediaRecord = {
   mime: string;
   bytes: Uint8Array;
 };
+
+export type MemoryMediaSnapshot = { id: string; mime: string; bytesBase64: string }[];
 
 const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 const MAX_BYTES = 2_000_000;
@@ -22,19 +26,20 @@ const mediaHolder = globalThis as typeof globalThis & {
   __pageFirstMedia?: Map<string, MediaRecord>;
 };
 
-const media: Map<string, MediaRecord> =
-  mediaHolder.__pageFirstMedia ??
-  new Map<string, MediaRecord>([
-    [
-      "sample-studio",
-      {
-        mime: "image/svg+xml",
-        bytes: new TextEncoder().encode(STUDIO_SVG),
-      },
-    ],
-  ]);
+function seedRecord(): MediaRecord {
+  return {
+    mime: "image/svg+xml",
+    bytes: new TextEncoder().encode(STUDIO_SVG),
+  };
+}
 
-mediaHolder.__pageFirstMedia = media;
+function mediaMap(): Map<string, MediaRecord> {
+  if (devPersistEnabled()) ensureDevPersistLoaded();
+  if (!mediaHolder.__pageFirstMedia) {
+    mediaHolder.__pageFirstMedia = new Map<string, MediaRecord>([[SEED_ID, seedRecord()]]);
+  }
+  return mediaHolder.__pageFirstMedia;
+}
 
 function newMediaId(): string {
   let suffix = "";
@@ -70,6 +75,7 @@ export async function saveMedia(bytes: Uint8Array, mime: string, ownerKey = "loc
     await query("INSERT INTO media (id, owner_key, mime, bytes) VALUES ($1, $2, $3, $4)", [id, ownerKey, mime, Buffer.from(bytes)]);
     return { id };
   }
+  const media = mediaMap();
   let uploads = 0;
   for (const id of media.keys()) {
     if (id !== SEED_ID) uploads += 1;
@@ -80,6 +86,7 @@ export async function saveMedia(bytes: Uint8Array, mime: string, ownerKey = "loc
   let id = newMediaId();
   while (media.has(id)) id = newMediaId();
   media.set(id, { mime, bytes: copyBytes(bytes) });
+  if (devMockEnabled()) noteDevPersistWrite();
   return { id };
 }
 
@@ -88,7 +95,31 @@ export async function readMedia(id: string): Promise<{ mime: string; bytes: Uint
     const [row] = await query<{ mime: string; bytes: Buffer }>("SELECT mime, bytes FROM media WHERE id = $1", [id]);
     return row ? { mime: row.mime, bytes: new Uint8Array(row.bytes) } : null;
   }
-  const found = media.get(id);
+  const found = mediaMap().get(id);
   if (!found) return null;
   return { mime: found.mime, bytes: copyBytes(found.bytes) };
+}
+
+export function exportMemoryMedia(): MemoryMediaSnapshot {
+  const media = mediaHolder.__pageFirstMedia ?? new Map<string, MediaRecord>([[SEED_ID, seedRecord()]]);
+  return [...media.entries()].map(([id, record]) => ({
+    id,
+    mime: record.mime,
+    bytesBase64: Buffer.from(record.bytes).toString("base64"),
+  }));
+}
+
+export function importMemoryMedia(snapshot: MemoryMediaSnapshot): void {
+  const next = new Map<string, MediaRecord>();
+  for (const row of snapshot) {
+    if (!row || typeof row.id !== "string" || typeof row.mime !== "string" || typeof row.bytesBase64 !== "string") continue;
+    next.set(row.id, { mime: row.mime, bytes: new Uint8Array(Buffer.from(row.bytesBase64, "base64")) });
+  }
+  if (next.size === 0) next.set(SEED_ID, seedRecord());
+  mediaHolder.__pageFirstMedia = next;
+}
+
+/** Restores the sample seed image only (used by mock reset / persist wipe). */
+export function seedMemoryMedia(): void {
+  mediaHolder.__pageFirstMedia = new Map<string, MediaRecord>([[SEED_ID, seedRecord()]]);
 }
