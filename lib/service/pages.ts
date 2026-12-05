@@ -202,7 +202,7 @@ async function commitLive(ctx: ServiceContext, token: string, fileId: string, ba
   const mock = devMockEnabled();
   await commitOpsLive(google, token, fileId, doc, ops, {
     mediaBase: process.env.APP_URL?.trim() || (mock ? mockMediaBase() : undefined),
-    // Dev-mock simulates the #20 temp share; production still uses a public /api/media URL until #20 lands.
+    // Dev-mock simulates the #20 temp share path; live Drive shares stay in lib/google/temp-share.ts.
     withTempShare: mock
       ? (driveFileId, run) => withSimulatedTempShare(driveFileId, run, { actorSub: ctx.actor.sub, requestId: ctx.requestId })
       : undefined,

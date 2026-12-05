@@ -63,9 +63,12 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 const TRUTHY = new Set(["1", "true", "yes", "on"]);
 
-/** True when mock media should also read and write `.pagefirst-dev/media/`. */
+/**
+ * True when mock media should also read and write `.pagefirst-dev/media/` files.
+ * Persist (#268) uses `state.json` instead; this is a separate opt-in file store.
+ */
 export function devMediaDiskEnabled(env: Env = process.env): boolean {
-  return TRUTHY.has((env.PAGEFIRST_DEV_MEDIA_DISK ?? env.PAGEFIRST_DEV_PERSIST ?? "").trim().toLowerCase());
+  return TRUTHY.has((env.PAGEFIRST_DEV_MEDIA_DISK ?? "").trim().toLowerCase());
 }
 
 function seedMap(): Map<string, DevMediaRecord> {
@@ -201,6 +204,29 @@ export function resetDevMedia(cwd = process.cwd()): void {
   if (devMediaDiskEnabled()) {
     rmSync(mediaRoot(cwd), { recursive: true, force: true });
   }
+}
+
+export type DevMediaSnapshot = { id: string; mime: string; bytesBase64: string }[];
+
+/** Snapshot for `.pagefirst-dev/state.json` (#268) while mock media is in use. */
+export function exportDevMedia(): DevMediaSnapshot {
+  return [...files().entries()].map(([id, record]) => ({
+    id,
+    mime: record.mime,
+    bytesBase64: Buffer.from(record.bytes).toString("base64"),
+  }));
+}
+
+export function importDevMedia(snapshot: DevMediaSnapshot): void {
+  const next = seedMap();
+  for (const row of snapshot) {
+    if (!row || typeof row.id !== "string" || typeof row.mime !== "string" || typeof row.bytesBase64 !== "string") continue;
+    if (!isSafeId(row.id)) continue;
+    next.set(row.id, { mime: row.mime, bytes: new Uint8Array(Buffer.from(row.bytesBase64, "base64")) });
+  }
+  const h = holder();
+  h.__pagefirstDevMedia = next;
+  h.__pagefirstDevMediaDiskLoaded = true;
 }
 
 /** Test / panel hook: ids currently held, seeds included. */

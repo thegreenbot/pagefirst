@@ -19,7 +19,7 @@ import {
 } from "./media";
 import { MockDocs } from "./mock-docs";
 
-const KEYS = ["PAGEFIRST_DEV_MOCK", "PAGEFIRST_DEV_MEDIA_DISK", "PAGEFIRST_DEV_PERSIST", "APP_URL", "NODE_ENV", "DATABASE_URL", "VERCEL", "VERCEL_ENV", "PAGEFIRST_EDITION"] as const;
+const KEYS = ["PAGEFIRST_DEV_MOCK", "PAGEFIRST_DEV_MEDIA_DISK", "APP_URL", "NODE_ENV", "DATABASE_URL", "VERCEL", "VERCEL_ENV", "PAGEFIRST_EDITION"] as const;
 const savedEnv = KEYS.map((key) => [key, process.env[key]] as const);
 
 function assignEnv(key: string, value: string | undefined): void {
@@ -39,7 +39,6 @@ describe("dev-mock media store (#265)", () => {
     delete process.env.PAGEFIRST_EDITION;
     delete process.env.DATABASE_URL;
     delete process.env.PAGEFIRST_DEV_MEDIA_DISK;
-    delete process.env.PAGEFIRST_DEV_PERSIST;
     for (const [key, value] of Object.entries(extra)) process.env[key] = value;
   }
 

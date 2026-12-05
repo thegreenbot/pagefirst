@@ -1,6 +1,13 @@
 import { randomInt } from "node:crypto";
 import { databaseConfigured, query } from "@/lib/db/client";
-import { isDevMediaStore, readDevMedia, saveDevMedia } from "@/lib/dev/media";
+import {
+  exportDevMedia,
+  importDevMedia,
+  isDevMediaStore,
+  readDevMedia,
+  resetDevMedia,
+  saveDevMedia,
+} from "@/lib/dev/media";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { devPersistEnabled, ensureDevPersistLoaded, noteDevPersistWrite } from "@/lib/dev/persist";
 
@@ -70,7 +77,9 @@ function checkSize(bytes: Uint8Array): void {
 export async function saveMedia(bytes: Uint8Array, mime: string, ownerKey = "local"): Promise<{ id: string }> {
   checkSize(bytes);
   if (isDevMediaStore()) {
-    return saveDevMedia(bytes, mime);
+    const saved = await saveDevMedia(bytes, mime);
+    noteDevPersistWrite();
+    return saved;
   }
   if (databaseConfigured()) {
     const [row] = await query<{ uploads: number }>("SELECT count(*)::int AS uploads FROM media WHERE owner_key = $1", [ownerKey]);
@@ -108,6 +117,7 @@ export async function readMedia(id: string): Promise<{ mime: string; bytes: Uint
 }
 
 export function exportMemoryMedia(): MemoryMediaSnapshot {
+  if (isDevMediaStore()) return exportDevMedia();
   const media = mediaHolder.__pageFirstMedia ?? new Map<string, MediaRecord>([[SEED_ID, seedRecord()]]);
   return [...media.entries()].map(([id, record]) => ({
     id,
@@ -117,6 +127,10 @@ export function exportMemoryMedia(): MemoryMediaSnapshot {
 }
 
 export function importMemoryMedia(snapshot: MemoryMediaSnapshot): void {
+  if (isDevMediaStore()) {
+    importDevMedia(snapshot);
+    return;
+  }
   const next = new Map<string, MediaRecord>();
   for (const row of snapshot) {
     if (!row || typeof row.id !== "string" || typeof row.mime !== "string" || typeof row.bytesBase64 !== "string") continue;
@@ -126,7 +140,11 @@ export function importMemoryMedia(snapshot: MemoryMediaSnapshot): void {
   mediaHolder.__pageFirstMedia = next;
 }
 
-/** Restores the sample seed image only (used by mock reset / persist wipe). */
+/** Restores seed images only (used by mock reset / persist wipe). */
 export function seedMemoryMedia(): void {
+  if (isDevMediaStore()) {
+    resetDevMedia();
+    return;
+  }
   mediaHolder.__pageFirstMedia = new Map<string, MediaRecord>([[SEED_ID, seedRecord()]]);
 }
