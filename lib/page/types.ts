@@ -66,6 +66,16 @@ export type DocsNamedRange = {
   ranges?: DocsRange[];
 };
 
+/** A Docs inline object (picture). `contentUri` is short-lived and used to reinsert on move. */
+export type DocsInlineObject = {
+  objectId?: string;
+  inlineObjectProperties?: {
+    embeddedObject?: {
+      imageProperties?: { contentUri?: string };
+    };
+  };
+};
+
 export type DocsDocument = {
   documentId?: string;
   revisionId?: string;
@@ -75,6 +85,8 @@ export type DocsDocument = {
     string,
     { name?: string; namedRanges?: DocsNamedRange[] }
   >;
+  /** Present when the Doc has pictures; keys are inline object ids (`kix.…`). */
+  inlineObjects?: Record<string, DocsInlineObject>;
 };
 
 export type DocsStructuralElement = {
