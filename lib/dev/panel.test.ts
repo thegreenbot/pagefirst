@@ -192,10 +192,12 @@ describe("dev panel when mock is on", () => {
       }),
     );
     assert.equal(reset.status, 200);
-    const empty = (await reset.json()) as ReturnType<typeof panelSnapshot>;
-    assert.deepEqual(empty.sim, DEFAULT_DEV_SIM);
-    assert.equal(empty.docs.length, 0);
-    assert.equal(empty.batches.length, 0);
+    const after = (await reset.json()) as ReturnType<typeof panelSnapshot>;
+    assert.deepEqual(after.sim, DEFAULT_DEV_SIM);
+    // Reset reloads the seed library (#264); created Docs and batch logs are gone.
+    assert.ok(after.docs.length >= 15, `expected seed library after reset, got ${after.docs.length}`);
+    assert.equal(after.docs.some((doc) => doc.id === page.fileId), false);
+    assert.equal(after.batches.length, 0);
   });
 
   test("the banner links to the panel", () => {

@@ -145,20 +145,23 @@ describe("dev-mock sign-in", () => {
     await assert.rejects(getSessionSub(), /local development only/);
   });
 
-  test("the editor context is that user, writing to the mock Docs, and reset clears the docs", async () => {
+  test("the editor context is that user, writing to the mock Docs, and reset restores the seed library", async () => {
     enableMock();
     const ctx = await sessionContext();
     assert.equal(ctx.actor.sub, DEV_MOCK_SUB);
     assert.equal(ctx.googleToken, DEV_MOCK_ACCESS_TOKEN);
     assert.equal(isSample(ctx), false);
+    const seeded = (await listPages()).pages.length;
+    assert.ok(seeded >= 15, `expected the seed library, got ${seeded}`);
     const created = await createPage("Notes");
     assert.equal(created.sample, false);
     assert.equal((await listPages()).sample, false);
-    assert.equal((await listPages()).pages.length, 1);
+    assert.equal((await listPages()).pages.length, seeded + 1);
 
     resetDevMock();
-    assert.equal((await listPages()).pages.length, 0);
+    assert.equal((await listPages()).pages.length, seeded);
     assert.equal(devMockDocs().has(created.page.fileId), false);
+    assert.equal(devMockDocs().has("default-every-block"), true);
   });
 });
 
@@ -238,6 +241,8 @@ describe("dev-mock site theme without a database", () => {
     assert.equal((await readSiteTheme(site)).themeName, "@pagefirst/default");
     assert.equal((await readSiteTheme(site)).tokens["color-brand"], undefined);
     assert.deepEqual(await readPresentation(site, "doc1"), { template: "page", sectionStyles: {} });
-    assert.equal((await listPages()).pages.length, 0);
+    const pages = (await listPages()).pages;
+    assert.ok(pages.length >= 15);
+    assert.equal(pages.some((p) => p.title === "Notes"), false);
   });
 });
