@@ -72,7 +72,7 @@ const ops: [string, string][] = [
   ["insertBlock / insertSection", "Insert a table or a --- paragraph at the resolved index."],
   ["removeNode", "Delete the content covered by the named range."],
   ["moveNode", "Rebuild the table at the destination, then delete the original. Docs has no move."],
-  ["setImage", "Temporary link share, insertInlineImage, then remove the share."],
+  ["setImage", "App media URL for insertInlineImage (no Drive share); temp share only as a bounded fallback."],
 ];
 
 const slices = [
@@ -105,8 +105,8 @@ const slices = [
     title: "Place images and move blocks",
     goal: "Layout is reorder, insert, remove, and block options. The palette is prose, hero, columns, and cards. Image bytes end up stored in the Doc.",
     pieces: [
-      ["Upload", "Bytes go to the site media folder. The draft stores the Drive file id."],
-      ["Insert", "Brief link-share, insertInlineImage, then remove the share."],
+      ["Upload", "Bytes go to Pagefirst media. The draft stores the media id."],
+      ["Insert", "insertInlineImage fetches /api/media/<id>; no Drive anyone-link share."],
       ["Move", "Rebuild the table at the destination and delete the original range."],
       ["Protect", "A commit that would overlap a comment, drawing, or unknown table is rejected."],
     ],
@@ -151,7 +151,7 @@ const risks: [string, string, string][] = [
   ],
   [
     "insertInlineImage requires a public URL",
-    "Link-share for the insert call only. The Doc stores the bytes. Publish copies them out.",
+    "App media URL for uploads; Drive temp share only with finally + sweeper if needed. Publish copies bytes out.",
     "Slice 3",
   ],
   [

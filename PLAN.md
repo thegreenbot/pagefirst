@@ -148,7 +148,7 @@ The draft lives in the browser until commit. Keystrokes do not call the Docs API
 
 `documents.batchUpdate` `insertInlineImage` fetches a URL once and stores the bytes in the Doc. The URL has to be fetchable by Google at that moment, and a `drive.file` object is not public.
 
-Commit therefore does this: share the Drive file as "anyone with the link", call `insertInlineImage` with that URL, then delete the share. After that the Doc holds the bytes. The preview never hotlinks Drive for the public site. While editing, the editor loads image bytes through a server route that uses the user's token. Publish copies those bytes out of the Doc response into the asset bucket and rewrites the URL. A published page does not depend on Drive.
+Commit therefore uploads image bytes to Pagefirst media and calls `insertInlineImage` with an `/api/media/<id>` URL on `APP_URL`, so Google fetches from the app and no Drive "anyone with the link" share is needed (#20). If a path must still share a Drive file briefly, it uses `withTempPublicShare`: create the permission, persist it, insert, remove in `finally`, with a sweeper for shares left after a crash. After insert the Doc holds the bytes. The preview never hotlinks Drive for the public site. While editing, the editor loads image bytes through `/api/media`. Publish copies those bytes out of the Doc response into the asset bucket and rewrites the URL. A published page does not depend on Drive.
 
 ## Commit
 
@@ -269,7 +269,7 @@ These have no slice because each one breaks the Doc as a readable source, or nee
 | --- | --- |
 | Docs indexes shift under us | Named ranges, resolved on each commit. Re-read after every commit. Never reuse an index from a previous response. |
 | `drive.file` hides files the user expects to see | The site folder is created by the app. Existing docs enter through the Picker. The first screen says so. |
-| `insertInlineImage` needs a public URL | Temporary link share around the single insert call, then the Doc owns the bytes. Publish copies bytes out. |
+| `insertInlineImage` needs a public URL | App-served `/api/media/<id>` URL for uploaded images; Drive temp share only as a bounded fallback with finally + sweeper (#20). Publish copies bytes out. |
 | A commit drops content the parser skipped | Opaque spans are rejected on overlap. The writer is surgical and never replaces the body. |
 | Preview and the public page disagree | One render function, two modes. The slice 4 check diffs publish HTML against the preview's semantic HTML with editor attributes removed. |
 | A dirty draft gets published | Publish refuses while operations are uncommitted, and it loads the revision from Google rather than from the draft. |
