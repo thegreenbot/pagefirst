@@ -96,6 +96,6 @@ Secrets live only in the deployment environment, never in the repository. That c
 
 - Do not commit `.env` files. `.gitignore` excludes `.env*`, `*.pem` and Terraform state (`*.tfstate`, `.terraform/`).
 - The **Secret scan** workflow runs gitleaks on every pull request and push, and over the full history weekly. GitHub secret scanning with push protection blocks known token formats at push time.
-- If a secret reaches a commit, treat it as leaked even if the commit is removed: rotate it with [runbooks/secret-rotation.md](runbooks/secret-rotation.md), then follow [runbooks/incident-response.md](runbooks/incident-response.md).
+- If a secret reaches a commit, treat it as leaked even if the commit is removed: rotate it and follow incident response in private [pagefirst-docs](https://github.com/thegreenbot/pagefirst-docs) ([runbooks/secret-rotation.md](runbooks/secret-rotation.md), [runbooks/incident-response.md](runbooks/incident-response.md)).
 
 Your signature is recorded against your GitHub account on the `cla-signatures` branch of this repository, so you sign once. The maintainer and automation accounts (for example Dependabot) are exempt. If the check is stale, comment `recheck`.
