@@ -515,3 +515,21 @@ test("presentation rows in the Doc metadata table are ignored (#56)", () => {
   assert.equal("template" in page.metadata, false);
   assert.equal("Theme" in page.metadata, false);
 });
+
+test("image alt comes from the Docs inline object description (#245)", () => {
+  const page = parseDocument({
+    body: {
+      content: [para("\n", { start: 1, end: 2, inlineObjectId: "kix.photo" })],
+    },
+    inlineObjects: {
+      "kix.photo": {
+        inlineObjectProperties: {
+          embeddedObject: { description: " Studio window ", title: "ignored" },
+        },
+      },
+    },
+  });
+  const image = asProse(page.sections[0].children[0]);
+  assert.equal(image.tag, "img");
+  assert.deepEqual(image.image, { driveFileId: "kix.photo", alt: "Studio window" });
+});

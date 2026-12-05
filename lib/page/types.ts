@@ -71,7 +71,9 @@ export type DocsInlineObject = {
   objectId?: string;
   inlineObjectProperties?: {
     embeddedObject?: {
-      imageProperties?: { contentUri?: string };
+      title?: string;
+      description?: string;
+      imageProperties?: { contentUri?: string; sourceUri?: string };
     };
   };
 };
@@ -193,4 +195,10 @@ export function pageTitle(page: Page): string {
 
 export function isSafeId(value: string): boolean {
   return /^[A-Za-z0-9_-]{1,200}$/.test(value);
+}
+
+/** Ids accepted by `/api/media/[id]`: uploads (`m_*`, …) and Docs inline object ids (`kix.…`). */
+export function isMediaId(value: string): boolean {
+  if (isSafeId(value)) return true;
+  return /^kix\.[A-Za-z0-9._-]{1,200}$/.test(value);
 }
