@@ -15,10 +15,10 @@ Shared rate limits use Postgres when `KV_REST_API_*` (Upstash) is not set, so no
 
 You need accounts and tokens for each provider. Tokens stay in your shell; none goes in the config file.
 
-1. **Cloudflare**: the publish domain as a zone (note its zone id and your account id), an API token that can edit R2, DNS and Workers (`CLOUDFLARE_API_TOKEN`), and a second token limited to *Object Read & Write* on the instance's bucket (`R2_API_TOKEN`; create the bucket with the first apply, then the token, then apply again, as in [runbooks/site-publishing.md](../../runbooks/site-publishing.md) step 3).
+1. **Cloudflare**: the publish domain as a zone (note its zone id and your account id), an API token that can edit R2, DNS and Workers (`CLOUDFLARE_API_TOKEN`), and a second token limited to *Object Read & Write* on the instance's bucket (`R2_API_TOKEN`; create the bucket with the first apply, then the token, then apply again, as in [runbooks/site-publishing.md](../../runbooks/site-publishing.md) step 3 — full runbook in private [pagefirst-docs](https://github.com/thegreenbot/pagefirst-docs)).
 2. **Vercel**: an API token (`VERCEL_API_TOKEN`) and your fork of Pagefirst with the Vercel GitHub app installed.
 3. **Neon**: an API key (`NEON_API_KEY`).
-4. **Google**: an OAuth client. For a dedicated instance, create it in the customer's own Google Cloud project with the `documents` and `drive.file` scopes. If the project belongs to their Workspace and the app is set to *Internal*, Google needs no verification and the customer gets their own Docs API quota. Otherwise the app needs Google verification: see [docs/google-verification.md](../../docs/google-verification.md).
+4. **Google**: an OAuth client. For a dedicated instance, create it in the customer's own Google Cloud project with the `documents` and `drive.file` scopes. If the project belongs to their Workspace and the app is set to *Internal*, Google needs no verification and the customer gets their own Docs API quota. Otherwise the app needs Google verification: see [docs/google-verification.md](../../docs/google-verification.md) (private [pagefirst-docs](https://github.com/thegreenbot/pagefirst-docs)).
 
 ## Deploy
 
@@ -53,8 +53,8 @@ See `variables.tf` for every setting and its rules. The required ones are `name`
 
 ## State and the encryption key
 
-Terraform state holds the database URL and the instance's encryption key. Keep it private: use an encrypted remote backend with access limited to the operators of this instance, and never commit it (`.gitignore` already excludes state files and `instance.auto.tfvars.json`). Losing the key makes stored Google refresh tokens unreadable; users then sign in again. To rotate it, follow [runbooks/secret-rotation.md](../../runbooks/secret-rotation.md).
+Terraform state holds the database URL and the instance's encryption key. Keep it private: use an encrypted remote backend with access limited to the operators of this instance, and never commit it (`.gitignore` already excludes state files and `instance.auto.tfvars.json`). Losing the key makes stored Google refresh tokens unreadable; users then sign in again. To rotate it, follow [runbooks/secret-rotation.md](../../runbooks/secret-rotation.md) (private [pagefirst-docs](https://github.com/thegreenbot/pagefirst-docs)).
 
 ## Upgrades
 
-See [runbooks/instance-upgrade.md](../../runbooks/instance-upgrade.md).
+See [runbooks/instance-upgrade.md](../../runbooks/instance-upgrade.md) (private [pagefirst-docs](https://github.com/thegreenbot/pagefirst-docs)).
