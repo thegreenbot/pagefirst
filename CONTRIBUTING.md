@@ -4,6 +4,17 @@ Pagefirst is licensed under the [Apache License 2.0](LICENSE). Before your first
 
 > I have read the Pagefirst Contributor License Agreement and agree to it.
 
+# Local development
+
+For UI and theme work without credentials:
+
+```bash
+npm install
+npm run dev:mock
+```
+
+Open [http://127.0.0.1:3847](http://127.0.0.1:3847). Seeded pages and the mock-only `/dev` panel are described in the README [Local development](README.md#local-development) section (`--reset`, `PAGEFIRST_DEV_PERSIST`, `PAGEFIRST_DEV_MEDIA_DISK`, `PAGEFIRST_DEV_THEME_DIR`, how to add a seed, and how to switch to real Google). Plain `npm run dev` is sample mode or real Google when the OAuth env vars are set; it does not enable `/dev`.
+
 # Git flow
 
 `develop` is the integration branch. `main` is the release line. Pull requests are how commits move. `npm install` points this clone at `.githooks`, which refuses pushes that skip the flow.
