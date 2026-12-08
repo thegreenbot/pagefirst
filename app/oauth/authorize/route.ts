@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auditRequest } from "@/lib/audit-request";
 import { databaseConfigured } from "@/lib/db/client";
 import { sameOrigin } from "@/lib/http/csrf";
+import { isVerifiedClient, redirectHost } from "@/lib/oauth/consent";
 import { parseScopes, validChallenge } from "@/lib/oauth/protocol";
 import { getClient, issueCode, type OAuthClient } from "@/lib/oauth/store";
 import { getSessionSub } from "@/lib/session";
@@ -102,13 +103,25 @@ export async function GET(request: Request) {
     );
   }
 
+  return consentPage(parsed);
+}
+
+/** The consent screen. `notice` explains a refused submit. */
+function consentPage(parsed: Params, notice?: string): NextResponse {
   const list = parsed.scopes.map((scope) => `<li>${esc(SCOPE_TEXT[scope])}</li>`).join("");
-  const publish = parsed.scopes.includes("pages:publish") ? `<p class="warn">This lets the app make pages public.</p>` : "";
+  const publishes = parsed.scopes.includes("pages:publish");
+  const verified = isVerifiedClient(parsed.client.clientId);
+  const host = redirectHost(parsed.redirectUri);
+  const unverified = verified ? "" : `<p class="warn"><strong>Unverified app.</strong> Anyone can register an app under any name. Continue only if you started this from an app you trust.</p>`;
+  const publish = publishes
+    ? `<p class="warn">This lets the app make pages public.</p><p><label><input type="checkbox" name="confirm_publish" value="yes" form="allow"> I understand this app can publish my pages to the public web.</label></p>`
+    : "";
   return page(
     "Allow access",
-    `<h1>Allow ${esc(parsed.client.name)}?</h1><p>This app will be able to act as you in Pagefirst and:</p><ul>${list}</ul>${publish}<p>You can revoke access at any time. Only approve apps you trust.</p>
-<form method="post" action="/oauth/authorize">${hidden(parsed.fields)}<button name="decision" value="approve">Allow</button></form>
+    `<h1>Allow ${esc(parsed.client.name)}?</h1>${notice ? `<p class="warn">${esc(notice)}</p>` : ""}${unverified}<p>After you choose, you are sent to <strong>${esc(host)}</strong>.</p><p>This app will be able to act as you in Pagefirst and:</p><ul>${list}</ul>${publish}<p>You can revoke access at any time. Only approve apps you trust.</p>
+<form id="allow" method="post" action="/oauth/authorize">${hidden(parsed.fields)}<button name="decision" value="approve">Allow</button></form>
 <form method="post" action="/oauth/authorize">${hidden(parsed.fields)}<button class="ghost" name="decision" value="deny">Deny</button></form>`,
+    notice ? 400 : 200,
   );
 }
 
@@ -125,6 +138,9 @@ export async function POST(request: Request) {
   if (form.get("decision") !== "approve") {
     await auditRequest(request, { event: "request.denied", outcome: "denied", status: 200, errorCode: "oauth:consent_denied", actorKey: parsed.client.clientId });
     return redirectPage(parsed.redirectUri, { error: "access_denied", ...stateParam });
+  }
+  if (parsed.scopes.includes("pages:publish") && form.get("confirm_publish") !== "yes") {
+    return consentPage(parsed, "Tick the box to allow publishing, or deny.");
   }
   const code = await issueCode({ clientId: parsed.client.clientId, sub, scopes: parsed.scopes, codeChallenge: parsed.codeChallenge, redirectUri: parsed.redirectUri });
   await auditRequest(request, { event: "oauth.authorized", outcome: "ok", status: 200, client: "mcp", actorKey: parsed.client.clientId });
