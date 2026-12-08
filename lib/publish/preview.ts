@@ -1,4 +1,5 @@
 import { databaseConfigured, query } from "@/lib/db/client";
+import { googleConfigured } from "@/lib/google/config";
 
 /**
  * Published previews (#18): in Postgres when it is configured, so every
@@ -49,16 +50,20 @@ export async function savePreview(fileId: string, html: string, csp: string, rev
 const NO_STYLE_CSP = "default-src 'none'; script-src 'none'; img-src 'self' https: data:; base-uri 'none'; form-action 'none'";
 
 /**
- * With a database, a preview is only returned to the account that rendered it
- * (`viewerSub`) and only while it is fresh. Without one (local use) it is open.
+ * With accounts (Google sign-in configured), a preview is only returned to the account that rendered it
+ * (`viewerSub`) and only while it is fresh. Without accounts (local use) it is open.
  */
 export async function readPreview(fileId: string, viewerSub: string | null = null): Promise<Preview | null> {
   if (databaseConfigured()) {
-    if (!viewerSub) return null;
-    const [row] = await query<{ html: string; csp: string | null }>(
-      "SELECT html, csp FROM previews WHERE file_id = $1 AND owner_sub = $2 AND updated_at > now() - make_interval(hours => $3)",
-      [fileId, viewerSub, PREVIEW_TTL_HOURS],
-    );
+    // Without Google sign-in there are no accounts (local use), so there is no owner to check.
+    const accounts = googleConfigured();
+    if (accounts && !viewerSub) return null;
+    const [row] = accounts
+      ? await query<{ html: string; csp: string | null }>(
+          "SELECT html, csp FROM previews WHERE file_id = $1 AND owner_sub = $2 AND updated_at > now() - make_interval(hours => $3)",
+          [fileId, viewerSub, PREVIEW_TTL_HOURS],
+        )
+      : await query<{ html: string; csp: string | null }>("SELECT html, csp FROM previews WHERE file_id = $1", [fileId]);
     return row ? { html: row.html, csp: row.csp ?? NO_STYLE_CSP } : null;
   }
   return previews.get(fileId) ?? null;

@@ -7,10 +7,20 @@ import { PREVIEW_TTL_HOURS, readPreview, savePreview } from "./preview";
 const url = testDatabaseUrl();
 
 describe("preview access", { skip: url ? false : "set TEST_DATABASE_URL to run Postgres tests" }, () => {
+  const saved = { id: process.env.GOOGLE_CLIENT_ID, secret: process.env.GOOGLE_CLIENT_SECRET };
   before(async () => {
     await resetTestDatabase(url!);
+    // Accounts exist only when Google sign-in is configured.
+    process.env.GOOGLE_CLIENT_ID = "test-client";
+    process.env.GOOGLE_CLIENT_SECRET = "test-secret";
   });
-  after(closeDatabase);
+  after(async () => {
+    for (const [name, value] of [["GOOGLE_CLIENT_ID", saved.id], ["GOOGLE_CLIENT_SECRET", saved.secret]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await closeDatabase();
+  });
 
   test("only the account that rendered a preview can read it", async () => {
     await savePreview("doc-a", "<p>secret</p>", "default-src 'none'", "r1", "owner");
