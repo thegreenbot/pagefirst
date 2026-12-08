@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { safeHref } from "@/lib/page/marks";
 import type { ProseTag } from "@/lib/page/types";
+import { useCoarsePointer, useKeyboardInset } from "@/components/editor/use-viewport";
 
 export type SelectionState = {
   id: string;
@@ -32,36 +33,6 @@ export function normalizeLink(input: string): string | null {
   if (!value) return null;
   const withScheme = /^[a-z][a-z0-9+.-]*:|^[/#]/i.test(value) ? value : `https://${value}`;
   return safeHref(withScheme) ? withScheme : null;
-}
-
-function useCoarsePointer(): boolean {
-  const [coarse, setCoarse] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia("(pointer: coarse)");
-    const update = () => setCoarse(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  return coarse;
-}
-
-/** How far the on-screen keyboard covers the bottom of the layout viewport. */
-function useKeyboardInset(active: boolean): number {
-  const [inset, setInset] = useState(0);
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    if (!active || !viewport) return;
-    const update = () => setInset(Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop));
-    update();
-    viewport.addEventListener("resize", update);
-    viewport.addEventListener("scroll", update);
-    return () => {
-      viewport.removeEventListener("resize", update);
-      viewport.removeEventListener("scroll", update);
-    };
-  }, [active]);
-  return inset;
 }
 
 const button =

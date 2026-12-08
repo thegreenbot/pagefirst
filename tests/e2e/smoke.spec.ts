@@ -405,3 +405,40 @@ test("the Editor chip inserts a block after the selected one", async ({ page }) 
   await page.getByRole("menuitem", { name: "Text", exact: true }).click();
   await expectChip(page, "Commit", true);
 });
+
+test("selecting an image shows a desktop toolbar with details for alt text", async ({ page }) => {
+  await page.goto("/edit/about");
+  const preview = page.frameLocator('iframe[title="Page preview"]');
+  await preview.getByRole("img", { name: "Studio" }).click();
+  const toolbar = page.getByRole("toolbar", { name: "Image" });
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Crop" })).toBeDisabled();
+  await toolbar.getByRole("button", { name: "Details" }).click();
+  const details = page.getByRole("dialog", { name: "Image details" });
+  await expect(details.getByLabel("Alt text")).toHaveValue("Studio");
+  await details.getByLabel("Alt text").fill("Studio lobby");
+  await details.getByLabel("Alt text").blur();
+  await expectChip(page, "Commit", true);
+  await expect(preview.getByRole("img", { name: "Studio lobby" })).toBeVisible();
+});
+
+test.describe("on a phone, image options", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("opens a bottom sheet with alt text and done", async ({ page }) => {
+    await page.goto("/edit/about");
+    const preview = page.frameLocator('iframe[title="Page preview"]');
+    await preview.getByRole("img", { name: "Studio" }).tap();
+    await page.getByRole("button", { name: "Image options" }).tap();
+    const sheet = page.getByRole("dialog", { name: "Image" });
+    await expect(sheet).toBeVisible();
+    const box = await sheet.boundingBox();
+    expect(box!.y + box!.height).toBeGreaterThan(700);
+    await expect(sheet.getByRole("button", { name: "Crop" })).toBeDisabled();
+    await sheet.getByLabel("Alt text").fill("Lobby");
+    await sheet.getByRole("button", { name: "Done" }).tap();
+    await expect(sheet).toBeHidden();
+    await expectChip(page, "Commit", true);
+    await expect(preview.getByRole("img", { name: "Lobby" })).toBeVisible();
+  });
+});

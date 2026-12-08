@@ -11,7 +11,9 @@ import { EditorMenu } from "@/components/editor/editor-menu";
 import { ReorderSheet } from "@/components/editor/reorder-sheet";
 import { duplicateNode, moveTarget, nodeLabel, nodeSnippet } from "@/lib/editor/reorder";
 import { InsertionLayer, type InsertKind } from "@/components/editor/insertion-layer";
+import { ImageControls } from "@/components/editor/image-controls";
 import { PreviewFrame } from "@/components/editor/preview-frame";
+import { useCompactChrome } from "@/components/editor/use-viewport";
 import { useDevThemeLive } from "@/components/dev-theme-live";
 import { sameMarks } from "@/lib/page/marks";
 import { insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
@@ -326,9 +328,10 @@ export function PageEditor({
   const topIndex = topNode && topSection ? topSection.children.findIndex((child) => child.id === topNode.id) : -1;
   const styleTag =
     located?.prose && styleTags.includes(located.prose.tag) ? located.prose.tag : null;
-  const needsDeepSettings = Boolean(
-    located?.prose && (located.prose.tag === "img" || located.prose.tag === "ul" || located.prose.tag === "ol"),
-  );
+  const needsDeepSettings = Boolean(located?.prose && (located.prose.tag === "ul" || located.prose.tag === "ol"));
+  const imageNode = located?.prose?.tag === "img" ? located.prose : null;
+  const imageRect = imageNode ? rects.find((rect) => rect.id === imageNode.id) : undefined;
+  const compactChrome = useCompactChrome();
 
   useEffect(() => {
     if (needsDeepSettings) setSettingsOpen(true);
@@ -727,7 +730,21 @@ export function PageEditor({
                   {topNode?.kind === "block" && topNode.name === "columns" && topRect && !dragging ? (
                     <ColumnDividers block={topNode} rect={topRect} onSet={(options, merge) => setColumnOptions(topNode.id, options, merge)} />
                   ) : null}
-                  {topNode && topRect && topSection ? (
+                  {imageNode && imageRect && !dragging ? (
+                    <ImageControls
+                      node={imageNode}
+                      rect={imageRect}
+                      onEdit={edit}
+                      onReport={setStatus}
+                      onRemove={() => {
+                        if (edit({ op: "removeNode", nodeId: imageNode.id })) {
+                          setSelectedId(null);
+                          setAnnouncement("Removed image.");
+                        }
+                      }}
+                    />
+                  ) : null}
+                  {topNode && topRect && topSection && !(imageNode && compactChrome) ? (
                     <BlockActions
                       label={nodeLabel(topNode)}
                       rect={topRect}
@@ -764,7 +781,11 @@ export function PageEditor({
             aria-label="Inspector"
             role="dialog"
             aria-modal="true"
-            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-sm flex-col border-l border-rule bg-paper shadow-xl"
+            className={
+              compactChrome
+                ? "fixed inset-x-0 bottom-0 z-50 flex max-h-[90vh] w-full flex-col rounded-t-2xl border border-rule bg-paper pb-[env(safe-area-inset-bottom)] shadow-xl"
+                : "fixed inset-y-0 right-0 z-50 flex w-full max-w-sm flex-col border-l border-rule bg-paper shadow-xl"
+            }
             onKeyDown={(event) => {
               if (event.key === "Escape") {
                 event.stopPropagation();
@@ -772,9 +793,10 @@ export function PageEditor({
               }
             }}
           >
+            {compactChrome ? <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-rule" aria-hidden /> : null}
             <div className="flex items-center justify-between border-b border-rule px-4 py-3">
               <h2 className="font-serif text-lg text-ink">Page settings</h2>
-              <button type="button" className={buttonClass} onClick={() => setSettingsOpen(false)}>
+              <button type="button" className={`${buttonClass} min-h-11 pointer-coarse:min-h-11`} onClick={() => setSettingsOpen(false)}>
                 Close
               </button>
             </div>
@@ -784,7 +806,6 @@ export function PageEditor({
                 sections={draft.sections}
                 theme={previewTheme}
                 onEdit={edit}
-                onReport={setStatus}
                 onColumnOptions={(blockId, options, merge) => setColumnOptions(blockId, options, merge)}
                 presentation={siteConfig ? presentation : null}
                 onPresentation={(next) => {
@@ -908,105 +929,6 @@ function ListEditor({ node, onEdit }: { node: Prose; onEdit: (op: Op) => boolean
   );
 }
 
-function ImageEditor({
-  node,
-  onEdit,
-  onReport,
-}: {
-  node: Prose;
-  onEdit: (op: Op) => boolean;
-  onReport: (message: string) => void;
-}) {
-  const driveFileId = node.image?.driveFileId ?? "";
-  const altText = node.image?.alt ?? "";
-  const [alt, setAlt] = useState(altText);
-  const [failed, setFailed] = useState(false);
-  const [uploading, setUploading] = useState(false);
-
-  useEffect(() => {
-    setAlt(altText);
-  }, [altText]);
-
-  useEffect(() => {
-    setFailed(false);
-  }, [driveFileId]);
-
-  async function upload(file: File) {
-    setUploading(true);
-    try {
-      const body = new FormData();
-      body.append("file", file);
-      const response = await fetch("/api/media", { method: "POST", body });
-      const data = await readJson(response);
-      const id = isRecord(data) && typeof data.driveFileId === "string" ? data.driveFileId : "";
-      if (!response.ok || !id) {
-        onReport(errorText(data, response));
-        return;
-      }
-      onEdit({ op: "setImage", nodeId: node.id, driveFileId: id, alt });
-    } catch (error) {
-      onReport(messageOf(error));
-    } finally {
-      setUploading(false);
-    }
-  }
-
-  return (
-    <div className="mt-2">
-      {driveFileId && !failed ? (
-        // The bytes are a same-origin Drive proxy, addressed by file id.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={`/api/media/${driveFileId}`}
-          alt={altText}
-          className="max-w-full"
-          onError={() => setFailed(true)}
-        />
-      ) : (
-        <div className="flex h-32 items-center border border-dashed border-rule px-3 text-sm text-ink-soft">
-          Image
-        </div>
-      )}
-      <label className="mt-3 block text-sm text-ink">
-        Replace image
-        <input
-          type="file"
-          accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
-          disabled={uploading}
-          className="mt-1 block w-full text-sm"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            event.currentTarget.value = "";
-            if (file) void upload(file);
-          }}
-        />
-      </label>
-      <label className="mt-3 block text-sm text-ink">
-        Alt text
-        <input
-          type="text"
-          value={alt}
-          onChange={(event) => setAlt(event.target.value)}
-          onBlur={() => {
-            if (alt === altText) return;
-            const ok = onEdit({
-              op: "setImage",
-              nodeId: node.id,
-              driveFileId,
-              alt,
-            });
-            if (!ok) setAlt(altText);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.currentTarget.blur();
-          }}
-          className="mt-1 w-full border border-rule bg-paper px-3 py-2 text-sm text-ink focus:border-ink focus:outline-none"
-        />
-      </label>
-    </div>
-  );
-}
-
 function MetadataEditor({
   metadata,
   onEdit,
@@ -1069,7 +991,6 @@ function Inspector({
   sections,
   theme,
   onEdit,
-  onReport,
   onColumnOptions,
   presentation,
   onPresentation,
@@ -1078,7 +999,6 @@ function Inspector({
   sections: Section[];
   theme: ThemePackage;
   onEdit: (op: Op) => boolean;
-  onReport: (message: string) => void;
   onColumnOptions: (blockId: string, options: string[], merge: boolean) => void;
   /** Null when presentation cannot be stored (sample mode). */
   presentation: PagePresentation | null;
@@ -1132,7 +1052,7 @@ function Inspector({
         <div className="grid gap-2">
           {prose.tag === "img" ? null : <StyleSelect node={prose} onEdit={onEdit} />}
           {prose.tag === "img" ? (
-            <ImageEditor key={prose.id} node={prose} onEdit={onEdit} onReport={onReport} />
+            <p className="text-sm text-ink-soft">Use Image options on the page to replace, edit alt text, or remove this image.</p>
           ) : prose.tag === "ul" || prose.tag === "ol" ? (
             <ListEditor key={prose.id} node={prose} onEdit={onEdit} />
           ) : (
