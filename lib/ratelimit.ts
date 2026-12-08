@@ -21,7 +21,20 @@ export type RateLimitVerdict = {
   resetSeconds: number;
   /** Set when refused: same as resetSeconds, for Retry-After. */
   retryAfterSeconds?: number;
+  /** Set when the shared store was down and the call was refused instead of counted (hosted service). */
+  unavailable?: boolean;
 };
+
+export type RateLimitOptions = {
+  /** Keep serving from this instance's memory when the shared store fails. Default: only off the hosted service. */
+  failOpen?: boolean;
+};
+
+const UNAVAILABLE_RETRY_SECONDS = 15;
+
+function hosted(): boolean {
+  return process.env.PAGEFIRST_EDITION?.trim().toLowerCase() === "hosted";
+}
 
 type Backend = "upstash" | "postgres" | "memory";
 
@@ -131,16 +144,21 @@ async function upstashRateLimit(key: string, limit: number): Promise<RateLimitVe
 
 /**
  * Counts one call for `key` and says whether it is within `limit` a minute.
- * If the shared store fails, the call is limited by this instance's memory
- * instead, so an outage neither blocks everyone nor removes the limit.
+ * If the shared store fails: on the hosted service the call is refused
+ * (`unavailable`), because per-instance memory would multiply every limit by
+ * the number of instances and expensive routes must not run unmetered. Elsewhere,
+ * or with `failOpen`, this instance's memory limits the call instead.
  */
-export async function rateLimit(key: string, limit: number): Promise<RateLimitVerdict> {
+export async function rateLimit(key: string, limit: number, options: RateLimitOptions = {}): Promise<RateLimitVerdict> {
   const backend = rateLimitBackend();
   if (backend === "memory") return memoryRateLimit(key, limit);
   try {
     return backend === "upstash" ? await upstashRateLimit(key, limit) : await postgresRateLimit(key, limit);
   } catch (error) {
-    console.error(JSON.stringify({ level: "error", type: "rate_limit_store_failed", backend, error: redact(String(error)) }));
+    console.error(JSON.stringify({ level: "error", type: "rate_limit_store_failed", backend, failClosed: hosted() && !options.failOpen, error: redact(String(error)) }));
+    if (hosted() && !options.failOpen) {
+      return { ok: false, limit, remaining: 0, resetSeconds: UNAVAILABLE_RETRY_SECONDS, retryAfterSeconds: UNAVAILABLE_RETRY_SECONDS, unavailable: true };
+    }
     return memoryRateLimit(key, limit);
   }
 }

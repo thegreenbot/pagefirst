@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import { googleConfigured } from "@/lib/google/config";
-import { rateLimit, rateLimitHeaders, type RateLimitVerdict } from "@/lib/ratelimit";
+import { rateLimit, rateLimitHeaders, type RateLimitOptions, type RateLimitVerdict } from "@/lib/ratelimit";
 import { getAccessToken, getSessionSub } from "@/lib/session";
 
 export { sameOrigin } from "@/lib/http/csrf";
@@ -35,12 +35,13 @@ export type Client = "ui" | "api" | "mcp";
  * Counts one call against `limit` a minute. Budgets are separate per action
  * and per client type, so API or MCP traffic can't use up the editor's.
  */
-export function checkRateLimit(action: string, caller: string, limit: number, client: Client = "ui"): Promise<RateLimitVerdict> {
-  return rateLimit(`${action}:${client}:${caller}`, limit);
+export function checkRateLimit(action: string, caller: string, limit: number, client: Client = "ui", options?: RateLimitOptions): Promise<RateLimitVerdict> {
+  return rateLimit(`${action}:${client}:${caller}`, limit, options);
 }
 
 /** A 429 that tells the client when to retry, with RateLimit-* headers. */
 export function tooManyRequests(message: string, result: RateLimitVerdict): NextResponse<{ error: string }> {
+  if (result.unavailable) return NextResponse.json({ error: "This service is busy. Try again shortly." }, { status: 503, headers: rateLimitHeaders(result) });
   return NextResponse.json({ error: message }, { status: 429, headers: rateLimitHeaders(result) });
 }
 
