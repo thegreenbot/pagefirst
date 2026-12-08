@@ -17,7 +17,7 @@ const VITALS_LIMIT = 60;
  */
 export async function POST(request: Request) {
   if (!databaseConfigured()) return new NextResponse(null, { status: 204 });
-  const limit = await checkRateLimit("vitals", callerKey(null, request), VITALS_LIMIT);
+  const limit = await checkRateLimit("vitals", callerKey(null, request), VITALS_LIMIT, "ui", { failOpen: true });
   if (!limit.ok) return new NextResponse(null, { status: 429 });
   const read = await readTextCapped(request, 512);
   if (!read.ok) return new NextResponse(null, { status: 413 });

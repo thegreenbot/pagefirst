@@ -116,6 +116,7 @@ export async function v1(
   if (!limit.ok) {
     // One line per refusal, so 429s by credential can be counted from the logs (#39).
     console.warn(JSON.stringify({ level: "warn", type: "rate_limited", bucket, credential: auth.credential.id, requestId }));
+    if (limit.unavailable) return apiError(requestId, "unavailable", "The service is busy. Try again shortly.", null, rateLimitHeaders(limit));
     return apiError(requestId, "rate_limited", "Too many requests.", null, rateLimitHeaders(limit));
   }
   // One budget for everything a user does through any key or client, so extra keys do not multiply the limits.
