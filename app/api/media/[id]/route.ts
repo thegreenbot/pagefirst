@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readMedia } from "@/lib/media";
+import { mediaOwnerKey, readMedia } from "@/lib/media";
 import { isMediaId } from "@/lib/page/types";
 import { databaseConfigured } from "@/lib/db/client";
 import { googleConfigured } from "@/lib/google/config";
@@ -21,7 +21,7 @@ export async function GET(
   if (databaseConfigured() && googleConfigured()) {
     const sub = await getSessionSub();
     if (!sub) return NextResponse.json({ error: "Media not found" }, { status: 404 });
-    viewer = sub;
+    viewer = mediaOwnerKey(sub);
   }
   const media = await readMedia(id, viewer);
   if (!media) {

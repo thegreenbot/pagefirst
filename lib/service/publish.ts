@@ -1,6 +1,7 @@
 import type { PublishResult } from "@/lib/page/types";
 import { renderPageHtml } from "@/lib/page/render";
 import { encodeMissing, planImages, recordSiteRenditions, siteHasRenditions } from "@/lib/publish/images";
+import { mediaOwnerKey } from "@/lib/media";
 import { docImageReader } from "@/lib/publish/doc-images";
 import { readPreviewAsset, savePreview, savePreviewAssets } from "@/lib/publish/preview";
 import { publishToSite, retireMovedPath, siteHostname, sitePublishingEnabled, unpublishFromSite } from "@/lib/publish/sites";
@@ -78,7 +79,7 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
     payload.page,
     docImageReader({
       token: ctx.googleToken,
-      ownerKey: ctx.actor.sub ?? "local",
+      ownerKey: ctx.actor.sub ? mediaOwnerKey(ctx.actor.sub) : "local",
       loadDoc: async () => {
         if (!google || !ctx.googleToken) return {};
         return google.fetchDocument(ctx.googleToken, fileId);
