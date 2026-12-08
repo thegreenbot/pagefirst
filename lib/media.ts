@@ -152,7 +152,7 @@ export function seedMemoryMedia(): void {
 
 /**
  * Stores bytes under a known id (Docs inline object id, or a seed). Does not
- * mint a new `m_*` id and does not count against the upload cap (#245).
+ * mint a new `m_*` id. A cached image counts toward the owner's library like an upload.
  */
 export async function cacheMedia(id: string, bytes: Uint8Array, mime: string, ownerKey = "local"): Promise<void> {
   checkSize(bytes);
@@ -162,9 +162,16 @@ export async function cacheMedia(id: string, bytes: Uint8Array, mime: string, ow
     return;
   }
   if (databaseConfigured() && id !== SEED_ID) {
+    // Cached Doc images count toward the owner's library, and one account can't replace another's row.
+    const [existing] = await query<{ owner_key: string }>("SELECT owner_key FROM media WHERE id = $1", [id]);
+    if (existing && existing.owner_key !== ownerKey) throw new Error("This image id belongs to another account");
+    if (!existing) {
+      const [row] = await query<{ uploads: number }>("SELECT count(*)::int AS uploads FROM media WHERE owner_key = $1", [ownerKey]);
+      if ((row?.uploads ?? 0) >= MAX_UPLOADS) throw new Error("Image library is full");
+    }
     await query(
       `INSERT INTO media (id, owner_key, mime, bytes) VALUES ($1, $2, $3, $4)
-       ON CONFLICT (id) DO UPDATE SET mime = EXCLUDED.mime, bytes = EXCLUDED.bytes, owner_key = EXCLUDED.owner_key`,
+       ON CONFLICT (id) DO UPDATE SET mime = EXCLUDED.mime, bytes = EXCLUDED.bytes WHERE media.owner_key = EXCLUDED.owner_key`,
       [id, ownerKey, mime, Buffer.from(bytes)],
     );
     return;
