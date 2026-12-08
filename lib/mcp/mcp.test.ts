@@ -47,7 +47,7 @@ describe("MCP protocol", () => {
     for (const name of ["list_pages", "get_page", "get_audit_events", "audit_content", "list_themes", "get_site_theme", "preview_theme_change", "list_site_domains"]) {
       assert.equal(by(name).readOnlyHint, true, name);
     }
-    for (const name of ["publish_page", "republish_site", "start_bulk_job", "import_changes"]) {
+    for (const name of ["publish_page", "unpublish_page", "republish_site", "start_bulk_job", "import_changes"]) {
       assert.equal(by(name).readOnlyHint, false);
       assert.equal(by(name).destructiveHint, true, name);
     }

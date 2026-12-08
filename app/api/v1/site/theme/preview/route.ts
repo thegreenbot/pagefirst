@@ -13,6 +13,7 @@ export function POST(request: Request) {
     const body = await readJson(request, 256 * 1024);
     try {
       return await previewChange(siteId, body, {
+        ownerSub: ctx.actor.sub,
         loadPage: async (fileId) => {
           const payload = await getPage(ctx, fileId);
           return payload && !payload.sample ? payload.page : null;

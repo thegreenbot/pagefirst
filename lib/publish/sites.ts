@@ -1,6 +1,6 @@
 import { createHash, randomInt } from "node:crypto";
 import { databaseConfigured, query } from "@/lib/db/client";
-import { putHost, putSiteAsset, putSitePage, r2Configured, siteObjectKey } from "@/lib/publish/r2";
+import { deleteSitePage, putHost, putSiteAsset, putSitePage, r2Configured, siteObjectKey } from "@/lib/publish/r2";
 import { siteForOwner } from "@/lib/site/theme-config";
 
 /**
@@ -107,4 +107,27 @@ export async function publishToSite(siteId: string, pagePath: string, page: Site
   await put(siteObjectKey(siteId, pagePath), digest(page.html, page.csp, link), () => putSitePage(siteId, pagePath, page.html, page.csp, link));
   const path = pagePath.replace(/^\/+/, "");
   return { siteId, url: `https://${hostname}/${path === "index" ? "" : path}`, uploaded };
+}
+
+async function forgetPageFile(siteId: string, path: string): Promise<void> {
+  await deleteSitePage(siteId, path);
+  await query("DELETE FROM site_files WHERE site_id = $1 AND key = $2", [siteId, siteObjectKey(siteId, path)]);
+}
+
+/** Removes a published page from the site's folder and its records. Returns whether it was live. */
+export async function unpublishFromSite(siteId: string, fileId: string): Promise<boolean> {
+  const [row] = await query<{ path: string }>("SELECT path FROM site_pages WHERE site_id = $1 AND file_id = $2", [siteId, fileId]);
+  if (!row) return false;
+  await forgetPageFile(siteId, row.path);
+  await query("DELETE FROM site_pages WHERE site_id = $1 AND file_id = $2", [siteId, fileId]);
+  return true;
+}
+
+/** When a page is republished at a new path, the old file must not stay public. Call before recording the new path. */
+export async function retireMovedPath(siteId: string, fileId: string, newPath: string): Promise<void> {
+  const [row] = await query<{ path: string }>("SELECT path FROM site_pages WHERE site_id = $1 AND file_id = $2", [siteId, fileId]);
+  if (!row || row.path === newPath) return;
+  const [other] = await query("SELECT 1 FROM site_pages WHERE site_id = $1 AND path = $2 AND file_id <> $3", [siteId, row.path, fileId]);
+  if (other) return;
+  await forgetPageFile(siteId, row.path);
 }

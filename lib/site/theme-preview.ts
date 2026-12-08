@@ -117,6 +117,8 @@ export type PreviewOptions = {
   /** Loads a page's current content; the route reads it from Google with the owner's token. */
   loadPage: (fileId: string) => Promise<Page | null>;
   sample?: number;
+  /** The account that may open the candidate renders (previews are private to it). */
+  ownerSub?: string | null;
 };
 
 /**
@@ -155,7 +157,7 @@ export async function previewChange(siteId: string, change: unknown, options: Pr
       report.changed = sha(live.html) !== sha(next.html);
       const key = `${id}-${index}`;
       savePreviewAssets(next.assets);
-      await savePreview(key, next.html, next.csp, page.revisionId);
+      await savePreview(key, next.html, next.csp, page.revisionId, options.ownerSub ?? null);
       report.previewPath = `/published/${key}`;
       if (screenshots && report.changed) report.pixelDiff = await visualDiff(live.html, next.html).catch(() => null);
       else if (screenshots) report.pixelDiff = 0;

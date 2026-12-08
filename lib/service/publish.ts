@@ -3,7 +3,7 @@ import { renderPageHtml } from "@/lib/page/render";
 import { encodeMissing, planImages, recordSiteRenditions, siteHasRenditions } from "@/lib/publish/images";
 import { docImageReader } from "@/lib/publish/doc-images";
 import { readPreviewAsset, savePreview, savePreviewAssets } from "@/lib/publish/preview";
-import { publishToSite, siteHostname, sitePublishingEnabled } from "@/lib/publish/sites";
+import { publishToSite, retireMovedPath, siteHostname, sitePublishingEnabled, unpublishFromSite } from "@/lib/publish/sites";
 import { isCurrentRender, recordRenderKey, renderKey } from "@/lib/site/render-key";
 import { renderContextFor, siteForOwner } from "@/lib/site/theme-config";
 import { budgetWarnings, readSitePolicy } from "@/lib/site/theme-policy";
@@ -95,7 +95,7 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
   const previewImages = await encodeMissing(imagePlan.planned, (image) => image.paths.every((path) => readPreviewAsset(path) !== null));
   // Preview assets stay in this instance's memory; public publishing uploads them with the page.
   savePreviewAssets([...assets, ...previewImages.assets]);
-  await savePreview(fileId, html, csp, payload.page.revisionId);
+  await savePreview(fileId, html, csp, payload.page.revisionId, payload.sample ? null : ctx.actor.sub);
 
   const response: PublishResponse = { ok: true, sample: payload.sample, previewPath: `/published/${fileId}` };
   const audit = (outcome: PublishAudit["outcome"], errorCode: string | null, siteId: string | null = null): PublishOutcome => ({
@@ -131,6 +131,7 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
       const published = await publishToSite(siteId, payload.page.path, { html, csp, preloads, assets: [...assets, ...siteImages.assets] });
       await recordSiteRenditions(published.siteId, siteImages.encoded);
       // Theme change previews sample these pages, and applying one republishes them (#66).
+      await retireMovedPath(published.siteId, fileId, payload.page.path);
       await recordSitePage(published.siteId, { fileId, path: payload.page.path, revisionId: payload.page.revisionId });
       await recordRenderKey(published.siteId, fileId, key);
       await snapshotPage(ctx, googleFor(ctx), payload.page, "publish", { importId: options.importId });
@@ -148,3 +149,14 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
   return audit("denied", "public:not_configured");
 }
 
+
+/**
+ * Takes a page off the public site: removes its file from the site's folder
+ * and forgets that it was published. A page that was not live is fine.
+ */
+export async function unpublishPage(ctx: ServiceContext, fileId: string): Promise<{ ok: true; removed: boolean }> {
+  requireScope(ctx, "pages:publish");
+  if (!ctx.actor.sub || !sitePublishingEnabled()) throw new ServiceError("unsupported", "Public publishing isn't set up on this instance.");
+  const siteId = ctx.siteId ?? (await siteForOwner(ctx.actor.sub));
+  return { ok: true, removed: await unpublishFromSite(siteId, fileId) };
+}

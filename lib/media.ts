@@ -104,12 +104,15 @@ export async function saveMedia(bytes: Uint8Array, mime: string, ownerKey = "loc
   return { id };
 }
 
-export async function readMedia(id: string): Promise<{ mime: string; bytes: Uint8Array } | null> {
+/** `viewerKey` limits the read to media that account owns (set whenever a database holds the media). */
+export async function readMedia(id: string, viewerKey?: string): Promise<{ mime: string; bytes: Uint8Array } | null> {
   if (isDevMediaStore()) {
     return readDevMedia(id);
   }
   if (databaseConfigured() && id !== SEED_ID) {
-    const [row] = await query<{ mime: string; bytes: Buffer }>("SELECT mime, bytes FROM media WHERE id = $1", [id]);
+    const [row] = viewerKey === undefined
+      ? await query<{ mime: string; bytes: Buffer }>("SELECT mime, bytes FROM media WHERE id = $1", [id])
+      : await query<{ mime: string; bytes: Buffer }>("SELECT mime, bytes FROM media WHERE id = $1 AND owner_key = $2", [id, viewerKey]);
     return row ? { mime: row.mime, bytes: new Uint8Array(row.bytes) } : null;
   }
   const found = mediaMap().get(id);

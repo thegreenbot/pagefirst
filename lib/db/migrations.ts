@@ -803,4 +803,12 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX pending_drive_shares_age_idx ON pending_drive_shares (created_at);
     `,
   },
+  {
+    id: 38,
+    name: "preview owners",
+    sql: `
+      -- A preview is private to the account that rendered it (and expires).
+      ALTER TABLE previews ADD COLUMN owner_sub text;
+    `,
+  },
 ];
