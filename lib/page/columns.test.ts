@@ -68,7 +68,9 @@ test("the shared renderer applies widths and order to the published page", async
   assert.match(html, /grid-template-columns:70fr 30fr/);
   assert.match(html, /\.columns\.stack-2-1>:nth-child\(1\)\{order:2\}/);
   block.options = ["contained"];
-  assert.doesNotMatch(renderPage(page, getDefaultTheme(), { mode: "publish" }).html, /cols-70-30|fr 30fr/);
+  const equal = renderPage(page, getDefaultTheme(), { mode: "publish" }).html;
+  assert.doesNotMatch(equal, /cols-70-30|fr 30fr/);
+  assert.match(equal, /@media \(min-width:48rem\)\{\.columns\{display:grid;grid-auto-flow:column;grid-auto-columns:1fr\}/);
 });
 
 test("stack order converts between slots and cells", async () => {

@@ -287,10 +287,9 @@ test.describe("column layout", () => {
     await page.goto("/edit/about");
     const preview = page.frameLocator('iframe[title="Page preview"]');
     await preview.locator(".columns").click({ position: { x: 4, y: 4 } });
-    // The default theme stacks columns until a width is chosen, so there is no divider yet.
-    await expect(page.getByRole("separator")).toHaveCount(0);
-    await page.getByRole("complementary", { name: "Inspector" }).getByRole("button", { name: "60/40" }).click();
     const divider = page.getByRole("separator", { name: "Resize columns 1 and 2" });
+    await expect(divider).toHaveAttribute("aria-valuenow", "50");
+    await page.getByRole("complementary", { name: "Inspector" }).getByRole("button", { name: "60/40" }).click();
     await expect(divider).toHaveAttribute("aria-valuenow", "60");
     const box = (await divider.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
