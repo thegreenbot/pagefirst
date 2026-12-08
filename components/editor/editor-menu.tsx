@@ -30,6 +30,7 @@ export type EditorMenuProps = {
   usage: ReactNode;
   snapshotHref: string | null;
   cloudflareHref: string | null;
+  onPageSettings: () => void;
 };
 
 /** The content of the Editor chip's menu (#230): page-level actions; block and column controls stay on the canvas. */
@@ -66,6 +67,7 @@ export function EditorMenu(props: EditorMenuProps) {
         : null}
       <ChipItem label="Reorder blocks" hint={props.canReorder ? "Move blocks in this section" : "Select a block first"} disabled={!props.canReorder} onSelect={run(props.onReorder)} />
       <ChipItem label="Column layout" hint={props.canColumns ? "Widths and phone order" : "Select a Columns block"} disabled={!props.canColumns} onSelect={run(props.onColumns)} />
+      <ChipItem label="Page settings" hint="Template, brand, theme, and metadata" onSelect={run(props.onPageSettings)} />
       <ChipItem label="Undo" disabled={!props.canUndo} onSelect={props.onUndo} />
       <ChipItem label="Redo" disabled={!props.canRedo} onSelect={props.onRedo} />
       <hr className="my-1 border-rule" />

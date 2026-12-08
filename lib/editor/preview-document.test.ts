@@ -63,6 +63,7 @@ describe("messages from the preview", () => {
     assert.deepEqual(parseFromPreview({ pf: 1, type: "text", id: "n_1", text: "Hi" }), { pf: 1, type: "text", id: "n_1", text: "Hi", marks: [] });
     assert.deepEqual(parseFromPreview({ pf: 1, type: "height", height: 1e9 }), { pf: 1, type: "height", height: 100_000 });
     assert.deepEqual(parseFromPreview({ pf: 1, type: "image", src: "/api/media/m_1" }), { pf: 1, type: "image", src: "/api/media/m_1" });
+    assert.deepEqual(parseFromPreview({ pf: 1, type: "shortcut", cmd: "link" }), { pf: 1, type: "shortcut", cmd: "link" });
   });
 
   test("rejects anything else", () => {
@@ -110,6 +111,14 @@ test("the bridge script is valid JavaScript", async () => {
   const { Script } = await import("node:vm");
   const { BRIDGE_SOURCE } = await import("./preview-document");
   assert.doesNotThrow(() => new Script(BRIDGE_SOURCE));
+});
+
+test("the bridge handles Mod+B/I/K formatting shortcuts and quieter hover outlines", () => {
+  assert.match(BRIDGE_SOURCE, /key === "b"/);
+  assert.match(BRIDGE_SOURCE, /key === "i"/);
+  assert.match(BRIDGE_SOURCE, /key === "k"/);
+  assert.match(BRIDGE_SOURCE, /type: "shortcut"/);
+  assert.match(previewDocument("<div class=\"section\"><p data-pf-id=\"n\">x</p></div>", "n"), /\.section > \[data-pf-id\]:hover/);
 });
 
 test("selection messages are checked and links sanitized", () => {
