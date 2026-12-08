@@ -277,6 +277,8 @@ export function PageEditor({
   const [dragging, setDragging] = useState(false);
   const [reordering, setReordering] = useState(false);
   const [columnSheet, setColumnSheet] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [editingText, setEditingText] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [presentation, setPresentation] = useState<PagePresentation>(
     () => initialPresentation ?? { template: "page", sectionStyles: {} },
@@ -322,6 +324,15 @@ export function PageEditor({
   const topRect = topNode ? rects.find((rect) => rect.id === topNode.id) : undefined;
   const topSection = located?.section;
   const topIndex = topNode && topSection ? topSection.children.findIndex((child) => child.id === topNode.id) : -1;
+  const styleTag =
+    located?.prose && styleTags.includes(located.prose.tag) ? located.prose.tag : null;
+  const needsDeepSettings = Boolean(
+    located?.prose && (located.prose.tag === "img" || located.prose.tag === "ul" || located.prose.tag === "ol"),
+  );
+
+  useEffect(() => {
+    if (needsDeepSettings) setSettingsOpen(true);
+  }, [needsDeepSettings, selectedId]);
   // Where the Editor chip's Insert block goes: after the selected block, else the end of the page.
   const chipSlot =
     (topNode && topSection ? slots.find((slot) => slot.sectionId === topSection.id && slot.index === topIndex + 1) : undefined) ?? slots[slots.length - 1] ?? null;
@@ -684,7 +695,7 @@ export function PageEditor({
           onClose={() => setReviewing(false)}
         />
       ) : null}
-      <main className="mx-auto grid max-w-6xl gap-6 bg-paper px-4 pb-24 pt-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <main className="mx-auto max-w-6xl bg-paper px-4 pb-24 pt-4">
         <div className="min-w-0">
           {!devMock && rendered.error ? (
             <p role="alert" className="border border-rule px-4 py-3 text-sm text-ink">
@@ -704,6 +715,12 @@ export function PageEditor({
               themeSignal={themeSignal}
               themeError={inlineError}
               themeNote={themeNote}
+              styleTag={styleTag}
+              onStyle={(tag) => {
+                if (!located?.prose || located.prose.tag === tag) return;
+                edit({ op: "setTag", nodeId: located.prose.id, tag });
+              }}
+              onEditingChange={setEditingText}
               overlay={
                 <>
                   {dragging ? null : <InsertionLayer slots={slots} nearKey={nearKey} onInsert={insertAt} />}
@@ -735,35 +752,63 @@ export function PageEditor({
             />
           )}
         </div>
-        <aside aria-label="Inspector" className="min-w-0 lg:sticky lg:top-24 lg:self-start">
-          <Inspector
-            located={located}
-            sections={draft.sections}
-            theme={previewTheme}
-            onEdit={edit}
-            onReport={setStatus}
-            onColumnOptions={(blockId, options, merge) => setColumnOptions(blockId, options, merge)}
-            presentation={siteConfig ? presentation : null}
-            onPresentation={(next) => {
-              void savePresentation(next);
-            }}
-          />
-          {rendered.warnings.length > 0 ? (
-            <ul className="mt-4 grid gap-1 text-xs text-ink-soft">
-              {rendered.warnings.map((warning) => (
-                <li key={warning}>{warning}</li>
-              ))}
-            </ul>
-          ) : null}
-          {hasSite && themes.length > 1 ? (
-            <ThemePicker current={theme.manifest.name} themes={themes} disabled={dirty} onStatus={setStatus} />
-          ) : null}
-          {hasSite ? <BrandPanel theme={previewTheme} brand={brand} onChange={changeBrand} /> : null}
-          {hasSite ? <DomainsPanel /> : null}
-          <MetadataEditor metadata={draft.metadata} onEdit={edit} />
-        </aside>
       </main>
-      <EditorChip>
+      {settingsOpen ? (
+        <>
+          <div
+            aria-hidden
+            className="fixed inset-0 z-40 bg-black/25"
+            onClick={() => setSettingsOpen(false)}
+          />
+          <aside
+            aria-label="Inspector"
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-sm flex-col border-l border-rule bg-paper shadow-xl"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                setSettingsOpen(false);
+              }
+            }}
+          >
+            <div className="flex items-center justify-between border-b border-rule px-4 py-3">
+              <h2 className="font-serif text-lg text-ink">Page settings</h2>
+              <button type="button" className={buttonClass} onClick={() => setSettingsOpen(false)}>
+                Close
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-auto px-4 py-4">
+              <Inspector
+                located={located}
+                sections={draft.sections}
+                theme={previewTheme}
+                onEdit={edit}
+                onReport={setStatus}
+                onColumnOptions={(blockId, options, merge) => setColumnOptions(blockId, options, merge)}
+                presentation={siteConfig ? presentation : null}
+                onPresentation={(next) => {
+                  void savePresentation(next);
+                }}
+              />
+              {rendered.warnings.length > 0 ? (
+                <ul className="mt-4 grid gap-1 text-xs text-ink-soft">
+                  {rendered.warnings.map((warning) => (
+                    <li key={warning}>{warning}</li>
+                  ))}
+                </ul>
+              ) : null}
+              {hasSite && themes.length > 1 ? (
+                <ThemePicker current={theme.manifest.name} themes={themes} disabled={dirty} onStatus={setStatus} />
+              ) : null}
+              {hasSite ? <BrandPanel theme={previewTheme} brand={brand} onChange={changeBrand} /> : null}
+              {hasSite ? <DomainsPanel /> : null}
+              <MetadataEditor metadata={draft.metadata} onEdit={edit} />
+            </div>
+          </aside>
+        </>
+      ) : null}
+      <EditorChip quiet={editingText}>
         {({ close, dock, setDock }) => (
           <EditorMenu
             close={close}
@@ -776,6 +821,7 @@ export function PageEditor({
             onReorder={() => setReordering(true)}
             canColumns={topNode?.kind === "block" && topNode.name === "columns"}
             onColumns={() => setColumnSheet(true)}
+            onPageSettings={() => setSettingsOpen(true)}
             canUndo={model.history.length > 0}
             onUndo={undo}
             canRedo={model.future.length > 0}
@@ -1063,7 +1109,7 @@ function Inspector({
       ) : null}
 
       {!located ? (
-        <p className="text-sm text-ink-soft">Select part of the page to edit it. Type in headings and paragraphs directly, and use the plus between blocks to add something.</p>
+        <p className="text-sm text-ink-soft">Template, brand, and metadata live here. Type on the page for text; use the plus between blocks to insert.</p>
       ) : null}
 
       {block && section ? (

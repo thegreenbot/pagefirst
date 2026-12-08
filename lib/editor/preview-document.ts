@@ -69,7 +69,9 @@ export type FromPreview =
   | { pf: 1; type: "selection"; id: string | null; top: number; bottom: number; left: number; right: number; collapsed: boolean; bold: boolean; italic: boolean; link: string | null }
   /** Pointer height in the frame, or null once it leaves (reveals the nearest insertion point). */
   | { pf: 1; type: "pointer"; y: number | null }
-  | { pf: 1; type: "image"; src: string };
+  | { pf: 1; type: "image"; src: string }
+  /** Author pressed Mod+K while editing; the host should open the link field. */
+  | { pf: 1; type: "shortcut"; cmd: "link" };
 
 /** Messages from the editor to the preview. */
 export type ToPreview =
@@ -132,6 +134,8 @@ export function parseFromPreview(data: unknown): FromPreview | null {
     }
     case "image":
       return isMediaPath(data.src) ? { pf: 1, type: "image", src: data.src } : null;
+    case "shortcut":
+      return data.cmd === "link" ? { pf: 1, type: "shortcut", cmd: "link" } : null;
     default:
       return null;
   }
@@ -176,11 +180,11 @@ export function themeSignalHtml(html: string, error: string | null, issues = "")
   return injectThemeIssues(deferMedia(html), issues);
 }
 
-/** Outlines and empty-node affordances. Editor only; never published. */
+/** Outlines and empty-node affordances. Editor only; never published. Quieter hover: only top-level nodes. */
 const EDITOR_STYLE = `[data-pf-id]{cursor:default}
 [contenteditable]{cursor:text;outline:none}
 [contenteditable]:empty{min-height:1.4em;outline:1px dashed #b9ad97}
-[data-pf-id]:hover{outline:1px dashed #1a4738;outline-offset:2px}
+.section > [data-pf-id]:hover,[data-pf-id][data-pf-selected]:hover{outline:1px dashed rgba(26,71,56,0.45);outline-offset:2px}
 [data-pf-selected]{outline:2px solid #1a4738!important;outline-offset:2px}
 img[data-pf-src]:not([src]){min-height:6rem;background:#ebe4d6}`;
 
@@ -316,6 +320,13 @@ export const BRIDGE_SOURCE = `(() => {
   document.addEventListener("selectionchange", report);
   document.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && editable(event.target)) event.preventDefault();
+    if (!editable(event.target)) return;
+    const mod = event.metaKey || event.ctrlKey;
+    if (!mod || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (key === "b") { event.preventDefault(); document.execCommand("bold"); report(); }
+    else if (key === "i") { event.preventDefault(); document.execCommand("italic"); report(); }
+    else if (key === "k") { event.preventDefault(); send({ type: "shortcut", cmd: "link" }); }
   });
   // Pasted and dropped content is text only; formatting is applied with the editor's own controls.
   document.addEventListener("paste", (event) => {

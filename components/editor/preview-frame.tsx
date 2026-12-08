@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { FormatToolbar, type FormatCommand, type SelectionState } from "@/components/editor/format-toolbar";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Mark } from "@/lib/page/types";
+import type { Mark, ProseTag } from "@/lib/page/types";
 import type { NodeRect } from "@/lib/editor/insertion-slots";
 import {
   PREVIEW_SANDBOX,
@@ -63,6 +63,11 @@ type Props = {
   themeError?: string | null;
   /** Submission-check findings. The page still renders, with this note on top. */
   themeNote?: string | null;
+  /** Current heading/paragraph tag for the floating style control. */
+  styleTag?: ProseTag | null;
+  onStyle?: (tag: ProseTag) => void;
+  /** Fired when the caret enters or leaves editable text (for quiet chrome). */
+  onEditingChange?: (editing: boolean) => void;
 };
 
 /**
@@ -71,7 +76,24 @@ type Props = {
  * are posted to the bridge, which swaps the body without a reload. A
  * theme-changed signal posts `{ type: "theme" }` and applies immediately.
  */
-export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, onSelect, onText, onLayout, onPointer, overlay, themeSignal, themeError = null, themeNote = null }: Props) {
+export function PreviewFrame({
+  html,
+  tokensCss,
+  nonce,
+  selectedId,
+  focusToken,
+  onSelect,
+  onText,
+  onLayout,
+  onPointer,
+  overlay,
+  themeSignal,
+  themeError = null,
+  themeNote = null,
+  styleTag = null,
+  onStyle,
+  onEditingChange,
+}: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [initialDoc] = useState(() => {
     const liveNonce = enforcedNonce(nonce);
@@ -84,10 +106,11 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
   const shown = useRef(deferMedia(html));
   const [height, setHeight] = useState(480);
   const [selection, setSelection] = useState<SelectionState | null>(null);
+  const [linkRequest, setLinkRequest] = useState(0);
   const lastEditedId = useRef<string | null>(null);
   const readyRef = useRef(false);
-  const latest = useRef({ html, selectedId, onSelect, onText, onLayout, onPointer, themeError, themeNote, themeSignal });
-  latest.current = { html, selectedId, onSelect, onText, onLayout, onPointer, themeError, themeNote, themeSignal };
+  const latest = useRef({ html, selectedId, onSelect, onText, onLayout, onPointer, themeError, themeNote, themeSignal, onEditingChange });
+  latest.current = { html, selectedId, onSelect, onText, onLayout, onPointer, themeError, themeNote, themeSignal, onEditingChange };
   const seenSignal = useRef(themeSignal);
   const pendingTheme = useRef<string | null>(null);
   const themeView = useRef({ html, themeError, themeNote });
@@ -147,6 +170,7 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
         case "selection": {
           if (message.id === null) {
             setSelection(null);
+            latest.current.onEditingChange?.(false);
             break;
           }
           const { pf: _pf, type: _type, ...rest } = message;
@@ -154,6 +178,7 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
           void _type;
           lastEditedId.current = message.id;
           setSelection(rest as SelectionState);
+          latest.current.onEditingChange?.(true);
           // On a phone the keyboard hides the lower part of the page: keep the caret above it and the toolbar.
           if (window.matchMedia("(pointer: coarse)").matches && window.visualViewport && frameRef.current) {
             const caret = frameRef.current.getBoundingClientRect().top + message.bottom;
@@ -162,6 +187,9 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
           }
           break;
         }
+        case "shortcut":
+          if (message.cmd === "link") setLinkRequest((value) => value + 1);
+          break;
         case "pointer":
           latest.current.onPointer?.(message.y);
           break;
@@ -235,7 +263,7 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
         style={{ height }}
       />
       {overlay}
-      <FormatToolbar selection={selection} onFormat={format} />
+      <FormatToolbar selection={selection} onFormat={format} styleTag={styleTag} onStyle={onStyle} linkRequest={linkRequest} />
     </div>
   );
 }

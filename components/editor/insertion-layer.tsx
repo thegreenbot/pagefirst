@@ -14,10 +14,11 @@ export const insertChoices: { kind: InsertKind; label: string; icon: string }[] 
 
 /**
  * Contextual block insertion (#226). A plus sits on every boundary between
- * blocks, revealed when the pointer is next to the boundary or the plus has keyboard focus (always faintly visible
- * on touch). It opens a flyout anchored to the boundary, or a bottom sheet on a
- * phone. The line shows where the block will go; Escape or dismissing leaves
- * the document alone and puts focus back on the plus.
+ * blocks, revealed when the pointer is next to the boundary or the plus has
+ * keyboard focus. On touch it stays hidden until the pointer nears a boundary
+ * (or the plus is focused), so the canvas stays quiet. It opens a flyout
+ * anchored to the boundary, or a bottom sheet on a phone. Escape restores focus
+ * to the plus.
  */
 export function InsertionLayer({
   slots,
@@ -66,7 +67,7 @@ export function InsertionLayer({
           <div
             key={slot.key}
             className={`pointer-events-none absolute flex h-6 -translate-y-1/2 items-center justify-center pointer-coarse:h-9 pointer-coarse:justify-end pointer-coarse:pr-1 ${
-              active || slot.key === nearKey ? "opacity-100" : "opacity-0 focus-within:opacity-100 pointer-coarse:opacity-60"
+              active || slot.key === nearKey ? "opacity-100" : "opacity-0 focus-within:opacity-100"
             }`}
             style={{ top: slot.y, left: slot.left, width: Math.max(0, slot.right - slot.left) }}
           >
