@@ -17,15 +17,20 @@ const newsreader = Newsreader({
   display: "swap",
 });
 
-export const metadata: Metadata = {
-  title: "Pagefirst",
-  description:
-    "Edit a page, commit it to a Google Doc, and publish a static snapshot.",
-  icons: {
-    icon: [{ url: "/favicon.ico" }, { url: "/icon.png", type: "image/png" }],
-    apple: [{ url: "/apple-icon.png", type: "image/png" }],
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { requestSurface } = await import("@/lib/http/request-surface");
+  const surface = await requestSurface();
+  return {
+    title: "Pagefirst",
+    description: "Edit a page, commit it to a Google Doc, and publish a static snapshot.",
+    icons: {
+      icon: [{ url: "/favicon.ico" }, { url: "/icon.png", type: "image/png" }],
+      apple: [{ url: "/apple-icon.png", type: "image/png" }],
+    },
+    // The app host is the editor. Marketing pages on the apex stay indexable.
+    ...(surface === "app" ? { robots: { index: false as const, follow: false as const } } : {}),
+  };
+}
 
 export default async function RootLayout({
   children,

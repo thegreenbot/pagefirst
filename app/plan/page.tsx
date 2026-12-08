@@ -1,6 +1,13 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { BrandLink } from "@/components/brand-link";
 import { SiteFooter } from "@/components/site-footer";
+import { editorHomeHref } from "@/lib/http/request-surface";
+
+export const metadata: Metadata = {
+  title: "Plan · Pagefirst",
+  robots: { index: false, follow: false },
+};
 
 const stores = [
   {
@@ -178,7 +185,8 @@ const nav = [
   ["Risks", "#risks"],
 ];
 
-export default function Home() {
+export default async function Home() {
+  const pagesHref = await editorHomeHref();
   return (
     <>
       <a
@@ -189,9 +197,9 @@ export default function Home() {
       </a>
       <header className="sticky top-0 z-10 border-b border-rule bg-paper/95">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-3">
-          <BrandLink />
+          <BrandLink href={pagesHref} />
           <nav className="flex gap-4 overflow-x-auto text-sm text-ink-soft">
-            <Link href="/" className="shrink-0 hover:text-ink">
+            <Link href={pagesHref} className="shrink-0 hover:text-ink">
               Pages
             </Link>
             {nav.map(([label, href]) => (

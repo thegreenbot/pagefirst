@@ -1,7 +1,10 @@
 locals {
-  bucket_name = "${var.name}-sites"
-  worker_name = "${var.name}-sites"
-  app_url     = "https://${var.app_domain}"
+  bucket_name    = "${var.name}-sites"
+  worker_name    = "${var.name}-sites"
+  app_url        = "https://${var.app_domain}"
+  marketing_url  = var.marketing_domain == "" ? "" : "https://${var.marketing_domain}"
+  app_label      = endswith(var.app_domain, ".${var.publish_domain}") ? trimsuffix(var.app_domain, ".${var.publish_domain}") : ""
+  reserved_labels = local.app_label != "" && local.app_label != "app" && !can(regex("\\.", local.app_label)) ? "app,${local.app_label}" : "app"
 }
 
 # Per-instance encryption key for stored Google refresh tokens (TOKEN_ENCRYPTION_KEY).
@@ -25,8 +28,10 @@ resource "cloudflare_r2_bucket" "sites" {
   storage_class = "Standard"
 }
 
-# Every site subdomain reaches the Worker. The app hostname stays a separate,
-# DNS-only record pointing at Vercel (below), so it never passes through the Worker.
+# Every site subdomain reaches the Worker. The wildcard does not include the
+# apex. app_domain, when it is under publish_domain, needs its own DNS-only
+# record at Vercel (output app_dns) so it wins over this wildcard. The Worker
+# also refuses the label "app".
 resource "cloudflare_dns_record" "sites_wildcard" {
   zone_id = var.cloudflare_zone_id
   name    = "*.${var.publish_domain}"
@@ -46,6 +51,13 @@ resource "vercel_project" "app" {
     repo              = var.git_repository
     production_branch = var.git_ref
   }
+
+  lifecycle {
+    precondition {
+      condition     = var.marketing_domain == "" || var.marketing_domain != var.app_domain
+      error_message = "marketing_domain must differ from app_domain."
+    }
+  }
 }
 
 resource "vercel_project_domain" "app" {
@@ -53,14 +65,14 @@ resource "vercel_project_domain" "app" {
   domain     = var.app_domain
 }
 
-locals {
-  app_env_keys = toset([
-    "APP_URL", "PUBLISH_DOMAIN", "CLOUDFLARE_ACCOUNT_ID", "R2_BUCKET", "PAGEFIRST_VERSION",
-    "GOOGLE_CLIENT_ID", "AUDIT_ADMIN_EMAILS", "DATABASE_URL", "GOOGLE_CLIENT_SECRET",
-    "R2_API_TOKEN", "TOKEN_ENCRYPTION_KEY",
-  ])
+resource "vercel_project_domain" "marketing" {
+  count      = var.marketing_domain == "" ? 0 : 1
+  project_id = vercel_project.app.id
+  domain     = var.marketing_domain
+}
 
-  app_env = {
+locals {
+  app_env = merge({
     APP_URL               = { value = local.app_url, sensitive = false }
     PUBLISH_DOMAIN        = { value = var.publish_domain, sensitive = false }
     CLOUDFLARE_ACCOUNT_ID = { value = var.cloudflare_account_id, sensitive = false }
@@ -72,7 +84,9 @@ locals {
     GOOGLE_CLIENT_SECRET  = { value = var.google_client_secret, sensitive = true }
     R2_API_TOKEN          = { value = var.r2_api_token, sensitive = true }
     TOKEN_ENCRYPTION_KEY  = { value = random_bytes.token_encryption_key.base64, sensitive = true }
-  }
+  }, var.marketing_domain == "" ? {} : { MARKETING_URL = { value = local.marketing_url, sensitive = false } })
+
+  app_env_keys = toset(keys(local.app_env))
 }
 
 resource "vercel_project_environment_variable" "app" {
@@ -100,6 +114,14 @@ resource "local_file" "wrangler" {
     binding = "SITES"
     bucket_name = "${cloudflare_r2_bucket.sites.name}"
 
+    # *.publish_domain is every customer site. It does not include the apex.
+    # If app_domain is a subdomain of publish_domain, DNS for that name must be
+    # a more specific DNS-only record pointing at Vercel, or this route would
+    # receive the editor. The label app is always reserved.
     routes = [{ pattern = "*.${var.publish_domain}/*", zone_id = "${var.cloudflare_zone_id}" }]
+
+    [vars]
+    PUBLISH_DOMAIN = "${var.publish_domain}"
+    RESERVED_LABELS = "${local.reserved_labels}"
   EOT
 }

@@ -47,7 +47,8 @@ Trigger a Vercel production deploy (push to `git_ref`, or redeploy in the dashbo
 
 See `variables.tf` for every setting and its rules. The required ones are `name`, `app_domain`, `publish_domain`, `cloudflare_account_id`, `cloudflare_zone_id`, `git_repository`, `pagefirst_version` and `google_client_id`.
 
-- `app_domain` and `publish_domain` must differ. The app hostname must stay DNS-only so it never passes through the Worker.
+- `app_domain` and `publish_domain` must differ. The app hostname must stay DNS-only so it never passes through the Worker. When `app_domain` is a subdomain of `publish_domain` (the hosted product uses `app.pagefirst.io` on the `pagefirst.io` zone), that name needs its own DNS record pointing at Vercel, more specific than the `*` record this module creates, and it must be DNS-only (not proxied). The sites Worker also refuses the label `app`, so a customer site cannot take that hostname.
+- `marketing_domain` is optional. Set it to the public site (`pagefirst.io` on the hosted product) to set `MARKETING_URL` and attach that hostname to the same Vercel project. It may equal `publish_domain`: the apex is not covered by the `*.` wildcard, so the apex can point at Vercel while subdomains go to the Worker. It must differ from `app_domain`. Leave it empty to serve the marketing pages and the editor on `app_domain` (one host, the same shape as local dev).
 - `git_ref` is the branch Vercel deploys to production. Pin it to a release branch such as `main`, never `develop`.
 - `pagefirst_version` records the release you run. It does not check out code by itself; see below.
 

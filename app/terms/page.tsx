@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { SiteFooter } from "@/components/site-footer";
+import { MarketingShell } from "@/components/marketing/shell";
+import { canonicalUrl } from "@/lib/http/hosts";
 
-export const metadata: Metadata = {
-  title: "Terms of use · Pagefirst",
-  description:
-    "Terms of use for Pagefirst: acceptable use, accounts, published content, and service limits.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: "Terms of use · Pagefirst",
+    description: "Terms of use for Pagefirst: acceptable use, accounts, published content, and service limits.",
+    alternates: { canonical: canonicalUrl("/terms") },
+  };
+}
 
 const updated = "1 December 2026";
 const effective = "1 December 2026";
@@ -15,14 +18,9 @@ const contactEmail = "help@pagefirst.io";
 
 export default function TermsPage() {
   return (
-    <>
+    <MarketingShell>
       <main className="mx-auto max-w-2xl px-6 py-12 leading-relaxed">
-        <p>
-          <Link href="/" className="underline">
-            Pagefirst
-          </Link>
-        </p>
-        <h1 className="mt-6 text-3xl font-semibold">Terms of use</h1>
+        <h1 className="text-3xl font-semibold">Terms of use</h1>
         <p className="mt-2 text-sm opacity-70">
           Effective {effective}. Last updated {updated}.
         </p>
@@ -258,7 +256,6 @@ export default function TermsPage() {
           .
         </p>
       </main>
-      <SiteFooter className="mt-8" />
-    </>
+    </MarketingShell>
   );
 }

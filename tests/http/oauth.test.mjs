@@ -94,7 +94,7 @@ describe("OAuth 2.1 for MCP clients", { skip: dbUrl ? false : "set TEST_DATABASE
 
   test("a return address outside the consent screen is ignored", async () => {
     const { location } = await signIn("https://evil.example/");
-    assert.equal(new URL(location).pathname, "/");
+    assert.equal(new URL(location).pathname, "/library");
   });
 
   test("a publish grant needs an explicit confirmation", async () => {

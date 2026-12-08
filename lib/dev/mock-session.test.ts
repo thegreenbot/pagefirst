@@ -236,7 +236,7 @@ describe("dev-mock site theme without a database", () => {
 
     const response = await POST(new NextRequest("http://127.0.0.1:3847/api/dev/reset", { method: "POST", headers: { host: "127.0.0.1:3847" } }));
     assert.equal(response.status, 303);
-    assert.equal(response.headers.get("location"), "http://127.0.0.1:3847/");
+    assert.equal(response.headers.get("location"), "http://127.0.0.1:3847/library");
 
     assert.equal((await readSiteTheme(site)).themeName, "@pagefirst/default");
     assert.equal((await readSiteTheme(site)).tokens["color-brand"], undefined);

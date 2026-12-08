@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { signOut } from "@/lib/auth/server-sessions";
+import { editorEntryUrl } from "@/lib/http/hosts";
 import { oauthOrigin } from "@/lib/google/origin";
 import { revokeToken } from "@/lib/google/oauth";
 import { auditRequest } from "@/lib/audit-request";
@@ -14,5 +15,5 @@ export async function POST(request: NextRequest) {
   if (legacy) await revokeToken(legacy);
   await clearSessionCookies();
   await auditRequest(request, { event: "auth.sign_out", outcome: "ok", actorSub: sub, status: 303 });
-  return NextResponse.redirect(new URL("/", oauthOrigin(request)), 303);
+  return NextResponse.redirect(editorEntryUrl(oauthOrigin(request)), 303);
 }

@@ -1,6 +1,13 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SiteFooter } from "@/components/site-footer";
+import { editorHomeHref } from "@/lib/http/request-surface";
+
+export const metadata: Metadata = {
+  title: "Organizations · Pagefirst",
+  robots: { index: false, follow: false },
+};
 import { databaseConfigured } from "@/lib/db/client";
 import { getSessionSub } from "@/lib/session";
 import { createOrganization, listMemberships } from "@/lib/tenant/orgs";
@@ -26,11 +33,12 @@ export default async function Orgs({ searchParams }: { searchParams: Promise<{ e
   const error = Array.isArray(query.error) ? query.error[0] : query.error;
   const sub = databaseConfigured() ? await getSessionSub() : null;
   const memberships = sub ? await listMemberships(sub) : [];
+  const pagesHref = await editorHomeHref();
 
   return (
     <>
     <main className="mx-auto max-w-3xl px-5 py-14">
-      <Link href="/" className="text-sm text-ink-soft hover:text-ink">← Pages</Link>
+      <Link href={pagesHref} className="text-sm text-ink-soft hover:text-ink">← Pages</Link>
       <h1 className="mt-4 font-serif text-4xl tracking-tight text-ink">Organizations</h1>
       {!sub ? (
         <p className="mt-6 text-ink-soft">

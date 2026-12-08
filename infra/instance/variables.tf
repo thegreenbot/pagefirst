@@ -12,11 +12,21 @@ variable "name" {
 }
 
 variable "app_domain" {
-  description = "Hostname the app is served from, such as pagefirst.example.com."
+  description = "Hostname the editor is served from, such as app.pagefirst.io or pages.acme.example. When it is a subdomain of publish_domain, its DNS record must be more specific than the sites wildcard and DNS-only, so traffic goes to Vercel and not the Worker."
   type        = string
   validation {
     condition     = can(regex("^([a-z0-9-]+\\.)+[a-z]{2,}$", var.app_domain))
     error_message = "app_domain must be a lowercase hostname."
+  }
+}
+
+variable "marketing_domain" {
+  description = "Optional public site hostname, such as pagefirst.io. When set, MARKETING_URL is https:// that host and the editor stays on app_domain. It may be the same name as publish_domain (the apex is not covered by the *. wildcard) but it must differ from app_domain. Leave empty to serve marketing and the editor on app_domain."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.marketing_domain == "" || can(regex("^([a-z0-9-]+\\.)+[a-z]{2,}$", var.marketing_domain))
+    error_message = "marketing_domain must be empty or a lowercase hostname."
   }
 }
 
