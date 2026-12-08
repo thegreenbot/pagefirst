@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { requestIdFrom } from "@/lib/audit";
+import { devMockDocs } from "@/lib/dev/docs";
+import { devMockEnabled } from "@/lib/dev/mode";
 import type { CommitResult, Library, Op, PagePayload } from "@/lib/page/types";
 import * as service from "@/lib/service";
 import { ServiceError, type ServiceContext } from "@/lib/service";
@@ -16,6 +18,8 @@ export async function sessionContext(request?: Request): Promise<ServiceContext>
     actor: { sub: googleToken ? await getSessionSub() : null, client: "ui" },
     googleToken,
     requestId: request ? requestIdFrom(request) : randomUUID(),
+    // The mock Docs backend, so a signed-in dev-mock request is not sample mode (#263).
+    ...(devMockEnabled() ? { google: devMockDocs().client() } : {}),
   };
   if (request) await service.applySiteHeader(ctx, request);
   return ctx;

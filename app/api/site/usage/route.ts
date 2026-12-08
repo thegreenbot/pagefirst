@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { databaseConfigured } from "@/lib/db/client";
 import { requireSite } from "@/lib/site/request";
 import { publishUsage } from "@/lib/tenant/limits";
 import { gatingEnabled } from "@/lib/tenant/plans";
@@ -9,6 +10,10 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const site = await requireSite(request, "site-usage");
   if (!site.ok) return site.response;
+  // Dev-mock has no publish history. Self-hosted limits are already unlimited (#263).
+  if (!databaseConfigured()) {
+    return NextResponse.json({ plan: "free", livePages: 0, publishesToday: 0, limits: { livePages: null, publishesPerDay: null } });
+  }
   const usage = await publishUsage(site.siteId);
   const limited = gatingEnabled();
   return NextResponse.json({

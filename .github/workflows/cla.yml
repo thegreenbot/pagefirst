@@ -5,6 +5,11 @@ name: CLA
 # (signatures/cla.json), so no external service holds them. The workflow runs
 # from the base branch with pull_request_target and never checks out or runs
 # the pull request's code.
+#
+# Since 2026-12-02 GitHub blocks pull_request_target in public repos unless an
+# Actions event policy allows it. Without that policy this workflow ends in
+# startup_failure (no jobs). Keep the repo policy "Allow CLA pull_request_target"
+# scoped to this file (see infra/github/README.md).
 on:
   issue_comment:
     types: [created]

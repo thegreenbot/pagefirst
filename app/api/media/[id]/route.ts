@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readMedia } from "@/lib/media";
-import { isSafeId } from "@/lib/page/types";
+import { isMediaId } from "@/lib/page/types";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +9,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
-  if (!isSafeId(id)) {
+  if (!isMediaId(id)) {
     return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   }
 

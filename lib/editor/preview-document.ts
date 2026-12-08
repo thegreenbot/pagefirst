@@ -78,6 +78,8 @@ export type ToPreview =
   | { pf: 1; type: "format"; id: string; cmd: "bold" | "italic" | "focus" }
   | { pf: 1; type: "format"; id: string; cmd: "link"; href: string | null }
   | { pf: 1; type: "render"; html: string }
+  /** A theme was re-read (#266). Applied even while a paragraph is focused, unlike "render". */
+  | { pf: 1; type: "theme"; html: string }
   | { pf: 1; type: "select"; id: string | null; focus?: boolean }
   | { pf: 1; type: "image"; src: string; blob: Blob }
   /** New token CSS (#57): swapped into the tokens <style> without a render. */
@@ -142,6 +144,36 @@ export function parseFromPreview(data: unknown): FromPreview | null {
  */
 export function deferMedia(html: string): string {
   return html.replace(/<img src="(\/api\/media\/[^"]*)"/g, '<img data-pf-src="$1"');
+}
+
+const THEME_ISSUE_STYLE = "font:14px/1.45 ui-sans-serif,system-ui,sans-serif;color:#1c1915;background:#f4e4c8;padding:0.75rem 1rem;margin:0;white-space:pre-wrap";
+
+/** Text from a theme error is untrusted: a broken theme.json must not become markup. */
+export function escapePreviewText(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** Puts a check-finding note at the top of the preview document. */
+export function injectThemeIssues(html: string, issues: string): string {
+  const note = issues.trim();
+  if (!note) return html;
+  const alert = `<div role="alert" data-pf-theme-error style="${THEME_ISSUE_STYLE}">${escapePreviewText(note)}</div>`;
+  const body = /<body[^>]*>/i.exec(html);
+  if (!body) return alert + html;
+  const at = body.index + body[0].length;
+  return html.slice(0, at) + alert + html.slice(at);
+}
+
+/**
+ * HTML the preview applies when a theme-changed signal arrives. A parse or
+ * manifest error replaces the page so the frame is not blank.
+ */
+export function themeSignalHtml(html: string, error: string | null, issues = ""): string {
+  const message = error?.trim() ?? "";
+  if (message) {
+    return `<!DOCTYPE html><html><head></head><body><p role="alert" data-pf-theme-error style="${THEME_ISSUE_STYLE}">${escapePreviewText(message)}</p></body></html>`;
+  }
+  return injectThemeIssues(deferMedia(html), issues);
 }
 
 /** Outlines and empty-node affordances. Editor only; never published. */
@@ -302,6 +334,9 @@ export const BRIDGE_SOURCE = `(() => {
       connected = true;
       post({ type: "ready" });
       for (const msg of queue.splice(0)) post(msg);
+    } else if (data.type === "theme" && typeof data.html === "string") {
+      pending = null;
+      apply(data.html);
     } else if (data.type === "render" && typeof data.html === "string") {
       // Never replace the node the author is typing in; apply once they leave it.
       if (editable(document.activeElement)) pending = data.html;

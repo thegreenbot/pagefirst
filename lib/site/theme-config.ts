@@ -1,7 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { databaseConfigured, query, transaction } from "@/lib/db/client";
+import { DEV_MOCK_SUB } from "@/lib/dev/identity";
+import { devMockMemory } from "@/lib/dev/memory";
+import { memorySiteId, readMemoryConfig, readMemoryPresentation, writeMemoryConfig, writeMemoryPresentation } from "@/lib/dev/theme-memory";
 import { speedReportEnabled } from "./speed";
-import { assertInstallable, checkThemeUpdate, readSitePolicy, withLockedTokens } from "./theme-policy";
+import { assertInstallable, checkThemeUpdate, NO_POLICY, readSitePolicy, withLockedTokens } from "./theme-policy";
 import { ensurePersonalOrg, orgIdForSite, requireFeature, siteAllows } from "@/lib/tenant/orgs";
 import type { ThemeManifest } from "@/lib/theme/manifest";
 import type { ThemePackage } from "@/lib/theme/package";
@@ -178,6 +181,7 @@ function newSiteId(): string {
 
 /** The owner's site, created on first use. One site per owner until multi-site lands. */
 export async function siteForOwner(sub: string): Promise<string> {
+  if (devMockMemory()) return memorySiteId(sub);
   const existing = await query<{ id: string }>("SELECT id FROM sites WHERE owner_sub = $1 ORDER BY created_at, id LIMIT 1", [sub]);
   if (existing[0]) return existing[0].id;
   return transaction(async (client) => {
@@ -198,6 +202,10 @@ const packageCache = new Map<string, ThemePackage>();
 /** Stores a package snapshot by its integrity hash and returns the hash. */
 async function snapshot(theme: ThemePackage): Promise<string> {
   const integrity = packageIntegrity(theme);
+  if (devMockMemory()) {
+    packageCache.set(integrity, theme);
+    return integrity;
+  }
   await query(
     `INSERT INTO theme_packages (integrity, name, version, package) VALUES ($1, $2, $3, $4)
      ON CONFLICT (integrity) DO NOTHING`,
@@ -212,10 +220,23 @@ async function snapshot(theme: ThemePackage): Promise<string> {
  * against their integrity and the registry's countersignature on every load
  * from storage (#64); bundled snapshots (sha256-) come from the snapshot table.
  */
+/** Test hook: drop in-process package snapshots so a later read must resolve them again. */
+export function clearPackageCache(): void {
+  packageCache.clear();
+}
+
 export async function lockedPackage(integrity: string): Promise<ThemePackage> {
   if (integrity.startsWith("sha512-")) return loadVerifiedVersion(integrity);
   const cached = packageCache.get(integrity);
   if (cached) return cached;
+  // The snapshot cache is per module instance. Dev-mock's site config lives on globalThis, so a
+  // page render in another bundle must recover the bundled theme without Postgres (#263).
+  if (devMockMemory()) {
+    const theme = bundledThemes().find((candidate) => packageIntegrity(candidate) === integrity);
+    if (!theme) throw new Error(`Theme package ${integrity} is missing`);
+    packageCache.set(integrity, theme);
+    return theme;
+  }
   const rows = await query<{ package: ThemePackage }>("SELECT package FROM theme_packages WHERE integrity = $1", [integrity]);
   if (!rows[0]) throw new Error(`Theme package ${integrity} is missing`);
   packageCache.set(integrity, rows[0].package);
@@ -252,8 +273,10 @@ function fromRow(row: ConfigRow): SiteThemeConfig {
  * the registry does not list yet falls back to the copy bundled with the app.
  */
 async function lockTo(themeName: string, versionRange: string, orgId: string | null = null): Promise<{ version: string; integrity: string }> {
-  const published = await resolveVersion(themeName, versionRange, orgId);
-  if (published) return { version: published.version, integrity: published.integrity };
+  if (!devMockMemory()) {
+    const published = await resolveVersion(themeName, versionRange, orgId);
+    if (published) return { version: published.version, integrity: published.integrity };
+  }
   const theme = bundledTheme(themeName);
   if (!theme) throw new ConfigError("themeName", "is not an available theme");
   if (!satisfies(theme.manifest.version, versionRange)) {
@@ -264,15 +287,41 @@ async function lockTo(themeName: string, versionRange: string, orgId: string | n
 
 /** Locks to the newest version of a theme, from the registry or else the bundled copy. */
 async function lockToLatest(themeName: string, orgId: string | null = null): Promise<{ version: string; integrity: string }> {
-  const published = await latestVersion(themeName, orgId);
-  if (published) return { version: published.version, integrity: published.integrity };
+  if (!devMockMemory()) {
+    const published = await latestVersion(themeName, orgId);
+    if (published) return { version: published.version, integrity: published.integrity };
+  }
   const theme = bundledTheme(themeName);
   if (!theme) throw new ConfigError("themeName", "is not an available theme");
   return lockTo(themeName, theme.manifest.version, orgId);
 }
 
+/** The default theme, locked, the way the first database read stores it. */
+async function defaultSiteTheme(): Promise<SiteThemeConfig> {
+  const theme = bundledTheme(DEFAULT_THEME_NAME)!;
+  const range = `^${theme.manifest.version}`;
+  const lock = await lockTo(DEFAULT_THEME_NAME, range);
+  return {
+    themeName: DEFAULT_THEME_NAME,
+    versionRange: range,
+    tokens: {},
+    settings: {},
+    customCss: "",
+    templateOverrides: {},
+    locks: [],
+    lock,
+  };
+}
+
 /** The site's config; the first read stores the default theme, locked to its current version. */
 export async function readSiteTheme(siteId: string): Promise<SiteThemeConfig> {
+  if (devMockMemory()) {
+    const stored = readMemoryConfig(siteId);
+    if (stored) return stored;
+    const created = await defaultSiteTheme();
+    writeMemoryConfig(siteId, created);
+    return created;
+  }
   const rows = await query<ConfigRow>("SELECT * FROM site_themes WHERE site_id = $1", [siteId]);
   if (rows[0]) return fromRow(rows[0]);
   const theme = bundledTheme(DEFAULT_THEME_NAME)!;
@@ -288,11 +337,21 @@ export async function readSiteTheme(siteId: string): Promise<SiteThemeConfig> {
   return fromRow(inserted[0]);
 }
 
+/** Applies an update with no Postgres and no plan check. Dev-mock cannot run on the hosted edition, so features are not gated. */
+async function updateMemorySiteTheme(siteId: string, input: unknown): Promise<SiteThemeConfig> {
+  const current = await readSiteTheme(siteId);
+  const next = await resolveUpdate(current, input, null);
+  checkThemeUpdate(NO_POLICY, current, next);
+  await saveSiteTheme(siteId, next);
+  return next;
+}
+
 /**
  * Applies an update. Changing the theme or its range re-locks to the bundled
  * version; anything else keeps the lock, so publishes render the same bytes.
  */
 export async function updateSiteTheme(siteId: string, input: unknown): Promise<SiteThemeConfig> {
+  if (devMockMemory()) return updateMemorySiteTheme(siteId, input);
   const current = await readSiteTheme(siteId);
   const next = await resolveUpdate(current, input, await orgIdForSite(siteId));
   checkThemeUpdate(await readSitePolicy(siteId), current, next);
@@ -341,6 +400,10 @@ export async function saveSiteTheme(
   next: SiteThemeConfig,
   run: (sql: string, params: unknown[]) => Promise<unknown> = query,
 ): Promise<void> {
+  if (devMockMemory()) {
+    writeMemoryConfig(siteId, next);
+    return;
+  }
   await run(
     `UPDATE site_themes SET theme_name = $2, version_range = $3, tokens = $4, settings = $5, custom_css = $6,
        template_overrides = $7, locks = $8, locked_version = $9, locked_integrity = $10, updated_at = now()
@@ -361,6 +424,7 @@ export async function saveSiteTheme(
 }
 
 export async function readPresentation(siteId: string, fileId: string): Promise<PagePresentation> {
+  if (devMockMemory()) return readMemoryPresentation(siteId, fileId) ?? { template: "page", sectionStyles: {} };
   const rows = await query<{ template: string; section_styles: Record<string, string[]> }>(
     "SELECT template, section_styles FROM page_presentation WHERE site_id = $1 AND file_id = $2",
     [siteId, fileId],
@@ -372,6 +436,10 @@ export async function savePresentation(siteId: string, fileId: string, input: un
   const config = await readSiteTheme(siteId);
   const theme = await lockedPackage(config.lock.integrity);
   const presentation = validatePresentation(input, theme.manifest);
+  if (devMockMemory()) {
+    writeMemoryPresentation(siteId, fileId, presentation);
+    return presentation;
+  }
   await query(
     `INSERT INTO page_presentation (site_id, file_id, template, section_styles) VALUES ($1, $2, $3, $4)
      ON CONFLICT (site_id, file_id) DO UPDATE SET template = EXCLUDED.template,
@@ -404,21 +472,24 @@ export function vitalsEndpoint(): string | null {
 
 /**
  * Reads the signed-in owner's site config for a page. Without a database or a
- * server session (sample mode, local dev), pages render with the default theme
- * and the Doc's own section styles, as before #56.
+ * server session (sample mode), pages render with the default theme and the
+ * Doc's own section styles, as before #56. The dev-mock user is the exception:
+ * their site is kept in memory (#263).
  */
 export async function renderContextFor(sub: string | null, fileId: string, selectedSite?: string): Promise<RenderContext> {
-  if (!sub || !databaseConfigured()) {
+  // Without a database the mock user still has a site; everyone else keeps the sample fallback (#263).
+  const memory = devMockMemory() && sub === DEV_MOCK_SUB;
+  if (!sub || (!databaseConfigured() && !memory)) {
     return { theme: bundledTheme(DEFAULT_THEME_NAME)!, config: null, presentation: null };
   }
   const siteId = selectedSite ?? (await siteForOwner(sub));
   const stored = await readSiteTheme(siteId);
   // Stored custom CSS stops rendering when the plan no longer includes it (downgrade); it is kept, not deleted.
-  const noCss = stored.customCss && !(await siteAllows(siteId, "customCss"));
-  const noOverrides = Object.keys(stored.templateOverrides).length > 0 && !(await siteAllows(siteId, "templateOverrides"));
+  const noCss = stored.customCss && !(memory || (await siteAllows(siteId, "customCss")));
+  const noOverrides = Object.keys(stored.templateOverrides).length > 0 && !(memory || (await siteAllows(siteId, "templateOverrides")));
   const unlocked = noCss || noOverrides ? { ...stored, customCss: noCss ? "" : stored.customCss, templateOverrides: noOverrides ? {} : stored.templateOverrides } : stored;
-  // The organization's brand lock wins over the site's own tokens (#69).
-  const config = withLockedTokens(unlocked, await readSitePolicy(siteId));
+  // The organization's brand lock wins over the site's own tokens (#69). Dev-mock has no organization policy.
+  const config = withLockedTokens(unlocked, memory ? NO_POLICY : await readSitePolicy(siteId));
   const [theme, presentation, speed] = await Promise.all([lockedPackage(config.lock.integrity), readPresentation(siteId, fileId), speedReportEnabled(siteId)]);
   const endpoint = speed ? vitalsEndpoint() : null;
   return { theme, config, presentation, ...(endpoint ? { beacon: { endpoint, site: siteId } } : {}) };

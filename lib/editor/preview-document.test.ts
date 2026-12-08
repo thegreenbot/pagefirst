@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { aboutFixture } from "@/lib/page/fixture";
 import { renderPage } from "@/lib/theme/engine";
 import { getDefaultTheme } from "@/lib/theme/package";
-import { PREVIEW_SANDBOX, deferMedia, isMediaPath, parseFromPreview, previewCsp, previewDocument } from "./preview-document";
+import { BRIDGE_SOURCE, PREVIEW_SANDBOX, deferMedia, isMediaPath, parseFromPreview, previewCsp, previewDocument, themeSignalHtml } from "./preview-document";
 
 describe("preview document", () => {
   const edit = renderPage(aboutFixture(), getDefaultTheme(), { mode: "edit" }).html;
@@ -32,6 +32,21 @@ describe("preview document", () => {
   test("a hostile nonce cannot break out of the attribute", () => {
     const hostile = previewDocument(edit, `"><script>alert(1)</script>`);
     assert.equal(hostile.includes(`"><script>alert(1)`), false);
+  });
+
+  test("a theme-changed signal shows parse errors inline and escapes them", () => {
+    assert.match(BRIDGE_SOURCE, /data\.type === "theme"/);
+    const error = themeSignalHtml("<p>Hi</p>", "theme.json: <script>alert(1)</script>");
+    assert.match(error, /role="alert"/);
+    assert.match(error, /data-pf-theme-error/);
+    assert.match(error, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+    assert.equal(error.includes("<script>alert(1)"), false);
+    assert.doesNotMatch(error, /<p>Hi<\/p>/);
+    const noted = themeSignalHtml("<html><body><p>Hi</p></body></html>", null, "blocks/demo/block.js: eval() is not allowed (no-eval)");
+    assert.match(noted, /data-pf-theme-error/);
+    assert.match(noted, /eval\(\) is not allowed/);
+    assert.match(noted, /<p>Hi<\/p>/);
+    assert.equal(themeSignalHtml("<p>Hi</p>", null), deferMedia("<p>Hi</p>"));
   });
 
   test("wraps a fragment without head or body", () => {

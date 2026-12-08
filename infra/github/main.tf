@@ -3,6 +3,11 @@ locals {
   github_actions_app_id = 15368
   # Built-in repository role id for Admin.
   admin_role_id = 5
+  # Cursor GitHub App (https://github.com/apps/cursor). Cloud agents, including
+  # the release agent that pushes v* tags, authenticate as this integration.
+  # Numeric id from GET https://api.github.com/apps/cursor. cursor[bot]'s
+  # avatar URL is https://avatars.githubusercontent.com/in/1210556.
+  cursor_github_app_id = 1210556
 }
 
 # Pull requests only, required checks, no force pushes or deletion, and no
@@ -47,10 +52,11 @@ resource "github_repository_ruleset" "branches" {
   }
 }
 
-# Release tags (vX.Y.Z) are created by the maintainer when a release or hotfix
-# merges into main, and are never moved or deleted. A ruleset's bypass list
-# covers all of its rules, so creation (admins may bypass) and immutability
-# (nobody may bypass) are two rulesets.
+# Release tags (vX.Y.Z) are created by a repository admin or the Cursor release
+# agent when a release or hotfix merges into main, and are never moved or
+# deleted. A ruleset's bypass list covers all of its rules, so creation (admins
+# and the Cursor GitHub App may bypass) and immutability (nobody may bypass)
+# are two rulesets.
 resource "github_repository_ruleset" "release_tags_create" {
   name        = "release tags: create"
   repository  = var.repository
@@ -67,6 +73,12 @@ resource "github_repository_ruleset" "release_tags_create" {
   bypass_actors {
     actor_id    = local.admin_role_id
     actor_type  = "RepositoryRole"
+    bypass_mode = "always"
+  }
+
+  bypass_actors {
+    actor_id    = local.cursor_github_app_id
+    actor_type  = "Integration"
     bypass_mode = "always"
   }
 

@@ -229,13 +229,16 @@ function parseImage(doc: DocsDocument, el: DocsStructuralElement, specs: Spec[])
   const id = nodeId(doc, [el]);
   pushSpec(specs, `pg/node/${id}`, el);
   const part = el.paragraph?.elements?.find((item) => item.inlineObjectElement);
+  const objectId = part?.inlineObjectElement?.inlineObjectId ?? "";
+  const embedded = doc.inlineObjects?.[objectId]?.inlineObjectProperties?.embeddedObject;
+  const alt = embedded?.description?.trim() || embedded?.title?.trim() || "";
   return {
     kind: "prose",
     id,
     tag: "img",
     image: {
-      driveFileId: part?.inlineObjectElement?.inlineObjectId ?? "",
-      alt: "",
+      driveFileId: objectId,
+      alt,
     },
   };
 }
