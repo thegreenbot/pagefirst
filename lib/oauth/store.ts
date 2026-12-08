@@ -3,6 +3,7 @@ import { lookupDigest } from "@/lib/crypto/hash";
 import { query, transaction } from "@/lib/db/client";
 import { SCOPES, type Scope } from "@/lib/service/context";
 import { ACCESS_TTL_SECONDS, CODE_TTL_SECONDS, REFRESH_TTL_SECONDS, verifyPkce } from "./protocol";
+import { cancelOAuthJobsForUser } from "@/lib/jobs/store";
 
 export const CLIENT_LIMIT_PER_HOUR = 30;
 
@@ -132,4 +133,5 @@ export async function revokeToken(clientId: string, token: string): Promise<void
 /** "Sign out everywhere" for MCP clients: revokes every token a user has issued. */
 export async function revokeAllForUser(sub: string): Promise<void> {
   await query("UPDATE oauth_tokens SET revoked_at = now() WHERE sub = $1 AND revoked_at IS NULL", [sub]);
+  await cancelOAuthJobsForUser(sub).catch(() => undefined);
 }

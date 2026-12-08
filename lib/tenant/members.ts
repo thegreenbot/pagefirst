@@ -10,6 +10,7 @@ import { addMember, addPendingMember, listPendingMembers, personalOrgId, removeM
 const RANK: Record<Role, number> = { viewer: 0, editor: 1, admin: 2, owner: 3 };
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 
+import { cancelJobsForMemberOnOrg } from "@/lib/jobs/store";
 export class MemberError extends Error {
   constructor(
     message: string,
@@ -99,6 +100,8 @@ export async function removeOrgMember(orgId: string, actor: Role, sub: string): 
   if (current === "owner" && actor !== "owner") throw new MemberError("Only an owner can remove an owner.", 403);
   try {
     await removeMember(orgId, sub);
+    // Jobs the member queued for this organization's sites stop with their access.
+    await cancelJobsForMemberOnOrg(orgId, sub).catch(() => undefined);
   } catch (error) {
     throw new MemberError(error instanceof Error ? error.message : "Could not remove the member.", 409);
   }
