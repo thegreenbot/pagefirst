@@ -31,7 +31,7 @@ describe("Doc-embedded image resolve (#245)", () => {
     await cacheMedia(twin, bytes, "image/png");
 
     const inlineId = "kix.testimage01";
-    const uri = "https://example.test/content-uri";
+    const uri = "https://lh3.googleusercontent.com/content-uri";
     const doc: DocsDocument = {
       inlineObjects: {
         [inlineId]: {
