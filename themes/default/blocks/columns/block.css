@@ -1,1 +1,2 @@
 .columns{display:flex;flex-direction:column}
+@media (min-width:48rem){.columns{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}}
