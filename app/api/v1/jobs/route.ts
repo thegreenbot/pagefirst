@@ -1,3 +1,4 @@
+import { credentialScope } from "@/lib/api-auth";
 import { NextResponse, after } from "next/server";
 import { v1, readJson } from "@/lib/api/v1";
 import { MAX_PAGES_PER_JOB } from "@/lib/api/limits";
@@ -81,7 +82,7 @@ export function POST(request: Request) {
       }
 
       const job = await createJob({
-        credentialId: `${credential.kind}:${credential.id}:${ctx.actor.sub}`,
+        credentialId: credentialScope(credential, ctx.actor.sub),
         sub: ctx.actor.sub,
         scopes: [...(ctx.scopes ?? [])],
         siteFolders: ctx.siteFolders,

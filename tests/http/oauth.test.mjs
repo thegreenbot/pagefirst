@@ -97,6 +97,26 @@ describe("OAuth 2.1 for MCP clients", { skip: dbUrl ? false : "set TEST_DATABASE
     assert.equal(new URL(location).pathname, "/");
   });
 
+  test("a publish grant needs an explicit confirmation", async () => {
+    const clientId = await register();
+    const { cookie } = await signIn();
+    const query = authorizeQuery(clientId, { scope: "pages:read pages:publish" });
+    const page = await (await fetch(`${app.base}/oauth/authorize?${query}`, { headers: { cookie } })).text();
+    assert.match(page, /name="confirm_publish"/);
+    const post = (extra) =>
+      fetch(`${app.base}/oauth/authorize`, {
+        method: "POST",
+        headers: { cookie, "content-type": "application/x-www-form-urlencoded", "sec-fetch-site": "same-origin" },
+        body: new URLSearchParams({ ...Object.fromEntries(query), decision: "approve", ...extra }),
+      });
+    const refused = await post({});
+    assert.equal(refused.status, 400);
+    assert.doesNotMatch(await refused.text(), /code=/, "no code is issued without the confirmation");
+    const allowed = await post({ confirm_publish: "yes" });
+    assert.equal(allowed.status, 200);
+    assert.match(await allowed.text(), /code=/);
+  });
+
   test("full flow: consent, code, tokens, bearer call, refresh, revoke", async () => {
     const clientId = await register();
     const { cookie } = await signIn();
@@ -104,6 +124,9 @@ describe("OAuth 2.1 for MCP clients", { skip: dbUrl ? false : "set TEST_DATABASE
     const page = await (await fetch(`${app.base}/oauth/authorize?${query}`, { headers: { cookie } })).text();
     assert.match(page, /Allow Test &lt;b&gt;client&lt;\/b&gt;\?/, "client name is escaped");
     assert.doesNotMatch(page, /<b>client/);
+    assert.match(page, /sent to <strong>client\.example<\/strong>/, "the redirect host is shown");
+    assert.match(page, /Unverified app/, "a self-registered client is labelled unverified");
+    assert.doesNotMatch(page, /confirm_publish/, "a read-only grant needs no publish confirmation");
 
     const cross = await fetch(`${app.base}/oauth/authorize`, {
       method: "POST",

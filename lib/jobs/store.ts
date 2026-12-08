@@ -251,3 +251,33 @@ export async function readJobById(id: string): Promise<JobRow | null> {
   const rows = await query<Row>("SELECT * FROM jobs WHERE id = $1", [id]);
   return rows[0] ? toJob(rows[0]) : null;
 }
+
+/** Stops every unfinished job matching `where` and settles it. Items already running finish; pending ones are cancelled. */
+async function cancelWhere(where: string, params: unknown[]): Promise<number> {
+  const rows = await query<{ id: string }>(
+    `UPDATE jobs SET cancel_requested = true WHERE status IN ('queued', 'running') AND ${where} RETURNING id`,
+    params,
+  );
+  for (const row of rows) await settleJob(row.id);
+  return rows.length;
+}
+
+/** Cancels the jobs started with one API key. Called when the key is revoked. */
+export function cancelJobsForApiKey(keyId: string, sub: string): Promise<number> {
+  return cancelWhere("credential_id = $1", [`api_key:${keyId}:${sub}`]);
+}
+
+/** Cancels every unfinished job one user started through OAuth (MCP) clients. */
+export function cancelOAuthJobsForUser(sub: string): Promise<number> {
+  return cancelWhere("sub = $1 AND credential_id LIKE 'oauth:%'", [sub]);
+}
+
+/** Cancels a user's unfinished jobs that target sites of one organization. Called when the member is removed. */
+export function cancelJobsForMemberOnOrg(orgId: string, sub: string): Promise<number> {
+  return cancelWhere("sub = $1 AND site_id IN (SELECT id FROM sites WHERE org_id = $2)", [sub, orgId]);
+}
+
+/** Cancels one job without a credential check: used by the runner when the credential is no longer valid. */
+export function cancelJobById(id: string): Promise<number> {
+  return cancelWhere("id = $1", [id]);
+}

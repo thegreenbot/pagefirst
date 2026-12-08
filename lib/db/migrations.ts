@@ -804,6 +804,23 @@ export const MIGRATIONS: Migration[] = [
     `,
   },
   {
+    id: 37,
+    name: "publish reservations",
+    sql: `
+      -- One row per accepted public publish, from every path (editor, API, MCP,
+      -- jobs). The daily limit counts these, and a reservation is taken under a
+      -- per-organization lock so concurrent publishes cannot pass the limit.
+      CREATE TABLE publish_reservations (
+        id        bigserial PRIMARY KEY,
+        org_id    text NOT NULL,
+        site_id   text NOT NULL,
+        file_id   text NOT NULL,
+        at        timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX publish_reservations_org_at_idx ON publish_reservations (org_id, at);
+    `,
+  },
+  {
     id: 38,
     name: "preview owners",
     sql: `

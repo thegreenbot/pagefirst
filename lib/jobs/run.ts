@@ -5,7 +5,8 @@ import { validateCommitRequest } from "@/lib/page/validate";
 import { recordAudit } from "@/lib/audit";
 import { commit, getPage, importAndPublish, importPage, isConflictPolicy, publish, ServiceError, type ImportResult, type ServiceContext } from "@/lib/service";
 import { deliverDue } from "./webhook";
-import { claimItems, finishItem, readJobById, releaseItem, settleJob, type ItemStatus, type JobItem, type JobRow } from "./store";
+import { authorizeJob } from "./authorize";
+import { cancelJobById, claimItems, finishItem, readJobById, releaseItem, settleJob, type ItemStatus, type JobItem, type JobRow } from "./store";
 
 /**
  * Runs a job's items as the credential's owner, within the owner's Google
@@ -97,6 +98,8 @@ export async function runImportItem(job: JobRow, item: JobItem, ctx: ServiceCont
       await audit("page.import", done.import, "ok", null);
       if (!done.publish) return { status: "conflict", code: "import_conflicts", message: "A conflict needs a person to settle it; nothing was published.", result };
       await audit("page.publish", done.import, done.publish.audit.outcome === "ok" ? "ok" : "error", done.publish.audit.errorCode, { resultRevisionId: done.publish.audit.resultRevisionId, pagePath: done.publish.audit.pagePath });
+      const refused = publishRefusal(done.publish.audit, done.publish.response.warning);
+      if (refused) return { ...refused, result };
       return { status: "ok", result };
     }
     const imported = await importPage(ctx, item.fileId, { policy, dryRun: job.dryRun, expectRevisionId });
@@ -113,6 +116,17 @@ export async function runImportItem(job: JobRow, item: JobItem, ctx: ServiceCont
     }
     throw error;
   }
+}
+
+/**
+ * A publish that was denied or failed (plan limit, signed out, storage error) is a failed item,
+ * not an "ok" one: the service reports those in the audit outcome instead of throwing.
+ */
+export function publishRefusal(audit: { outcome: "ok" | "denied" | "error"; errorCode: string | null }, warning?: string): { status: "error"; code: string; message: string } | null {
+  if (audit.outcome === "ok") return null;
+  const raw = audit.errorCode ?? "publish_failed";
+  const code = raw.startsWith("public:plan_limit") ? "plan_limit" : raw.replace(/^public:/, "");
+  return { status: "error", code, message: warning ?? "The page was not published." };
 }
 
 export async function runItem(job: JobRow, item: JobItem, googleToken: string): Promise<Outcome> {
@@ -155,6 +169,8 @@ export async function runItem(job: JobRow, item: JobItem, googleToken: string): 
       return { status: "ok", result: { dryRun: true, revisionId: payload.page.revisionId } };
     }
     const { response, audit } = await publish(ctx, item.fileId, { ...(revisionId ? { revisionId } : {}), public: item.params.public === true });
+    const refused = publishRefusal(audit, response.warning);
+    if (refused) return refused;
     return { status: "ok", result: { revisionId: audit.resultRevisionId, previewPath: response.previewPath, url: response.url, ...(response.unchanged ? { unchanged: true } : {}) } };
   } catch (error) {
     return fromError(error, item);
@@ -172,6 +188,13 @@ export async function advanceJob(jobId: string, budgetMs = 20_000): Promise<{ do
     if (!job || job.status === "done" || job.status === "cancelled") return { done: true };
     if (job.cancelRequested) return { done: (await settleJob(jobId)) !== null };
     if (Date.now() >= deadline) return { done: false };
+    // Every batch runs as whoever is still allowed to: a revoked key or grant, or a removed member, ends the job.
+    const allowed = await authorizeJob(job);
+    if (!allowed.ok) {
+      await recordAudit({ event: "job.cancelled", outcome: "denied", errorCode: allowed.code, requestId: job.id, actorSub: job.sub, actorKey: `job:${job.id}`, client: "api", jobId: job.id }).catch(() => undefined);
+      await cancelJobById(job.id);
+      return { done: true };
+    }
     const items = await claimItems(jobId, CONCURRENCY);
     if (items.length === 0) {
       const settled = await settleJob(jobId);

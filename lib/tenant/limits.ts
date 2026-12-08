@@ -1,4 +1,4 @@
-import { query } from "@/lib/db/client";
+import { query, transaction } from "@/lib/db/client";
 import { gatingEnabled, type Plan } from "./plans";
 import { planForSite } from "./orgs";
 
@@ -39,10 +39,9 @@ export async function publishUsage(siteId: string): Promise<PublishUsage> {
       [siteId],
     ),
     query<{ n: string }>(
-      `SELECT count(*) AS n FROM audit_events
-        WHERE event = 'page.publish' AND outcome = 'ok' AND error_code = 'public'
-          AND at > now() - interval '24 hours'
-          AND site_id IN (SELECT id FROM sites WHERE org_id = (SELECT org_id FROM sites WHERE id = $1))`,
+      `SELECT count(*) AS n FROM publish_reservations
+        WHERE at > now() - interval '24 hours'
+          AND org_id = (SELECT org_id FROM sites WHERE id = $1)`,
       [siteId],
     ),
   ]);
@@ -68,16 +67,36 @@ export class PublishLimitError extends Error {
 }
 
 /**
- * Throws PublishLimitError when publishing `fileId` to the site would pass a
- * limit. A page that is already live never counts as a new page.
+ * Reserves one publish for the site's organization, or throws
+ * PublishLimitError. The check and the insert run under a per-organization
+ * lock, so concurrent publishes cannot pass the limit together. A page that is
+ * already live never counts as a new page. Returns a release function to call
+ * when the publish fails after the reservation. Does nothing unless limits apply.
  */
-export async function checkPublishLimits(siteId: string, fileId: string): Promise<void> {
-  if (!gatingEnabled()) return;
-  const usage = await publishUsage(siteId);
-  const { livePages, publishesPerDay } = usage.limits;
-  if (publishesPerDay !== null && usage.publishesToday >= publishesPerDay) throw new PublishLimitError("publishesPerDay", publishesPerDay, usage.plan);
-  if (livePages !== null && usage.livePages >= livePages) {
-    const already = await query("SELECT 1 FROM site_pages WHERE site_id = $1 AND file_id = $2", [siteId, fileId]);
-    if (!already[0]) throw new PublishLimitError("livePages", livePages, usage.plan);
-  }
+export async function reservePublish(siteId: string, fileId: string): Promise<() => Promise<void>> {
+  if (!gatingEnabled()) return async () => undefined;
+  const plan = await planForSite(siteId);
+  const maxPerDay = limitFor(plan, "publishesPerDay");
+  const maxPages = limitFor(plan, "livePages");
+  const id = await transaction(async (client) => {
+    const org = await client.query<{ org_id: string }>("SELECT org_id FROM sites WHERE id = $1", [siteId]);
+    const orgId = org.rows[0]?.org_id ?? siteId;
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`publish:${orgId}`]);
+    if (maxPerDay !== null) {
+      const runs = await client.query<{ n: string }>("SELECT count(*) AS n FROM publish_reservations WHERE org_id = $1 AND at > now() - interval '24 hours'", [orgId]);
+      if (Number(runs.rows[0]?.n ?? 0) >= maxPerDay) throw new PublishLimitError("publishesPerDay", maxPerDay, plan);
+    }
+    if (maxPages !== null) {
+      const pages = await client.query<{ n: string }>("SELECT count(*) AS n FROM site_pages WHERE site_id IN (SELECT id FROM sites WHERE org_id = $1)", [orgId]);
+      if (Number(pages.rows[0]?.n ?? 0) >= maxPages) {
+        const already = await client.query("SELECT 1 FROM site_pages WHERE site_id = $1 AND file_id = $2", [siteId, fileId]);
+        if (!already.rows[0]) throw new PublishLimitError("livePages", maxPages, plan);
+      }
+    }
+    const row = await client.query<{ id: string }>("INSERT INTO publish_reservations (org_id, site_id, file_id) VALUES ($1, $2, $3) RETURNING id", [orgId, siteId, fileId]);
+    return row.rows[0].id;
+  });
+  return async () => {
+    await query("DELETE FROM publish_reservations WHERE id = $1", [id]).catch(() => undefined);
+  };
 }

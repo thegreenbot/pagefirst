@@ -1,3 +1,4 @@
+import { credentialScope } from "@/lib/api-auth";
 import { after } from "next/server";
 import { v1 } from "@/lib/api/v1";
 import { advanceAndNotify } from "@/lib/jobs/run";
@@ -11,7 +12,7 @@ export const maxDuration = 60;
 export function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   return v1(request, "v1-jobs-get", 120, async (ctx, _request, _note, credential) => {
     const { id } = await context.params;
-    const job = await getJob(id, `${credential.kind}:${credential.id}:${ctx.actor.sub}`);
+    const job = await getJob(id, credentialScope(credential, ctx.actor.sub));
     if (!job) throw new ServiceError("not_found", "Job not found.");
     if (job.status === "queued" || job.status === "running") after(() => advanceAndNotify(job.id));
     const url = new URL(request.url);

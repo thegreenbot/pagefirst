@@ -89,7 +89,7 @@ describe("Upstash backend", () => {
   });
 
   test("falls back to memory when Upstash is down, and never echoes the token", async (t) => {
-    const restore = withEnv({ KV_REST_API_URL: "https://kv.example", KV_REST_API_TOKEN: "kv-secret-token" });
+    const restore = withEnv({ KV_REST_API_URL: "https://kv.example", KV_REST_API_TOKEN: "kv-secret-token", PAGEFIRST_EDITION: undefined });
     globalThis.fetch = (async () => new Response("nope", { status: 503 })) as typeof fetch;
     const logged: string[] = [];
     t.mock.method(console, "error", (line: string) => logged.push(line));
@@ -99,6 +99,21 @@ describe("Upstash backend", () => {
       assert.equal((await rateLimit(key, 1)).ok, false, "still limited by this instance");
       assert.match(logged.join("\n"), /rate_limit_store_failed/);
       assert.doesNotMatch(logged.join("\n"), /kv-secret-token/);
+    } finally {
+      restore();
+    }
+  });
+
+  test("on the hosted service a store outage refuses the call, unless the route opts to fail open", async (t) => {
+    const restore = withEnv({ KV_REST_API_URL: "https://kv.example", KV_REST_API_TOKEN: "kv-secret-token", PAGEFIRST_EDITION: "hosted" });
+    globalThis.fetch = (async () => new Response("nope", { status: 503 })) as typeof fetch;
+    t.mock.method(console, "error", () => undefined);
+    try {
+      const refused = await rateLimit(`hosted:${Math.random()}`, 100);
+      assert.equal(refused.ok, false);
+      assert.equal(refused.unavailable, true);
+      assert.ok((refused.retryAfterSeconds ?? 0) > 0);
+      assert.equal((await rateLimit(`hosted-open:${Math.random()}`, 100, { failOpen: true })).ok, true);
     } finally {
       restore();
     }

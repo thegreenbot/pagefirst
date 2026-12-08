@@ -21,6 +21,14 @@ export type ApiAuth =
   | { ok: true; ctx: ServiceContext; credential: Credential }
   | { ok: false; status: 401 | 503; error: string; code: "unauthenticated" | "unavailable" };
 
+/**
+ * What idempotency keys, rate limits and jobs are scoped to: the credential and the user it acts for.
+ * An OAuth client id alone is shared by every user of that client, so the user is part of the scope.
+ */
+export function credentialScope(credential: Credential, sub: string | null | undefined): string {
+  return `${credential.kind}:${credential.id}:${sub ?? "none"}`;
+}
+
 const CHALLENGE = { "WWW-Authenticate": 'Bearer realm="pagefirst"' };
 
 export function bearerToken(request: Request): string | null {
