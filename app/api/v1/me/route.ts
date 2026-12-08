@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { authenticateBearer, unauthorizedHeaders } from "@/lib/api-auth";
+import { authenticateBearer, credentialScope, unauthorizedHeaders } from "@/lib/api-auth";
 import { checkRateLimit, withRateLimit, tooManyRequests } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   if (!auth.ok) {
     return NextResponse.json({ error: { code: auth.code, message: auth.error } }, { status: auth.status, headers: unauthorizedHeaders });
   }
-  const limit = await checkRateLimit("me", `key:${auth.credential.id}`, 60, "api");
+  const limit = await checkRateLimit("me", `key:${credentialScope(auth.credential, auth.ctx.actor.sub)}`, 60, "api");
   if (!limit.ok) return tooManyRequests("Too many requests.", limit);
   return withRateLimit(
     NextResponse.json({

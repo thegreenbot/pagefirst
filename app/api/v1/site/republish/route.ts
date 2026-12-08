@@ -1,3 +1,4 @@
+import { credentialScope } from "@/lib/api-auth";
 import { NextResponse, after } from "next/server";
 import { ownSite } from "@/lib/api/site";
 import { v1 } from "@/lib/api/v1";
@@ -27,7 +28,7 @@ export function POST(request: Request) {
       if (pages.length === 0) throw new ServiceError("invalid", "This site has no published pages to republish.");
       if (pages.length > MAX_PAGES_PER_JOB) throw new ServiceError("invalid", `A job takes at most ${MAX_PAGES_PER_JOB} pages; republish a smaller set with POST /jobs.`);
       const job = await createJob({
-        credentialId: `${credential.kind}:${credential.id}:${ctx.actor.sub}`,
+        credentialId: credentialScope(credential, ctx.actor.sub),
         sub: ctx.actor.sub!,
         scopes: [...(ctx.scopes ?? [])],
         siteFolders: ctx.siteFolders,

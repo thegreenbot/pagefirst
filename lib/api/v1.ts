@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { authenticateBearer, unauthorizedHeaders, type Credential } from "@/lib/api-auth";
+import { authenticateBearer, credentialScope, unauthorizedHeaders, type Credential } from "@/lib/api-auth";
 import { clientIp, recordAudit, requestIdFrom, type AuditEvent } from "@/lib/audit";
 import { checkRateLimit, withRateLimit } from "@/lib/guard";
 import { rateLimitHeaders } from "@/lib/ratelimit";
@@ -83,6 +83,8 @@ export function apiError(
 }
 
 const IDEMPOTENT_BODY_MAX = 600 * 1024;
+/** Calls a user may make a minute through all their keys and OAuth clients together. */
+export const USER_PER_MINUTE = 600;
 
 /** Fields a handler adds to the audit event the wrapper records for its call. */
 export type AuditNote = Pick<AuditEvent, "fileId" | "baseRevisionId" | "resultRevisionId" | "ops" | "siteId" | "pagePath" | "importId" | "docAuthor" | "changeCount">;
@@ -109,11 +111,18 @@ export async function v1(
   if (!auth.ok) {
     return apiError(requestId, auth.code === "unavailable" ? "unavailable" : "unauthenticated", auth.error, null, auth.status === 401 ? unauthorizedHeaders : {});
   }
-  const limit = await checkRateLimit(bucket, `key:${auth.credential.id}`, perMinute, "api");
+  const scope = credentialScope(auth.credential, auth.ctx.actor.sub);
+  const limit = await checkRateLimit(bucket, `key:${scope}`, perMinute, "api");
   if (!limit.ok) {
     // One line per refusal, so 429s by credential can be counted from the logs (#39).
     console.warn(JSON.stringify({ level: "warn", type: "rate_limited", bucket, credential: auth.credential.id, requestId }));
     return apiError(requestId, "rate_limited", "Too many requests.", null, rateLimitHeaders(limit));
+  }
+  // One budget for everything a user does through any key or client, so extra keys do not multiply the limits.
+  const userLimit = await checkRateLimit("v1-user", `user:${auth.ctx.actor.sub ?? "none"}`, USER_PER_MINUTE, "api");
+  if (!userLimit.ok) {
+    console.warn(JSON.stringify({ level: "warn", type: "rate_limited", bucket: "v1-user", credential: auth.credential.id, requestId }));
+    return apiError(requestId, "rate_limited", "Too many requests.", null, rateLimitHeaders(userLimit));
   }
   const ctx: ServiceContext = { ...auth.ctx, requestId };
   // Calls made by the MCP server are audited as `mcp`, whatever the credential kind.
@@ -135,10 +144,10 @@ export async function v1(
     ctx.idempotencyKey = key;
     const read = await readTextCapped(request.clone(), IDEMPOTENT_BODY_MAX);
     if (!read.ok) return apiError(requestId, "payload_too_large", "Request body is too large.");
-    const hash = hashRequest(request.method, new URL(request.url).pathname + (ctx.siteId ? `|site:${ctx.siteId}` : ""), read.text);
+    const hash = hashRequest(request.method, new URL(request.url).pathname + (ctx.siteId ? `|site:${ctx.siteId}` : "") + `|user:${ctx.actor.sub ?? "none"}`, read.text);
     let begun;
     try {
-      begun = await beginIdempotent(auth.credential.id, key, hash);
+      begun = await beginIdempotent(scope, key, hash);
     } catch (error) {
       console.error("idempotency store failed", requestId, error instanceof Error ? error.name : "unknown");
       return apiError(requestId, "unavailable", "Idempotency could not be checked. Retry shortly.", null, { "Retry-After": "2" });
@@ -154,7 +163,7 @@ export async function v1(
         limit,
       );
     }
-    claim = { credentialId: auth.credential.id, key };
+    claim = { credentialId: scope, key };
   }
 
   let response: NextResponse;
