@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createHash } from "node:crypto";
+import { mediaOwnerKey } from "@/lib/media";
 import { googleConfigured } from "@/lib/google/config";
 import { rateLimit, rateLimitHeaders, type RateLimitOptions, type RateLimitVerdict } from "@/lib/ratelimit";
 import { getAccessToken, getSessionSub } from "@/lib/session";
@@ -22,7 +23,7 @@ export async function requireGoogleWriter(): Promise<
  * session, else a hash of the legacy token, else the client IP.
  */
 export function callerKey(token: string | null, request: Request, sub: string | null = null): string {
-  if (sub) return `sub:${createHash("sha256").update(sub).digest("hex").slice(0, 24)}`;
+  if (sub) return mediaOwnerKey(sub);
   if (token) return createHash("sha256").update(token).digest("hex").slice(0, 24);
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "";
   const ip = forwarded.slice(0, 64) || "local";

@@ -21,7 +21,7 @@ export function docImageReader(options: {
   const doc = () => (docPromise ??= options.loadDoc());
 
   return async (id: string) => {
-    const stored = await readMedia(id);
+    const stored = await readMedia(id, options.ownerKey && options.ownerKey !== "local" ? options.ownerKey : undefined);
     if (stored) return stored;
     if (!options.token) return null;
     const uri = contentUriFor(await doc(), id);

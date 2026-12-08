@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { databaseConfigured, query } from "@/lib/db/client";
 import {
   cacheDevMedia,
@@ -105,6 +105,11 @@ export async function saveMedia(bytes: Uint8Array, mime: string, ownerKey = "loc
 }
 
 /** `viewerKey` limits the read to media that account owns (set whenever a database holds the media). */
+/** The owner key media is stored under for a signed-in account (the same key rate limits use for it). */
+export function mediaOwnerKey(sub: string): string {
+  return `sub:${createHash("sha256").update(sub).digest("hex").slice(0, 24)}`;
+}
+
 export async function readMedia(id: string, viewerKey?: string): Promise<{ mime: string; bytes: Uint8Array } | null> {
   if (isDevMediaStore()) {
     return readDevMedia(id);
