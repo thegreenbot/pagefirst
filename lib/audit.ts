@@ -55,6 +55,7 @@ export type AuditEventName =
   | "org.invite.cancelled"
   | "job.started"
   | "job.completed"
+  | "job.cancelled"
   | "request.denied";
 
 export type AuditEvent = {
