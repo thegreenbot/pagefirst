@@ -274,8 +274,14 @@ test.describe("column layout", () => {
     const sheet = page.getByRole("dialog", { name: "Column layout" });
     await sheet.getByRole("button", { name: "60/40" }).click();
     await expect(preview.locator(".columns.cols-60-40")).toHaveCount(1);
+    // Close the sheet before using the Editor chip — its backdrop sits above the chip.
+    await sheet.getByRole("button", { name: "Done" }).click();
+    await expect(sheet).toBeHidden();
     await expectChip(page, "Commit", true);
 
+    await page.getByRole("button", { name: "Columns actions" }).click();
+    await page.getByRole("menuitem", { name: /Column layout/ }).click();
+    await expect(sheet).toBeVisible();
     const first = sheet.getByLabel("Column 1 (%)");
     await first.fill("70");
     await first.blur();
