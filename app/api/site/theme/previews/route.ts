@@ -1,3 +1,4 @@
+import { getSessionSub } from "@/lib/session";
 import { NextResponse } from "next/server";
 import { auditRequest } from "@/lib/audit-request";
 import { configErrorResponse, readJsonBody, requireSite } from "@/lib/site/request";
@@ -15,6 +16,7 @@ export async function POST(request: Request) {
   if (!read.ok) return read.response;
   try {
     const preview = await previewChange(site.siteId, read.body, {
+      ownerSub: await getSessionSub(),
       loadPage: async (fileId) => {
         const payload = await getPage(fileId);
         return payload && !payload.sample ? payload.page : null;

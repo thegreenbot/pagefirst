@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isSafeId } from "@/lib/page/types";
 import { readPreview } from "@/lib/publish/preview";
+import { getSessionSub } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,7 @@ export async function GET(
     });
   }
 
-  const preview = await readPreview(fileId);
+  const preview = await readPreview(fileId, await getSessionSub());
   if (preview == null) {
     return new NextResponse("This page has not been published.", {
       status: 404,

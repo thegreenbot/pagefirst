@@ -17,6 +17,7 @@ export type AuditEventName =
   | "page.commit"
   | "page.import"
   | "page.publish"
+  | "page.unpublish"
   | "job.started"
   | "page.presentation"
   | "site.theme.update"

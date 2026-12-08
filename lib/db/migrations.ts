@@ -820,4 +820,12 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX publish_reservations_org_at_idx ON publish_reservations (org_id, at);
     `,
   },
+  {
+    id: 38,
+    name: "preview owners",
+    sql: `
+      -- A preview is private to the account that rendered it (and expires).
+      ALTER TABLE previews ADD COLUMN owner_sub text;
+    `,
+  },
 ];

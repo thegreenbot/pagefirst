@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { readMedia } from "@/lib/media";
 import { isMediaId } from "@/lib/page/types";
+import { databaseConfigured } from "@/lib/db/client";
+import { googleConfigured } from "@/lib/google/config";
+import { getSessionSub } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +16,14 @@ export async function GET(
     return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   }
 
-  const media = await readMedia(id);
+  // Hosted media belongs to an account: only its owner, signed in, can read it.
+  let viewer: string | undefined;
+  if (databaseConfigured() && googleConfigured()) {
+    const sub = await getSessionSub();
+    if (!sub) return NextResponse.json({ error: "Media not found" }, { status: 404 });
+    viewer = sub;
+  }
+  const media = await readMedia(id, viewer);
   if (!media) {
     return NextResponse.json({ error: "Media not found" }, { status: 404 });
   }
