@@ -13,7 +13,10 @@ test("app is reserved under the publish domain and not on other parents", () => 
   assert.equal(isReservedCustomerHost("p1a2b3c4d5.pagefirst.io", env), false);
   assert.equal(isReservedCustomerHost("app.customer.com", env), false);
   assert.equal(isReservedCustomerHost("www.pagefirst.io", env), false);
-  assert.ok(reservedCustomHosts(env).includes("app.pagefirst.io"));
+  const reserved = new Set(reservedCustomHosts(env));
+  assert.equal(reserved.has("app.pagefirst.io"), true);
+  assert.equal(reserved.has("notapp.pagefirst.io"), false);
+  assert.equal(reserved.has("app.pagefirst.io.evil.test"), false);
   assert.equal(normalizeHostname("app.pagefirst.io", { publishDomain: "pagefirst.io", reserved: reservedCustomHosts(env) }).ok, false);
   assert.equal(normalizeHostname("www.customer.com", { publishDomain: "pagefirst.io", reserved: reservedCustomHosts(env) }).ok, true);
 });
