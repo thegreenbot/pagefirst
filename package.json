@@ -15,6 +15,8 @@
     "test:http": "node --test --test-concurrency=1 tests/http/*.test.mjs",
     "test:e2e": "playwright test",
     "budgets": "tsx scripts/theme-budgets.ts",
+    "themes:check": "tsx scripts/themes-sync.ts --check",
+    "themes:sync": "tsx scripts/themes-sync.ts",
     "budgets:lighthouse": "tsx scripts/theme-budgets.ts --lighthouse",
     "test:contract": "tsx --test tests/contract/*.test.ts",
     "ci": "node scripts/ci.mjs",

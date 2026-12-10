@@ -13,6 +13,7 @@ import { archiveIntegrity, packTheme } from "./tarball";
 import {
   checkAttestation,
   checkPublisher,
+  firstPartyRepository,
   clearJwksCache,
   OIDC_AUDIENCE,
   OIDC_ISSUER,
@@ -100,6 +101,19 @@ describe("who may publish (#64)", () => {
   for (const [what, change, version, error] of refused) {
     test(`refuses ${what}`, () => assert.throws(() => checkPublisher({ ...goodClaims, ...change }, "@pagefirst/editorial", version), error));
   }
+
+  test("each first-party theme is published from its own repository", () => {
+    const repo = firstPartyRepository("@pagefirst/editorial");
+    assert.equal(repo, "thegreenbot/pagefirst-theme-editorial");
+    const claims = {
+      ...goodClaims,
+      repository: repo,
+      job_workflow_ref: `${repo}/.github/workflows/theme-publish.yml@${TAG}`,
+    };
+    assert.doesNotThrow(() => checkPublisher(claims, "@pagefirst/editorial", "1.0.0", repo));
+    assert.throws(() => checkPublisher(goodClaims, "@pagefirst/editorial", "1.0.0", repo), /Only thegreenbot\/pagefirst-theme-editorial/);
+    assert.equal(firstPartyRepository("@pagefirst/other"), "thegreenbot/pagefirst");
+  });
 
   test("refuses a theme outside @pagefirst", () => {
     assert.throws(() => checkPublisher(goodClaims, "@someone/theme", "1.0.0"), /only invited publishers/);
