@@ -141,3 +141,15 @@ export async function listHostRecords(): Promise<string[]> {
   }
   return found;
 }
+
+/** Switches a site off at the Worker (kill switch). The body is the reason, kept for whoever lifts it. */
+export async function putBlocked(siteId: string, reason: string): Promise<void> {
+  if (!SITE_ID.test(siteId)) throw new Error("Invalid site id");
+  await send("PUT", `blocked/${siteId}`, { body: reason.slice(0, 500), contentType: "text/plain; charset=utf-8" });
+}
+
+/** Lifts a takedown. A site that was not blocked is fine. */
+export async function deleteBlocked(siteId: string): Promise<void> {
+  if (!SITE_ID.test(siteId)) throw new Error("Invalid site id");
+  await send("DELETE", `blocked/${siteId}`);
+}
