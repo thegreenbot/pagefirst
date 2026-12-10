@@ -153,3 +153,32 @@ export async function deleteBlocked(siteId: string): Promise<void> {
   if (!SITE_ID.test(siteId)) throw new Error("Invalid site id");
   await send("DELETE", `blocked/${siteId}`);
 }
+
+/** Switches a site's serving off for a while (request ceiling). The Worker answers 503 "temporarily unavailable". */
+export async function putThrottled(siteId: string, detail: string): Promise<void> {
+  if (!SITE_ID.test(siteId)) throw new Error("Invalid site id");
+  await send("PUT", `throttled/${siteId}`, { body: detail.slice(0, 500), contentType: "text/plain; charset=utf-8" });
+}
+
+export async function deleteThrottled(siteId: string): Promise<void> {
+  if (!SITE_ID.test(siteId)) throw new Error("Invalid site id");
+  await send("DELETE", `throttled/${siteId}`);
+}
+
+/** Site ids that currently have a `throttled/` marker. */
+export async function listThrottled(): Promise<string[]> {
+  const config = r2Config();
+  if (!config) throw new Error("Publishing storage is not configured");
+  const found: string[] = [];
+  let cursor = "";
+  for (let page = 0; page < 20; page += 1) {
+    const url = `${API}/accounts/${encodeURIComponent(config.accountId)}/r2/buckets/${encodeURIComponent(config.bucket)}/objects?prefix=throttled%2F&per_page=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${config.token}` }, signal: AbortSignal.timeout(15_000) });
+    if (!response.ok) throw new Error(`Publishing storage answered ${response.status}`);
+    const payload = (await response.json().catch(() => null)) as { result?: { key?: string }[]; result_info?: { cursor?: string; is_truncated?: boolean } } | null;
+    for (const object of payload?.result ?? []) if (object.key?.startsWith("throttled/")) found.push(object.key.slice("throttled/".length));
+    cursor = payload?.result_info?.is_truncated ? (payload.result_info.cursor ?? "") : "";
+    if (!cursor) break;
+  }
+  return found;
+}

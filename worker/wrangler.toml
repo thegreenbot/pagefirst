@@ -12,3 +12,14 @@ bucket_name = "pagefirst-sites"
 # Every site subdomain of the publish domain. The apex and www stay DNS-only
 # records pointing at Vercel, so the app never passes through this Worker.
 routes = [{ pattern = "*.pagefirst.io/*", zone_name = "pagefirst.io" }]
+
+# Burst guard: at most 1,000 requests per 10 seconds for one site in one data
+# center (about 100 a second), a 429 beyond. Counted at the edge, no per-request
+# cost. The daily ceiling is applied by the app (runbooks/request-ceiling.md).
+[[ratelimits]]
+name = "BURST"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 1000
+  period = 10

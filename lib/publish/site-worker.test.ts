@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { cacheControl, candidateKeys, createSiteCache, DEFAULT_SITE_CSP, handleSiteRequest, RECORD_TTL_MS, type R2BucketLike, type R2ObjectBody } from "./site-worker";
+import { cacheControl, candidateKeys, createSiteCache, DEFAULT_SITE_CSP, handleSiteRequest, RECORD_TTL_MS, type R2BucketLike, type R2ObjectBody, type SiteWorkerEnv } from "./site-worker";
 
 function bucket(files: Record<string, { body: string; type?: string; csp?: string }>): R2BucketLike & { reads: string[] } {
   const reads: string[] = [];
@@ -39,7 +39,7 @@ const withDomain = {
   "canonical/alice": { body: "www.alice.test-domain.com" },
 };
 
-const get = (env: { SITES: R2BucketLike }, url: string, init?: RequestInit) => handleSiteRequest(new Request(url, init), env);
+const get = (env: SiteWorkerEnv, url: string, init?: RequestInit) => handleSiteRequest(new Request(url, init), env);
 
 describe("site worker", () => {
   test("serves each site's own page for the same path", async () => {
@@ -65,7 +65,7 @@ describe("site worker", () => {
       const res = await get(env, `https://alice.sites.example${path}`);
       assert.equal(res.status, 404, path);
     }
-    assert.ok(env.SITES.reads.every((key) => key.startsWith("hosts/") || key === "canonical/alice" || key === "blocked/alice" || key.startsWith("sites/alice/")), env.SITES.reads.join());
+    assert.ok(env.SITES.reads.every((key) => key.startsWith("hosts/") || key === "canonical/alice" || key === "blocked/alice" || key === "throttled/alice" || key.startsWith("sites/alice/")), env.SITES.reads.join());
     assert.equal((await get(env, "https://evil.sites.example/about")).status, 404, "a malformed host record is ignored");
   });
 
@@ -155,7 +155,7 @@ describe("site worker", () => {
       const { cache } = cached();
       assert.equal(await (await getC(env, cache, "https://www.alice.test-domain.com/about")).text(), "alice about");
       const reads = env.SITES.reads.length;
-      assert.equal(reads, 4, "host, canonical, blocked, file");
+      assert.equal(reads, 5, "host, canonical, blocked, throttled, file");
       for (let i = 0; i < 5; i++) assert.equal(await (await getC(env, cache, "https://www.alice.test-domain.com/about")).text(), "alice about");
       assert.equal(env.SITES.reads.length, reads);
     });
@@ -233,6 +233,32 @@ describe("site worker", () => {
       assert.equal((await get(env, "https://alice.sites.example/")).status, 403);
       assert.equal((await get(env, "https://www.alice.test-domain.com/")).status, 403);
       assert.equal((await get(env, "https://bob.sites.example/about")).status, 200);
+    });
+  });
+
+  describe("request ceiling", () => {
+    test("a throttled site answers 503 with Retry-After and reads no file", async () => {
+      const env = { SITES: bucket({ ...files, "throttled/alice": { body: "over" } }) };
+      const response = await get(env, "https://alice.sites.example/about");
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get("retry-after"), "3600");
+      assert.ok(env.SITES.reads.every((key) => !key.startsWith("sites/")));
+      assert.equal((await get(env, "https://bob.sites.example/about")).status, 200);
+    });
+
+    test("a block outranks a throttle", async () => {
+      const env = { SITES: bucket({ ...files, "throttled/alice": { body: "over" }, "blocked/alice": { body: "spam" } }) };
+      assert.equal((await get(env, "https://alice.sites.example/")).status, 403);
+    });
+
+    test("the burst guard answers 429 per site and is optional", async () => {
+      const seen: string[] = [];
+      const guard = (success: boolean) => ({ limit: async ({ key }: { key: string }) => (seen.push(key), { success }) });
+      const base = { SITES: bucket(files) };
+      assert.equal((await get({ ...base, BURST: guard(false) }, "https://alice.sites.example/")).status, 429);
+      assert.deepEqual(seen, ["alice"]);
+      assert.equal((await get({ ...base, BURST: guard(true) }, "https://alice.sites.example/")).status, 200);
+      assert.equal((await get(base, "https://alice.sites.example/")).status, 200);
     });
   });
 });

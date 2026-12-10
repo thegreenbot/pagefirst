@@ -31,6 +31,8 @@ export type AuditEventName =
   | "admin.theme_review"
   | "admin.site_block"
   | "admin.site_unblock"
+  | "site.throttled"
+  | "site.unthrottled"
   | "media.upload"
   | "site.domain.added"
   | "site.domain.activated"
