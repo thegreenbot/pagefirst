@@ -11,7 +11,7 @@
  */
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -26,12 +26,12 @@ const EXCLUDED = new Set([".git", ".github", ".pagefirst-ref", "README.md", "LIC
 export function treeIntegrity(dir: string): string {
   const hash = createHash("sha256");
   const walk = (sub: string) => {
-    for (const name of readdirSync(path.join(dir, sub)).sort()) {
-      const rel = sub ? `${sub}/${name}` : name;
-      if (!sub && EXCLUDED.has(name)) continue;
-      const full = path.join(dir, rel);
-      if (statSync(full).isDirectory()) walk(rel);
-      else hash.update(`${rel}\0`).update(readFileSync(full)).update("\0");
+    const entries = readdirSync(path.join(dir, sub), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const entry of entries) {
+      const rel = sub ? `${sub}/${entry.name}` : entry.name;
+      if (!sub && EXCLUDED.has(entry.name)) continue;
+      if (entry.isDirectory()) walk(rel);
+      else hash.update(`${rel}\0`).update(readFileSync(path.join(dir, rel))).update("\0");
     }
   };
   walk("");
