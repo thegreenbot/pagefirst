@@ -25,6 +25,8 @@ export type R2BucketLike = {
 
 export type SiteWorkerEnv = {
   SITES: R2BucketLike;
+  /** Optional Workers Rate Limiting binding: a burst guard per site, per data center. */
+  BURST?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 };
 
 /** Used when a file has no stored policy: no script, nothing from elsewhere but images. */
@@ -113,18 +115,24 @@ export async function canonicalHostFor(env: SiteWorkerEnv, siteId: string): Prom
 
 /**
  * What the Worker knows about a hostname: its site, the preferred custom host,
- * and whether an admin switched the site off (`blocked/<siteId>`, written by
- * the app's takedown action; the body is the reason).
+ * whether an admin switched the site off (`blocked/<siteId>`, written by the
+ * app's takedown action), and whether it is over its daily request ceiling
+ * (`throttled/<siteId>`, written by the ceiling job).
  */
-export type SiteRecord = { siteId: string; canonical: string | null; blocked: boolean } | null;
+export type SiteRecord = { siteId: string; canonical: string | null; blocked: boolean; throttled: boolean } | null;
 
 export async function loadSiteRecord(env: SiteWorkerEnv, hostname: string): Promise<SiteRecord> {
   const siteId = await siteIdFor(env, hostname);
   if (!siteId) return null;
-  const [canonical, blocked] = await Promise.all([canonicalHostFor(env, siteId), env.SITES.get(`blocked/${siteId}`)]);
-  // Drain the marker's body; only its existence matters.
+  const [canonical, blocked, throttled] = await Promise.all([
+    canonicalHostFor(env, siteId),
+    env.SITES.get(`blocked/${siteId}`),
+    env.SITES.get(`throttled/${siteId}`),
+  ]);
+  // Only the markers' existence matters; drain the bodies.
   if (blocked) await blocked.text();
-  return { siteId, canonical, blocked: !!blocked };
+  if (throttled) await throttled.text();
+  return { siteId, canonical, blocked: !!blocked, throttled: !!throttled };
 }
 
 /** How long a hostname's record (site, canonical host, blocked flag) is remembered. A takedown takes effect within this time. */
@@ -179,6 +187,13 @@ function disabled(): Response {
   return plain(403, "This site has been disabled.");
 }
 
+/** Served while a site is over its request ceiling: no R2 reads, so a flood costs only the Worker request. */
+function unavailable(): Response {
+  const response = plain(503, "This site is temporarily unavailable. Please try again later.");
+  response.headers.set("Retry-After", "3600");
+  return response;
+}
+
 function notFound(): Response {
   const response = plain(404, "Not found");
   // Misses are cached briefly so a flood of bad paths does not become a flood of R2 reads.
@@ -198,6 +213,13 @@ export async function handleSiteRequest(request: Request, env: SiteWorkerEnv, ct
   if (!record) return plain(404, "No site is published at this address.");
   // Checked before any cached page, so a takedown wins over whatever is cached.
   if (record.blocked) return disabled();
+  if (record.throttled) return unavailable();
+  // A flood to one site is cut off per data center before it reaches a cached page or R2.
+  if (env.BURST && !(await env.BURST.limit({ key: record.siteId })).success) {
+    const response = plain(429, "Too many requests.");
+    response.headers.set("Retry-After", "10");
+    return response;
+  }
   const { siteId, canonical } = record;
   // A site with an active custom domain lives there; its other addresses send visitors on, keeping path and query.
   if (canonical && canonical !== host) {

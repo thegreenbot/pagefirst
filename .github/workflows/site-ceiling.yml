@@ -1,0 +1,23 @@
+name: site-ceiling
+
+# Applies the per-site request ceiling every 10 minutes (runbooks/request-ceiling.md).
+# Needs repository secrets APP_URL (e.g. https://app.pagefirst.io) and CRON_SECRET.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Call the ceiling endpoint
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          test -n "$APP_URL" && test -n "$CRON_SECRET"
+          curl --fail --silent --show-error --max-time 60 -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/internal/sites/ceiling"
