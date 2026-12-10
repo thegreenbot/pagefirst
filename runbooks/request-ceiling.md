@@ -1,6 +1,6 @@
 # Request ceiling, kill switch and edge cache (operations)
 
-How the single `pagefirst-sites` Worker keeps its cost bounded and how to switch a bad site off. Architecture and the reasoning live in the private docs repo (ADR P-0009).
+How the single `pagefirst-sites` Worker keeps its cost bounded and how to switch a bad site off. Architecture and the reasoning live in the private docs repo (ADR P-0010).
 
 ## What is capped
 
