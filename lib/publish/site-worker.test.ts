@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { cacheControl, candidateKeys, DEFAULT_SITE_CSP, handleSiteRequest, type R2BucketLike, type R2ObjectBody } from "./site-worker";
+import { cacheControl, candidateKeys, createSiteCache, DEFAULT_SITE_CSP, handleSiteRequest, RECORD_TTL_MS, type R2BucketLike, type R2ObjectBody } from "./site-worker";
 
 function bucket(files: Record<string, { body: string; type?: string; csp?: string }>): R2BucketLike & { reads: string[] } {
   const reads: string[] = [];
@@ -65,7 +65,7 @@ describe("site worker", () => {
       const res = await get(env, `https://alice.sites.example${path}`);
       assert.equal(res.status, 404, path);
     }
-    assert.ok(env.SITES.reads.every((key) => key.startsWith("hosts/") || key === "canonical/alice" || key.startsWith("sites/alice/")), env.SITES.reads.join());
+    assert.ok(env.SITES.reads.every((key) => key.startsWith("hosts/") || key === "canonical/alice" || key === "blocked/alice" || key.startsWith("sites/alice/")), env.SITES.reads.join());
     assert.equal((await get(env, "https://evil.sites.example/about")).status, 404, "a malformed host record is ignored");
   });
 
@@ -125,5 +125,114 @@ describe("site worker", () => {
   test("a malformed canonical record is ignored rather than followed", async () => {
     const env = { SITES: bucket({ ...files, "canonical/alice": { body: "evil.com/path" } }) };
     assert.equal((await get(env, "https://alice.sites.example/")).status, 200);
+  });
+
+  describe("edge cache", () => {
+    /** An in-memory stand-in for the Workers Cache API: GET by URL, stores whole responses. */
+    function pagesCache() {
+      const store = new Map<string, Response>();
+      return {
+        store,
+        async match(request: Request) {
+          return store.get(request.url)?.clone();
+        },
+        async put(request: Request, response: Response) {
+          store.set(request.url, response.clone());
+        },
+      };
+    }
+    const cached = () => {
+      const clock = { now: 1_000_000 };
+      const pages = pagesCache();
+      const cache = { ...createSiteCache(pages), now: () => clock.now };
+      return { clock, pages, cache };
+    };
+    const getC = (env: { SITES: R2BucketLike }, cache: ReturnType<typeof createSiteCache>, url: string, init?: RequestInit) =>
+      handleSiteRequest(new Request(url, init), env, undefined, cache);
+
+    test("a repeat view costs no R2 reads", async () => {
+      const env = { SITES: bucket(withDomain) };
+      const { cache } = cached();
+      assert.equal(await (await getC(env, cache, "https://www.alice.test-domain.com/about")).text(), "alice about");
+      const reads = env.SITES.reads.length;
+      assert.equal(reads, 4, "host, canonical, blocked, file");
+      for (let i = 0; i < 5; i++) assert.equal(await (await getC(env, cache, "https://www.alice.test-domain.com/about")).text(), "alice about");
+      assert.equal(env.SITES.reads.length, reads);
+    });
+
+    test("cached answers keep headers, HEAD and 304 behaviour", async () => {
+      const env = { SITES: bucket(files) };
+      const { cache } = cached();
+      await getC(env, cache, "https://alice.sites.example/");
+      const head = await getC(env, cache, "https://alice.sites.example/", { method: "HEAD" });
+      assert.equal(head.status, 200);
+      assert.equal(await head.text(), "");
+      assert.equal(head.headers.get("content-security-policy"), "default-src 'none'; frame-ancestors 'none'");
+      const again = await getC(env, cache, "https://alice.sites.example/", { headers: { "if-none-match": '"etag-sites/alice/index.html"' } });
+      assert.equal(again.status, 304);
+    });
+
+    test("a missing path is remembered briefly instead of re-read", async () => {
+      const env = { SITES: bucket(files) };
+      const { cache } = cached();
+      assert.equal((await getC(env, cache, "https://alice.sites.example/nope")).status, 404);
+      const reads = env.SITES.reads.length;
+      assert.equal((await getC(env, cache, "https://alice.sites.example/nope")).status, 404);
+      assert.equal(env.SITES.reads.length, reads);
+    });
+
+    test("an unknown host is remembered, then looked up again after the record expires", async () => {
+      const env = { SITES: bucket(files) };
+      const { cache, clock } = cached();
+      assert.equal((await getC(env, cache, "https://nobody.sites.example/")).status, 404);
+      await getC(env, cache, "https://nobody.sites.example/");
+      assert.equal(env.SITES.reads.length, 1);
+      clock.now += RECORD_TTL_MS + 1;
+      await getC(env, cache, "https://nobody.sites.example/");
+      assert.equal(env.SITES.reads.length, 2);
+    });
+
+    test("one site's cached page is never served for another site's host", async () => {
+      const env = { SITES: bucket(files) };
+      const { cache } = cached();
+      await getC(env, cache, "https://alice.sites.example/about");
+      assert.equal(await (await getC(env, cache, "https://bob.sites.example/about")).text(), "bob about");
+    });
+  });
+
+  describe("kill switch", () => {
+    const blocked = { ...files, "blocked/alice": { body: "spam" } };
+    test("a blocked site serves a 403 and no file, even from cache", async () => {
+      const env = { SITES: bucket(files) };
+      const clock = { now: 1_000_000 };
+      const pages = new Map<string, Response>();
+      const cache = {
+        ...createSiteCache({
+          async match(r: Request) {
+            return pages.get(r.url)?.clone();
+          },
+          async put(r: Request, res: Response) {
+            pages.set(r.url, res.clone());
+          },
+        }),
+        now: () => clock.now,
+      };
+      const run = () => handleSiteRequest(new Request("https://alice.sites.example/about"), env, undefined, cache);
+      assert.equal((await run()).status, 200);
+      // The admin blocks the site; once the record expires the cached page stops being served.
+      (env.SITES as unknown as { get: R2BucketLike["get"] }).get = bucket(blocked).get;
+      clock.now += RECORD_TTL_MS + 1;
+      const response = await run();
+      assert.equal(response.status, 403);
+      assert.equal(await response.text(), "This site has been disabled.");
+      assert.equal(response.headers.get("cache-control"), "no-store");
+    });
+
+    test("only the blocked site is affected, on every host that points at it", async () => {
+      const env = { SITES: bucket({ ...blocked, "hosts/www.alice.test-domain.com": { body: "alice" } }) };
+      assert.equal((await get(env, "https://alice.sites.example/")).status, 403);
+      assert.equal((await get(env, "https://www.alice.test-domain.com/")).status, 403);
+      assert.equal((await get(env, "https://bob.sites.example/about")).status, 200);
+    });
   });
 });

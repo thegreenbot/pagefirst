@@ -111,24 +111,96 @@ export async function canonicalHostFor(env: SiteWorkerEnv, siteId: string): Prom
   return HOSTNAME.test(host) && host.includes(".") ? host : null;
 }
 
+/**
+ * What the Worker knows about a hostname: its site, the preferred custom host,
+ * and whether an admin switched the site off (`blocked/<siteId>`, written by
+ * the app's takedown action; the body is the reason).
+ */
+export type SiteRecord = { siteId: string; canonical: string | null; blocked: boolean } | null;
+
+export async function loadSiteRecord(env: SiteWorkerEnv, hostname: string): Promise<SiteRecord> {
+  const siteId = await siteIdFor(env, hostname);
+  if (!siteId) return null;
+  const [canonical, blocked] = await Promise.all([canonicalHostFor(env, siteId), env.SITES.get(`blocked/${siteId}`)]);
+  // Drain the marker's body; only its existence matters.
+  if (blocked) await blocked.text();
+  return { siteId, canonical, blocked: !!blocked };
+}
+
+/** How long a hostname's record (site, canonical host, blocked flag) is remembered. A takedown takes effect within this time. */
+export const RECORD_TTL_MS = 30_000;
+const MAX_RECORDS = 5_000;
+
+type CacheLike = {
+  match(request: Request): Promise<Response | undefined>;
+  put(request: Request, response: Response): Promise<void>;
+};
+
+/**
+ * Two layers keep R2 reads off the hot path:
+ *  - `records`: hostname → site record, in the isolate's memory for RECORD_TTL_MS
+ *    (unknown hostnames too, so a repeated miss is not a repeated read).
+ *  - `pages`: the Cloudflare Cache API (per data center), holding served files for
+ *    their Cache-Control lifetime, so a page costs one R2 read per data center per
+ *    minute instead of per view. Looked up only after the record says the site is live.
+ * Leave the cache out (tests, local use) and every request reads R2.
+ */
+export type SiteCache = {
+  records: Map<string, { value: SiteRecord; expires: number }>;
+  pages: CacheLike | null;
+  now?: () => number;
+};
+
+export function createSiteCache(pages: CacheLike | null): SiteCache {
+  return { records: new Map(), pages };
+}
+
+async function recordFor(env: SiteWorkerEnv, host: string, cache: SiteCache | undefined): Promise<SiteRecord> {
+  if (!cache) return loadSiteRecord(env, host);
+  const now = (cache.now ?? Date.now)();
+  const hit = cache.records.get(host);
+  if (hit && hit.expires > now) return hit.value;
+  const value = await loadSiteRecord(env, host);
+  if (cache.records.size >= MAX_RECORDS) cache.records.clear();
+  cache.records.set(host, { value, expires: now + RECORD_TTL_MS });
+  return value;
+}
+
 /** Speculation Rules (#63): prefetch same-site pages a visitor is about to open. */
 export const SPECULATION_RULES_PATH = "/_pf/speculation-rules.json";
 export const SPECULATION_RULES = JSON.stringify({
   prefetch: [{ source: "document", where: { href_matches: "/*" }, eagerness: "moderate" }],
 });
 
-export async function handleSiteRequest(request: Request, env: SiteWorkerEnv): Promise<Response> {
+/** Waits for background work when the platform provides a context; otherwise lets it run unawaited. */
+export type WaitContext = { waitUntil(promise: Promise<unknown>): void };
+
+function disabled(): Response {
+  return plain(403, "This site has been disabled.");
+}
+
+function notFound(): Response {
+  const response = plain(404, "Not found");
+  // Misses are cached briefly so a flood of bad paths does not become a flood of R2 reads.
+  response.headers.set("Cache-Control", "public, max-age=30");
+  return response;
+}
+
+export async function handleSiteRequest(request: Request, env: SiteWorkerEnv, ctx?: WaitContext, cache?: SiteCache): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     const response = plain(405, "Method not allowed");
     response.headers.set("Allow", "GET, HEAD");
     return response;
   }
   const url = new URL(request.url);
-  const siteId = await siteIdFor(env, url.hostname);
-  if (!siteId) return plain(404, "No site is published at this address.");
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  const record = HOSTNAME.test(host) ? await recordFor(env, host, cache) : null;
+  if (!record) return plain(404, "No site is published at this address.");
+  // Checked before any cached page, so a takedown wins over whatever is cached.
+  if (record.blocked) return disabled();
+  const { siteId, canonical } = record;
   // A site with an active custom domain lives there; its other addresses send visitors on, keeping path and query.
-  const canonical = await canonicalHostFor(env, siteId);
-  if (canonical && canonical !== url.hostname.toLowerCase().replace(/\.$/, "")) {
+  if (canonical && canonical !== host) {
     const response = plain(301, "");
     response.headers.set("Location", `https://${canonical}${url.pathname}${url.search}`);
     response.headers.set("Cache-Control", "public, max-age=300");
@@ -148,6 +220,13 @@ export async function handleSiteRequest(request: Request, env: SiteWorkerEnv): P
   const keys = candidateKeys(url.pathname);
   if (!keys) return plain(404, "Not found");
 
+  // The page cache is keyed by the GET URL without its query: a site's files never depend on it.
+  const pageKey = cache?.pages ? new Request(`https://${host}${url.pathname}`) : null;
+  if (pageKey && cache?.pages) {
+    const hit = await cache.pages.match(pageKey);
+    if (hit) return fromCache(request, hit);
+  }
+
   for (const key of keys) {
     const object = await env.SITES.get(`sites/${siteId}/${key}`);
     if (!object) continue;
@@ -165,11 +244,45 @@ export async function handleSiteRequest(request: Request, env: SiteWorkerEnv): P
       const link = object.customMetadata?.link;
       if (link && !/[\r\n]/.test(link)) headers.set("Link", link);
     }
+    if (pageKey && cache?.pages) {
+      // Store a full 200 copy whatever this request asked, then answer from it like any later hit.
+      const full = new Response(object.body, { headers });
+      const pages = cache.pages;
+      const [forCache, forVisitor] = full.body ? full.body.tee() : [null, null];
+      const store = pages.put(pageKey, new Response(forCache, { headers })).catch(() => undefined);
+      if (ctx) ctx.waitUntil(store);
+      if (request.method === "HEAD") void forVisitor?.cancel();
+      return fromCache(request, new Response(forVisitor, { headers }));
+    }
     if (request.headers.get("if-none-match") === object.httpEtag) return new Response(null, { status: 304, headers });
     return new Response(request.method === "HEAD" ? null : object.body, { headers });
   }
-  return plain(404, "Not found");
+  const miss = notFound();
+  if (pageKey && cache?.pages) {
+    const store = cache.pages.put(pageKey, miss.clone()).catch(() => undefined);
+    if (ctx) ctx.waitUntil(store);
+  }
+  return miss;
 }
 
-const worker = { fetch: handleSiteRequest };
+/** Turns a stored full copy of a file into the answer to this request: 304, HEAD, or the body. */
+function fromCache(request: Request, stored: Response): Response {
+  const etag = stored.headers.get("etag");
+  if (stored.status === 200 && etag && request.headers.get("if-none-match") === etag) {
+    return new Response(null, { status: 304, headers: stored.headers });
+  }
+  return request.method === "HEAD" ? new Response(null, { status: stored.status, headers: stored.headers }) : stored;
+}
+
+declare const caches: { default: CacheLike } | undefined;
+
+// One cache per isolate. `caches.default` exists only on the Workers runtime.
+let shared: SiteCache | undefined;
+
+const worker = {
+  fetch(request: Request, env: SiteWorkerEnv, ctx: WaitContext): Promise<Response> {
+    shared ??= createSiteCache(typeof caches !== "undefined" ? caches.default : null);
+    return handleSiteRequest(request, env, ctx, shared);
+  },
+};
 export default worker;
