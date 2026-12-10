@@ -50,7 +50,7 @@ jobs:
               # Docs-only: markdown, docs/, runbooks/, licence files.
               if echo "$files" | grep -qvE '(\.md$|^docs/|^runbooks/|^(LICENSE|NOTICE|CLA\.md|TRADEMARKS\.md|\.github/CODEOWNERS)$)'; then code=true; else code=false; fi
               # Theme budgets (Lighthouse) only matter when rendering changes.
-              if echo "$files" | grep -qE '^(themes/|lib/theme/|lib/page/|lib/publish/|scripts/theme-budgets|package(-lock)?\.json$|\.github/workflows/ci\.yml$)'; then theme=true; else theme=false; fi
+              if echo "$files" | grep -qE '^(themes/|themes\.lock\.json|lib/theme/|lib/page/|lib/publish/|scripts/theme-budgets|package(-lock)?\.json$|\.github/workflows/ci\.yml$)'; then theme=true; else theme=false; fi
             fi
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
@@ -101,6 +101,9 @@ jobs:
       # Byte budgets for every first-party theme and fixture page (#58).
       - if: success() || failure()
         run: npm run budgets
+      - if: success() || failure()
+        name: Bundled themes match themes.lock.json
+        run: npm run themes:check
       # Fails on critical advisories; see scripts/ci.mjs for why highs are reported only.
       - if: success() || failure()
         run: npm audit --audit-level=critical
