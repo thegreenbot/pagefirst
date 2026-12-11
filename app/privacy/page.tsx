@@ -1,24 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { SiteFooter } from "@/components/site-footer";
+import { MarketingShell } from "@/components/marketing/shell";
+import { canonicalUrl } from "@/lib/http/hosts";
 
-export const metadata: Metadata = {
-  title: "Privacy policy · Pagefirst",
-  description: "What Pagefirst stores about you and your Google Docs, and how Google user data is used.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: "Privacy policy · Pagefirst",
+    description: "What Pagefirst stores about you and your Google Docs, and how Google user data is used.",
+    alternates: { canonical: canonicalUrl("/privacy") },
+  };
+}
 
 const updated = "1 December 2026";
 
 export default function PrivacyPage() {
   return (
-    <>
+    <MarketingShell>
     <main className="mx-auto max-w-2xl px-6 py-12 leading-relaxed">
-      <p>
-        <Link href="/" className="underline">
-          Pagefirst
-        </Link>
-      </p>
-      <h1 className="mt-6 text-3xl font-semibold">Privacy policy</h1>
+      <h1 className="text-3xl font-semibold">Privacy policy</h1>
       <p className="mt-2 text-sm opacity-70">Last updated {updated}</p>
 
       <h2 className="mt-8 text-xl font-semibold">What Pagefirst is</h2>
@@ -114,7 +113,6 @@ export default function PrivacyPage() {
         .
       </p>
     </main>
-    <SiteFooter className="mt-8" />
-    </>
+    </MarketingShell>
   );
 }

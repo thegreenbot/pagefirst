@@ -1,9 +1,11 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { BrandLink } from "@/components/brand-link";
+import { AppHeader } from "@/components/app-header";
 import { DevPanel } from "@/components/dev-panel";
 import { SiteFooter } from "@/components/site-footer";
 import { devMockEnabled } from "@/lib/dev/mode";
+
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export const dynamic = "force-dynamic";
 
@@ -12,17 +14,7 @@ export default function DevPage() {
   if (!devMockEnabled()) notFound();
   return (
     <>
-      <header className="sticky top-0 z-10 border-b border-rule bg-paper/95">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-5 py-3">
-          <BrandLink />
-          <nav className="flex gap-4 text-sm text-ink-soft">
-            <Link href="/" className="shrink-0 hover:text-ink">
-              Pages
-            </Link>
-            <span className="shrink-0 text-ink">Dev panel</span>
-          </nav>
-        </div>
-      </header>
+      <AppHeader active="dev" />
       <main>
         <div className="mx-auto max-w-3xl px-5 pt-8">
           <h1 className="font-serif text-3xl tracking-tight text-ink">Dev panel</h1>

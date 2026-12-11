@@ -13,7 +13,7 @@ export const REQUIRED = [
 const SECRETS = ["google_client_secret", "r2_api_token"];
 const KNOWN = new Set([
   ...REQUIRED, ...SECRETS, "r2_location", "vercel_team", "git_ref", "neon_region",
-  "neon_pg_version", "audit_admin_emails",
+  "neon_pg_version", "audit_admin_emails", "marketing_domain",
 ]);
 
 /** Returns a list of problems; empty means the config is valid. */
@@ -37,6 +37,12 @@ export function checkInstance(config) {
   if (config.publish_domain && !is("publish_domain", host)) errors.push("publish_domain must be a lowercase domain");
   if (is("app_domain", host) && config.app_domain === config.publish_domain) {
     errors.push("app_domain and publish_domain must differ: the app hostname must not pass through the sites Worker");
+  }
+  if ("marketing_domain" in config && config.marketing_domain !== "" && !is("marketing_domain", host)) {
+    errors.push("marketing_domain must be empty or a lowercase hostname");
+  }
+  if (is("marketing_domain", host) && config.marketing_domain === config.app_domain) {
+    errors.push("marketing_domain and app_domain must differ");
   }
   if (config.cloudflare_account_id && !is("cloudflare_account_id", hex32)) errors.push("cloudflare_account_id must be 32 hex characters");
   if (config.cloudflare_zone_id && !is("cloudflare_zone_id", hex32)) errors.push("cloudflare_zone_id must be 32 hex characters");

@@ -22,8 +22,21 @@ async function expectChip(page: Page, name: string, enabled: boolean) {
   await expect(menu).toBeHidden();
 }
 
-test("sample mode: open a page, edit, commit and publish a preview", async ({ page }) => {
+test("the marketing home, pricing, and docs are on the same origin as the editor", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Google Doc");
+  await expect(page.getByRole("link", { name: "Open the editor" }).first()).toHaveAttribute("href", "/library");
+  await page.goto("/pricing");
+  await expect(page.getByRole("heading", { name: "Pricing" })).toBeVisible();
+  await expect(page.getByText("To be announced").first()).toBeVisible();
+  await expect(page.getByText(/\$\d/)).toHaveCount(0);
+  await page.goto("/docs");
+  await expect(page.getByRole("heading", { name: "Docs" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "MCP" })).toBeVisible();
+});
+
+test("sample mode: open a page, edit, commit and publish a preview", async ({ page }) => {
+  await page.goto("/library");
   await expect(page.getByRole("heading", { name: "Pages" })).toBeVisible();
   await expect(page.getByText("These are sample pages.")).toBeVisible();
 
@@ -66,7 +79,7 @@ test("the preview renders after a client-side navigation, when the page nonce ha
   page.on("console", (message) => {
     if (/Content Security Policy/i.test(message.text())) violations.push(message.text());
   });
-  await page.goto("/");
+  await page.goto("/library");
   // Opening a page from the list is a client-side navigation: the server renders
   // the editor with a new per-request nonce, but the browser enforces the first one.
   await page.locator('a[href="/edit/about"]').click();

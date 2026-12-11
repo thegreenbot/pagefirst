@@ -1,3 +1,4 @@
+import { assertCustomerHostAllowed } from "@/lib/publish/reserved-hosts";
 import { candidateKeys } from "@/lib/publish/site-worker";
 
 /**
@@ -104,6 +105,8 @@ export async function removeSiteFile(siteId: string, recorded: string): Promise<
 /** Points a hostname at a site. Only called after the app has checked who owns the site. */
 export async function putHost(hostname: string, siteId: string): Promise<void> {
   if (!SITE_ID.test(siteId)) throw new Error("Invalid site id");
+  // `app.<publish domain>` is the editor, not a customer site (#301).
+  assertCustomerHostAllowed(hostname);
   await send("PUT", hostObjectKey(hostname), { body: siteId, contentType: "text/plain; charset=utf-8" });
 }
 
@@ -115,6 +118,7 @@ export async function deleteHost(hostname: string): Promise<void> {
 /** Records which custom hostname a site prefers; its other addresses redirect there. */
 export async function putCanonicalHost(siteId: string, hostname: string): Promise<void> {
   if (!SITE_ID.test(siteId)) throw new Error("Invalid site id");
+  assertCustomerHostAllowed(hostname);
   hostObjectKey(hostname);
   await send("PUT", `canonical/${siteId}`, { body: hostname.toLowerCase(), contentType: "text/plain; charset=utf-8" });
 }

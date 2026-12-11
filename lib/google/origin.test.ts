@@ -109,9 +109,9 @@ test("route redirects stay on the vercel.app host that was asked", async () => {
     await withEnvAsync("GOOGLE_CLIENT_SECRET", undefined, async () => {
       await withEnvAsync("APP_URL", undefined, async () => {
         const response = await startGoogle(vercel);
-        assert.equal(response.headers.get("location"), `${PREVIEW}/?google=unconfigured`);
+        assert.equal(response.headers.get("location"), `${PREVIEW}/library?google=unconfigured`);
         const localResponse = await startGoogle(local);
-        assert.equal(localResponse.headers.get("location"), "http://localhost:3847/?google=unconfigured");
+        assert.equal(localResponse.headers.get("location"), "http://localhost:3847/library?google=unconfigured");
       });
     });
   });

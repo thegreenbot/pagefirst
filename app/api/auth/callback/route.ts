@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createSession, saveGrant } from "@/lib/auth/server-sessions";
+import { editorEntryUrl, editorHomePath } from "@/lib/http/hosts";
 import { oauthOrigin } from "@/lib/google/origin";
 import { exchangeCode } from "@/lib/google/oauth";
 import { fetchGoogleIdentity } from "@/lib/google/userinfo";
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest) {
   const origin = oauthOrigin(request);
   const fail = async () => {
     await clearPkce();
-    return NextResponse.redirect(new URL("/?google=error", origin));
+    return NextResponse.redirect(editorEntryUrl(origin, "error"));
   };
 
   const code = request.nextUrl.searchParams.get("code");
@@ -35,7 +36,7 @@ export async function GET(request: NextRequest) {
       await auditRequest(request, { event: "auth.sign_in", outcome: "ok", actorSub: null, status: 302 });
     }
     await clearPkce();
-    return NextResponse.redirect(new URL((await takeReturnTo()) ?? "/", origin));
+    return NextResponse.redirect(new URL((await takeReturnTo()) ?? editorHomePath(new URL(origin).hostname), origin));
   } catch {
     return fail();
   }

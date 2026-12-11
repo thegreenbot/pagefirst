@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
@@ -9,9 +10,12 @@ import { ServiceError } from "@/lib/service/context";
 import { getPage } from "@/lib/store";
 import type { PagePayload } from "@/lib/page/types";
 import { availableThemes, renderContextFor, siteForOwner } from "@/lib/site/theme-config";
+import { editorHomeHref } from "@/lib/http/request-surface";
 import { getSessionSub } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function EditPage({
   params,
@@ -42,6 +46,7 @@ export default async function EditPage({
     ? resolveDevTheme({ name: devJar.get(DEV_THEME_COOKIE)?.value ?? null, template: devJar.get(DEV_TEMPLATE_COOKIE)?.value ?? null })
     : null;
   const drift = payload.changedInDoc;
+  const homeHref = await editorHomeHref();
   return (
     <>
       <PageEditor
@@ -63,12 +68,14 @@ export default async function EditPage({
         themes={themes}
         nonce={nonce}
         drift={drift ?? null}
+        homeHref={homeHref}
       />
     </>
   );
 }
 
-function CannotOpen({ code, detail }: { code: string; detail: string }) {
+async function CannotOpen({ code, detail }: { code: string; detail: string }) {
+  const homeHref = await editorHomeHref();
   return (
     <main className="mx-auto max-w-2xl px-5 py-24">
       <h1 className="font-serif text-3xl tracking-tight text-ink">Pagefirst can&apos;t open this Doc</h1>
@@ -78,7 +85,7 @@ function CannotOpen({ code, detail }: { code: string; detail: string }) {
       <p className="mt-4 text-sm text-ink-soft">
         Google said: {detail} ({code})
       </p>
-      <Link href="/" className="mt-8 inline-block border border-ink px-4 py-2 text-sm text-ink">
+      <Link href={homeHref} className="mt-8 inline-block border border-ink px-4 py-2 text-sm text-ink">
         Back to pages
       </Link>
     </main>
