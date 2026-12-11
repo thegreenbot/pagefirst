@@ -97,6 +97,17 @@ export function trustedRepository(): string {
   return process.env.THEME_REGISTRY_TRUSTED_REPOSITORY || "thegreenbot/pagefirst";
 }
 
+/** Each first-party theme is published from its own repository. */
+const FIRST_PARTY_REPOSITORIES: Record<string, string> = {
+  "@pagefirst/default": "thegreenbot/pagefirst-theme-default",
+  "@pagefirst/editorial": "thegreenbot/pagefirst-theme-editorial",
+};
+
+/** The repository a first-party theme name must be published from; other @pagefirst names use the trusted repository. */
+export function firstPartyRepository(name: string): string {
+  return FIRST_PARTY_REPOSITORIES[name] ?? trustedRepository();
+}
+
 /** The scope and directory of a public theme name: `@scope/dir`. */
 export function splitName(name: string): { scope: string; dir: string } | null {
   const match = /^@([a-z0-9][a-z0-9-]*)\/([a-z0-9-]+)$/.exec(name);

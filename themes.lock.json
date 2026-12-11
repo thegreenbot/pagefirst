@@ -1,0 +1,14 @@
+{
+  "themes": {
+    "default": {
+      "repository": "thegreenbot/pagefirst-theme-default",
+      "commit": "dee38416d098e1cb0979abf0983d850411cbbec1",
+      "integrity": "sha256-on80vQ4tw/ERSTUY308i1d/rPRNshHyCgL0NHqrZuvk="
+    },
+    "editorial": {
+      "repository": "thegreenbot/pagefirst-theme-editorial",
+      "commit": "e70a31fddb2fad8358e4c06571db2f7632cb674e",
+      "integrity": "sha256-m+AE+VlRbOCDw/E2HVLx4As5OhUAUYMI7U2HUVkYR0w="
+    }
+  }
+}

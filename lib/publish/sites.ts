@@ -2,6 +2,7 @@ import { createHash, randomInt } from "node:crypto";
 import { databaseConfigured, query } from "@/lib/db/client";
 import { isReservedPublishLabel } from "@/lib/publish/reserved-hosts";
 import { deleteSitePage, putHost, putSiteAsset, putSitePage, r2Configured, siteObjectKey } from "@/lib/publish/r2";
+import { pageUrl, purgeUrls } from "@/lib/publish/purge";
 import { siteForOwner } from "@/lib/site/theme-config";
 
 /**
@@ -109,8 +110,9 @@ export async function publishToSite(siteId: string, pagePath: string, page: Site
   }
   const link = (page.preloads ?? []).join(", ");
   await put(siteObjectKey(siteId, pagePath), digest(page.html, page.csp, link), () => putSitePage(siteId, pagePath, page.html, page.csp, link));
-  const path = pagePath.replace(/^\/+/, "");
-  return { siteId, url: `https://${hostname}/${path === "index" ? "" : path}`, uploaded };
+  // A republished page replaces what the edge cache holds for it.
+  if (uploaded > 0) await purgeUrls([pageUrl(hostname, pagePath)]);
+  return { siteId, url: pageUrl(hostname, pagePath), uploaded };
 }
 
 async function forgetPageFile(siteId: string, path: string): Promise<void> {
@@ -124,6 +126,7 @@ export async function unpublishFromSite(siteId: string, fileId: string): Promise
   if (!row) return false;
   await forgetPageFile(siteId, row.path);
   await query("DELETE FROM site_pages WHERE site_id = $1 AND file_id = $2", [siteId, fileId]);
+  await purgeUrls([pageUrl(await siteHostname(siteId), row.path)]);
   return true;
 }
 
@@ -134,4 +137,5 @@ export async function retireMovedPath(siteId: string, fileId: string, newPath: s
   const [other] = await query("SELECT 1 FROM site_pages WHERE site_id = $1 AND path = $2 AND file_id <> $3", [siteId, row.path, fileId]);
   if (other) return;
   await forgetPageFile(siteId, row.path);
+  await purgeUrls([pageUrl(await siteHostname(siteId), row.path)]);
 }
