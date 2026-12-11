@@ -9,11 +9,15 @@ workers_dev = false
 binding = "SITES"
 bucket_name = "pagefirst-sites"
 
-# Every site subdomain of the publish domain. The apex is not part of this
-# wildcard. app.pagefirst.io is the editor on Vercel: its DNS record must be
-# a more specific CNAME to cname.vercel-dns.com, DNS-only (not proxied), so
-# it wins over this route. The Worker also refuses the label "app".
-routes = [{ pattern = "*.pagefirst.io/*", zone_name = "pagefirst.io" }]
+# Customer sites on the publish-domain wildcard. The apex can also serve the
+# dogfooded marketing tenant once DNS points here and hosts/pagefirst.io is
+# written. app.pagefirst.io stays a more specific DNS-only CNAME to Vercel.
+# The Worker refuses the label "app".
+routes = [
+  { pattern = "pagefirst.io/*", zone_name = "pagefirst.io" },
+  { pattern = "www.pagefirst.io/*", zone_name = "pagefirst.io" },
+  { pattern = "*.pagefirst.io/*", zone_name = "pagefirst.io" },
+]
 
 [vars]
 PUBLISH_DOMAIN = "pagefirst.io"

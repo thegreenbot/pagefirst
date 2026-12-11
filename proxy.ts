@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { decideHostRoute } from "@/lib/http/host-routing";
 import { checkMutation } from "@/lib/http/csrf";
 import { appContentSecurityPolicy, createNonce } from "@/lib/http/headers";
+import { isMarketingPagePath, isMarketingSitePath } from "@/lib/marketing/site";
 
 const ROBOTS = "noindex, nofollow";
 
@@ -9,6 +10,9 @@ const ROBOTS = "noindex, nofollow";
  * Host split (#301), then the same API and CSP checks as before.
  * Marketing and the editor share this deployment. Localhost and `*.vercel.app`
  * are one origin, so this function does not redirect them at another host.
+ *
+ * Marketing home/pricing/docs are the dogfooded published tenant: rewrite to the
+ * Node handler that serves them through the site-worker path.
  */
 export function proxy(request: NextRequest) {
   const decision = decideHostRoute({
@@ -23,6 +27,17 @@ export function proxy(request: NextRequest) {
 
   const { pathname } = request.nextUrl;
   const surfaceHeader = decision.surface;
+
+  if (surfaceHeader !== "app" && isMarketingSitePath(pathname) && (isMarketingPagePath(pathname) || pathname.startsWith("/assets/"))) {
+    const rewrite = request.nextUrl.clone();
+    rewrite.pathname = "/api/internal/marketing-site";
+    rewrite.search = "";
+    rewrite.searchParams.set("path", isMarketingPagePath(pathname) ? pathname : "/");
+    if (pathname.startsWith("/assets/")) rewrite.searchParams.set("asset", pathname);
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.set("x-pagefirst-surface", surfaceHeader);
+    return NextResponse.rewrite(rewrite, { request: { headers: requestHeaders } });
+  }
 
   if (pathname.startsWith("/api/")) {
     const verdict = checkMutation(request, pathname);

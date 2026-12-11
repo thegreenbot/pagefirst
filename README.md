@@ -11,7 +11,7 @@ npm install
 npm run dev:mock
 ```
 
-That runs [`scripts/dev-mock.mjs`](scripts/dev-mock.mjs), which sets `PAGEFIRST_DEV_MOCK=1` and starts Next.js on [http://127.0.0.1:3847](http://127.0.0.1:3847). Local dev is one origin: [http://127.0.0.1:3847/](http://127.0.0.1:3847/) is the marketing page, and [http://127.0.0.1:3847/library](http://127.0.0.1:3847/library) is the page library. A banner marks the session as a local mock; the library lists seeded Docs (bundled theme fixtures for `default` and `editorial`, plus edge cases such as columns, images, long text, empty, many sections, RTL, marks/links, pending suggestions, and drift). Open [http://127.0.0.1:3847/dev](http://127.0.0.1:3847/dev) for the mock-only fault panel.
+That runs [`scripts/dev-mock.mjs`](scripts/dev-mock.mjs), which sets `PAGEFIRST_DEV_MOCK=1` and starts Next.js on [http://127.0.0.1:3847](http://127.0.0.1:3847). Local dev is one origin: [http://127.0.0.1:3847/](http://127.0.0.1:3847/) is the **published marketing tenant** (home, pricing, docs as Page First pages served through the site-worker path), and [http://127.0.0.1:3847/library](http://127.0.0.1:3847/library) is the page library. A banner marks the session as a local mock; the library lists the marketing pages plus seeded Docs (bundled theme fixtures for `default` and `editorial`, plus edge cases such as columns, images, long text, empty, many sections, RTL, marks/links, pending suggestions, and drift). Open [http://127.0.0.1:3847/dev](http://127.0.0.1:3847/dev) for the mock-only fault panel.
 
 ```bash
 npm run dev:mock -- --reset   # delete .pagefirst-dev/ before boot (clears persisted mock state)
@@ -102,11 +102,11 @@ The hosted site is one Vercel project with two hostnames. The proxy reads the re
 
 | Host | What it serves |
 | --- | --- |
-| `pagefirst.io` | Marketing only: `/`, `/pricing`, `/docs`, plus `/privacy` and `/terms`. |
+| `pagefirst.io` | The dogfooded marketing **site** (`site_pagefirst`): `/`, `/pricing`, `/docs` as published pages via the site-worker pipeline, plus Next `/privacy` and `/terms` for OAuth legal URLs. |
 | `app.pagefirst.io` | The editor: the page library at `/`, `/edit/…`, `/orgs`, `/site/speed`, `/admin`, `/plan`, `/published/…`, and the editor APIs (`/api/auth`, `/api/v1`, `/api/mcp`, OAuth). |
-| `127.0.0.1:3847`, `*.vercel.app`, or any host when the two origins are not different | Both. `/` is marketing and the library is `/library`. Editor paths stay `/edit/…`. |
+| `127.0.0.1:3847`, `*.vercel.app`, or any host when the two origins are not different | Both. `/` is the published marketing site and the library is `/library`. Editor paths stay `/edit/…`. |
 
-An editor path on the apex redirects (308) to the same path on the app host. A marketing path on the app host redirects to the apex. The app host's `/` is the library, so it stays. OAuth errors (`?google=`) land on that library. Session cookies stay host-only (`__Host-pf_session` on https) and are set on the app host. Marketing pages do not read them. Published customer sites stay on `PUBLISH_DOMAIN` and are not part of this split. `app` is a reserved label under that domain so a customer site cannot claim `app.pagefirst.io`.
+An editor path on the apex redirects (308) to the same path on the app host. A marketing path on the app host redirects to the apex. The app host's `/` is the library, so it stays. OAuth errors (`?google=`) land on that library. Session cookies stay host-only (`__Host-pf_session` on https) and are set on the app host. The marketing site does not read them. Other customer sites stay on `PUBLISH_DOMAIN` labels; `app` is reserved so a customer cannot claim `app.pagefirst.io`. Operator bootstrap: `publishMarketingSite()` in `lib/marketing/publish.ts` writes the marketing pages and `hosts/<marketing-host>` records when R2 is configured.
 
 Set them in the server environment. This repository does not include values for them.
 

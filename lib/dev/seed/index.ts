@@ -1,4 +1,5 @@
 import type { MockDocs } from "@/lib/dev/mock-docs";
+import { marketingPages } from "@/lib/marketing/pages";
 import { columnsLayoutSeed } from "./columns-layout";
 import { driftSeed } from "./drift";
 import { emptySeed } from "./empty";
@@ -14,11 +15,22 @@ import type { SeedSpec } from "./types";
 
 /**
  * Mock page library for `npm run dev:mock` (#264). Theme fixtures plus hand-made
- * edge cases. Each case is its own file under `lib/dev/seed/`.
+ * edge cases. Each case is its own file under `lib/dev/seed/`. The platform
+ * marketing tenant pages are included so the first site is editable in-app.
  */
 
 export function seedSpecs(): SeedSpec[] {
+  const marketing: SeedSpec[] = marketingPages().map((page) => ({
+    page: {
+      ...page,
+      metadata: {
+        ...page.metadata,
+        title: `${page.metadata.title ?? page.path} (marketing)`,
+      },
+    },
+  }));
   return [
+    ...marketing,
     ...themeFixtureSeeds(),
     columnsLayoutSeed(),
     imagesSeed(),

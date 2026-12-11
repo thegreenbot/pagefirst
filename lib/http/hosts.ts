@@ -39,7 +39,7 @@ const SHARED_EXACT = new Set([
   "/robots.txt",
   "/sitemap.xml",
 ]);
-const SHARED_PREFIXES = ["/_next/", "/_vercel/", "/brand/"];
+const SHARED_PREFIXES = ["/_next/", "/_vercel/", "/brand/", "/assets/"];
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "::1"]);
 

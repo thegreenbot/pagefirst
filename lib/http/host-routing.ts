@@ -1,15 +1,16 @@
 /**
  * Where a request goes (#301). Pure, so the proxy and the tests share it.
  *
- * Split hosts (production): the apex serves `/`, `/pricing`, `/docs`,
- * `/privacy`, and `/terms`. Every other path 308s to the same path on the
- * app host. Marketing paths on the app host 308 back to the apex. The app
- * host's `/` is the page library, so it is not sent to the apex.
- * `/?google=…` (OAuth failure) is sent to that library.
+ * Split hosts (production): the apex serves the dogfooded marketing site
+ * (`/`, `/pricing`, `/docs` via the site-worker path) plus `/privacy` and
+ * `/terms`. Every other path 308s to the same path on the app host. Marketing
+ * paths on the app host 308 back to the apex. The app host's `/` is the page
+ * library, so it is not sent to the apex. `/?google=…` (OAuth failure) is
+ * sent to that library.
  *
  * One host (local, `dev:mock`, `*.vercel.app`, or no split configured):
- * nothing redirects across hosts. `/` is the marketing page and the library
- * is `/library`, which is the single-host stand-in for the app host's `/`.
+ * nothing redirects across hosts. `/` is the published marketing site and the
+ * library is `/library`, which is the single-host stand-in for the app host's `/`.
  */
 
 import {
