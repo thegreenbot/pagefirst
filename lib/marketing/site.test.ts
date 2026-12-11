@@ -32,3 +32,10 @@ test("marketing pages render and serve through the site worker", async () => {
   const host = await env.SITES.get("hosts/127.0.0.1");
   assert.equal(host && (await host.text()), MARKETING_SITE_ID);
 });
+
+test("unknown asset keys fall through so preview images are not claimed", async () => {
+  resetMarketingBucket();
+  const { serveMarketingSite } = await import("./serve");
+  const miss = await serveMarketingSite(new Request("https://127.0.0.1/assets/img/deadbeefdeadbeef-640.webp"));
+  assert.equal(miss, null);
+});

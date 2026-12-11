@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { decideHostRoute } from "@/lib/http/host-routing";
 import { checkMutation } from "@/lib/http/csrf";
 import { appContentSecurityPolicy, createNonce } from "@/lib/http/headers";
-import { isMarketingPagePath, isMarketingSitePath } from "@/lib/marketing/site";
+import { isMarketingPagePath } from "@/lib/marketing/site";
 
 const ROBOTS = "noindex, nofollow";
 
@@ -12,7 +12,9 @@ const ROBOTS = "noindex, nofollow";
  * are one origin, so this function does not redirect them at another host.
  *
  * Marketing home/pricing/docs are the dogfooded published tenant: rewrite to the
- * Node handler that serves them through the site-worker path.
+ * Node handler that serves them through the site-worker path. Content-addressed
+ * `/assets/*` stay on the Next asset routes (which try the marketing bucket
+ * first) so published preview images are not swallowed on one-origin hosts.
  */
 export function proxy(request: NextRequest) {
   const decision = decideHostRoute({
@@ -28,12 +30,11 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const surfaceHeader = decision.surface;
 
-  if (surfaceHeader !== "app" && isMarketingSitePath(pathname) && (isMarketingPagePath(pathname) || pathname.startsWith("/assets/"))) {
+  if (surfaceHeader !== "app" && isMarketingPagePath(pathname)) {
     const rewrite = request.nextUrl.clone();
     rewrite.pathname = "/api/internal/marketing-site";
     rewrite.search = "";
-    rewrite.searchParams.set("path", isMarketingPagePath(pathname) ? pathname : "/");
-    if (pathname.startsWith("/assets/")) rewrite.searchParams.set("asset", pathname);
+    rewrite.searchParams.set("path", pathname);
     const requestHeaders = new Headers(request.headers);
     requestHeaders.set("x-pagefirst-surface", surfaceHeader);
     return NextResponse.rewrite(rewrite, { request: { headers: requestHeaders } });
