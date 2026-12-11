@@ -32,6 +32,14 @@ const FEATURE_NAMES: Record<Feature, string> = {
   customDomains: "Custom domains",
 };
 
+export function featureLabel(feature: Feature): string {
+  return FEATURE_NAMES[feature];
+}
+
+export function planTitle(plan: Plan): string {
+  return plan.slice(0, 1).toUpperCase() + plan.slice(1);
+}
+
 export function isPlan(value: unknown): value is Plan {
   return typeof value === "string" && (PLANS as readonly string[]).includes(value);
 }

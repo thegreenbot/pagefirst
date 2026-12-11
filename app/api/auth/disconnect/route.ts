@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { revokeAllCredentials } from "@/lib/auth/revoke";
 import { disconnectGoogle } from "@/lib/auth/server-sessions";
+import { editorEntryUrl } from "@/lib/http/hosts";
 import { oauthOrigin } from "@/lib/google/origin";
 import { auditRequest } from "@/lib/audit-request";
 import { clearSessionCookies, getSessionSub } from "@/lib/session";
@@ -15,5 +16,5 @@ export async function POST(request: NextRequest) {
   }
   await clearSessionCookies();
   await auditRequest(request, { event: "auth.token_revoked", outcome: "ok", actorSub: sub, status: 303 });
-  return NextResponse.redirect(new URL("/", oauthOrigin(request)), 303);
+  return NextResponse.redirect(editorEntryUrl(oauthOrigin(request)), 303);
 }

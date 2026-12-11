@@ -1,7 +1,7 @@
 /**
  * The Cloudflare Worker that serves every published site from one R2 bucket
- * (#94). It imports nothing from the app, so `worker/index.ts` can bundle it
- * alone. Layout in the bucket:
+ * (#94). It imports only the reserved-host check, which has no app runtime,
+ * so `worker/index.ts` can still bundle it alone. Layout in the bucket:
  *
  *   hosts/<hostname>          → the siteId that hostname serves (text)
  *   canonical/<siteId>        → the custom hostname that site prefers (text); other hosts redirect to it
@@ -9,7 +9,10 @@
  *
  * A request maps hostname → siteId → file. Nothing a visitor sends can name
  * another site's folder: the siteId only ever comes from the hosts/ record.
+ * The label `app` under PUBLISH_DOMAIN is refused: that hostname is the editor.
  */
+
+import { isReservedCustomerHost } from "./reserved-hosts";
 
 export type R2ObjectBody = {
   body: ReadableStream | null;
@@ -25,6 +28,9 @@ export type R2BucketLike = {
 
 export type SiteWorkerEnv = {
   SITES: R2BucketLike;
+  /** When set, a reserved label under this domain (always `app`) is never a customer site. */
+  PUBLISH_DOMAIN?: string;
+  RESERVED_LABELS?: string;
   /** Optional Workers Rate Limiting binding: a burst guard per site, per data center. */
   BURST?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 };
@@ -208,6 +214,10 @@ export async function handleSiteRequest(request: Request, env: SiteWorkerEnv, ct
     return response;
   }
   const url = new URL(request.url);
+  // `app.<publish domain>` is the editor on Vercel. A host record must not serve it (#301).
+  if (isReservedCustomerHost(url.hostname, { PUBLISH_DOMAIN: env.PUBLISH_DOMAIN, RESERVED_LABELS: env.RESERVED_LABELS })) {
+    return plain(404, "No site is published at this address.");
+  }
   const host = url.hostname.toLowerCase().replace(/\.$/, "");
   const record = HOSTNAME.test(host) ? await recordFor(env, host, cache) : null;
   if (!record) return plain(404, "No site is published at this address.");

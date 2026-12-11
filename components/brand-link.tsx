@@ -1,10 +1,13 @@
 import Link from "next/link";
 
-/** Site-chrome brand mark + wordmark for light paper headers. */
-export function BrandLink({ className = "" }: { className?: string }) {
+/**
+ * Editor wordmark. Defaults to `/library`, which the app host redirects to `/`
+ * and a single-host deploy serves as the page list.
+ */
+export function BrandLink({ href = "/library", className = "" }: { href?: string; className?: string }) {
   return (
     <Link
-      href="/"
+      href={href}
       className={`inline-flex shrink-0 items-center gap-2 text-ink ${className}`.trim()}
     >
       {/* Transparent mark so the paper background shows through the cutout "1". */}

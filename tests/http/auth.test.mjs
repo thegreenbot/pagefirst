@@ -44,7 +44,7 @@ describe("Google OAuth routes", () => {
       headers: { cookie: cookieHeader(jar) },
     });
     assert.equal(res.status, 307);
-    assert.equal(new URL(res.headers.get("location")).pathname, "/");
+    assert.equal(new URL(res.headers.get("location")).pathname, "/library");
     assert.equal(new URL(res.headers.get("location")).search, "");
     const set = cookiesFrom(res);
     assert.equal(set.pf_access, "fake-token");

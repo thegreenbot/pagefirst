@@ -29,7 +29,7 @@ async function call(url: string, method: string, body?: unknown): Promise<{ ok: 
   return { ok: response.ok, data: (await response.json().catch(() => ({}))) as Record<string, unknown> };
 }
 
-export function AdminThemes() {
+export function AdminThemes({ homeHref = "/library" }: { homeHref?: string }) {
   const [publishers, setPublishers] = useState<Publisher[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [status, setStatus] = useState<"pending" | "all">("pending");
@@ -73,7 +73,7 @@ export function AdminThemes() {
 
   return (
     <main className="mx-auto max-w-5xl px-5 py-14">
-      <Link href="/" className="text-sm text-ink-soft underline underline-offset-2">
+      <Link href={homeHref} className="text-sm text-ink-soft underline underline-offset-2">
         Back to pages
       </Link>
       <h1 className="mt-4 font-serif text-4xl tracking-tight text-ink">Theme publishers</h1>

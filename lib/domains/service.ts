@@ -3,6 +3,7 @@ import { recordAudit } from "@/lib/audit";
 import { query } from "@/lib/db/client";
 import { redact } from "@/lib/log";
 import { deleteCanonicalHost, deleteHost, listHostRecords, putCanonicalHost, putHost } from "@/lib/publish/r2";
+import { reservedCustomHosts } from "@/lib/publish/reserved-hosts";
 import { publishDomain } from "@/lib/publish/sites";
 import { planForSite, requireFeature, siteAllows } from "@/lib/tenant/orgs";
 import { featureAllowed } from "@/lib/tenant/plans";
@@ -61,7 +62,7 @@ export function defaultDeps(): DomainDeps {
       canonical: (siteId, hostname) => (hostname ? putCanonicalHost(siteId, hostname) : deleteCanonicalHost(siteId)),
     },
     limits: DEFAULT_LIMITS,
-    reserved: (process.env.RESERVED_DOMAINS ?? "").split(",").map((host) => host.trim()).filter(Boolean),
+    reserved: reservedCustomHosts(),
   };
 }
 

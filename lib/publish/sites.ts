@@ -1,5 +1,6 @@
 import { createHash, randomInt } from "node:crypto";
 import { databaseConfigured, query } from "@/lib/db/client";
+import { isReservedPublishLabel } from "@/lib/publish/reserved-hosts";
 import { deleteSitePage, putHost, putSiteAsset, putSitePage, r2Configured, siteObjectKey } from "@/lib/publish/r2";
 import { pageUrl, purgeUrls } from "@/lib/publish/purge";
 import { siteForOwner } from "@/lib/site/theme-config";
@@ -36,7 +37,10 @@ export async function siteHostname(siteId: string): Promise<string> {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const [current] = await query<{ subdomain: string | null }>("SELECT subdomain FROM sites WHERE id = $1", [siteId]);
     if (!current) throw new Error("Site not found");
-    if (current.subdomain) return `${current.subdomain}.${domain}`;
+    if (current.subdomain) {
+      if (isReservedPublishLabel(current.subdomain)) throw new Error("That site address is reserved.");
+      return `${current.subdomain}.${domain}`;
+    }
     try {
       await query("UPDATE sites SET subdomain = $2 WHERE id = $1 AND subdomain IS NULL", [siteId, newLabel()]);
     } catch (error) {

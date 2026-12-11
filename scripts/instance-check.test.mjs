@@ -30,6 +30,13 @@ test("app and publish domains must differ", () => {
   assert.ok(checkInstance({ ...c, publish_domain: c.app_domain }).some((e) => e.includes("must differ")));
 });
 
+test("marketing_domain is optional and must not be the editor host", () => {
+  const c = example();
+  assert.deepEqual(checkInstance({ ...c, marketing_domain: "pagefirst.io" }), []);
+  assert.ok(checkInstance({ ...c, marketing_domain: c.app_domain }).some((e) => e.includes("marketing_domain")));
+  assert.ok(checkInstance({ ...c, marketing_domain: "NOT A HOST" }).some((e) => e.includes("marketing_domain")));
+});
+
 test("non-objects are rejected", () => {
   assert.deepEqual(checkInstance([]), ["config must be a JSON object"]);
 });

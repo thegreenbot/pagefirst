@@ -25,7 +25,7 @@ test("rejects malformed input", () => {
 });
 
 test("rejects the publish domain, reserved hosts, internal names and public suffixes", () => {
-  const bad = ["pagefirst.io", "mine.pagefirst.io", "a.b.pagefirst.io", "PAGEFIRST.IO", "app.pagefirst.com", "x.app.pagefirst.com", "localhost.localdomain", "printer.local", "api.internal", "foo.test", "co.uk", "com.au"];
+  const bad = ["pagefirst.io", "mine.pagefirst.io", "app.pagefirst.io", "a.b.pagefirst.io", "PAGEFIRST.IO", "app.pagefirst.com", "x.app.pagefirst.com", "localhost.localdomain", "printer.local", "api.internal", "foo.test", "co.uk", "com.au"];
   for (const input of bad) assert.equal(normalizeHostname(input, rules).ok, false, input);
 });
 
