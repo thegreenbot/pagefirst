@@ -52,6 +52,7 @@ next-env.d.ts
 # playwright
 /test-results/
 /playwright-report/
+/playwright-report-mock/
 /blob-report/
 
 # local dev-mock state (#265, #268)
