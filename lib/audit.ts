@@ -17,6 +17,7 @@ export type AuditEventName =
   | "page.commit"
   | "page.import"
   | "page.publish"
+  | "page.unpublish"
   | "job.started"
   | "page.presentation"
   | "site.theme.update"
@@ -28,6 +29,10 @@ export type AuditEventName =
   | "registry.submit"
   | "admin.theme_publisher"
   | "admin.theme_review"
+  | "admin.site_block"
+  | "admin.site_unblock"
+  | "site.throttled"
+  | "site.unthrottled"
   | "media.upload"
   | "site.domain.added"
   | "site.domain.activated"
@@ -55,6 +60,7 @@ export type AuditEventName =
   | "org.invite.cancelled"
   | "job.started"
   | "job.completed"
+  | "job.cancelled"
   | "request.denied";
 
 export type AuditEvent = {

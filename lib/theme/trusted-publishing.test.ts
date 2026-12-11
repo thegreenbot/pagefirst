@@ -13,6 +13,7 @@ import { archiveIntegrity, packTheme } from "./tarball";
 import {
   checkAttestation,
   checkPublisher,
+  firstPartyRepository,
   clearJwksCache,
   OIDC_AUDIENCE,
   OIDC_ISSUER,
@@ -34,17 +35,20 @@ function jwt(claims: Partial<OidcClaims> & Record<string, unknown>, { key = rsa.
 
 const TAG = "refs/tags/theme-editorial-v1.0.0";
 const now = Math.floor(Date.now() / 1000);
+/** First-party themes publish from their own repository. */
+const EDITORIAL_REPO = firstPartyRepository("@pagefirst/editorial");
+
 const goodClaims: OidcClaims = {
   iss: OIDC_ISSUER,
   aud: OIDC_AUDIENCE,
   exp: now + 300,
   nbf: now - 10,
-  repository: "thegreenbot/pagefirst",
+  repository: EDITORIAL_REPO,
   ref: TAG,
   ref_type: "tag",
   sha: "0123456789abcdef0123456789abcdef01234567",
   event_name: "push",
-  job_workflow_ref: `thegreenbot/pagefirst/.github/workflows/theme-publish.yml@${TAG}`,
+  job_workflow_ref: `${EDITORIAL_REPO}/.github/workflows/theme-publish.yml@${TAG}`,
   run_id: "42",
 };
 
@@ -53,7 +57,7 @@ describe("GitHub OIDC tokens (#64)", () => {
 
   test("a token signed by GitHub's key with the registry audience verifies", async () => {
     const claims = await verifyOidcToken(jwt(goodClaims), jwks);
-    assert.equal(claims.repository, "thegreenbot/pagefirst");
+    assert.equal(claims.repository, EDITORIAL_REPO);
   });
 
   const bad: [string, () => string, RegExp][] = [
@@ -87,19 +91,28 @@ describe("GitHub OIDC tokens (#64)", () => {
 
 describe("who may publish (#64)", () => {
   test("the publish workflow on the version's tag in the trusted repository", () => {
-    assert.doesNotThrow(() => checkPublisher(goodClaims, "@pagefirst/editorial", "1.0.0"));
+    assert.doesNotThrow(() => checkPublisher(goodClaims, "@pagefirst/editorial", "1.0.0", EDITORIAL_REPO));
   });
 
   const refused: [string, Partial<OidcClaims>, string, RegExp][] = [
-    ["a fork", { repository: "someone/pagefirst" }, "1.0.0", /Only thegreenbot\/pagefirst/],
+    ["a fork", { repository: "someone/pagefirst" }, "1.0.0", /Only thegreenbot\/pagefirst-theme-editorial/],
     ["a branch push", { ref: "refs/heads/main", ref_type: "branch" }, "1.0.0", /tag theme-editorial-v1.0.0/],
     ["another version's tag", {}, "1.0.1", /tag theme-editorial-v1.0.1/],
     ["a pull request run", { event_name: "pull_request" }, "1.0.0", /must be published from a push/],
-    ["another workflow", { job_workflow_ref: `thegreenbot/pagefirst/.github/workflows/ci.yml@${TAG}` }, "1.0.0", /theme-publish.yml/],
+    ["another workflow", { job_workflow_ref: `${EDITORIAL_REPO}/.github/workflows/ci.yml@${TAG}` }, "1.0.0", /theme-publish.yml/],
   ];
   for (const [what, change, version, error] of refused) {
-    test(`refuses ${what}`, () => assert.throws(() => checkPublisher({ ...goodClaims, ...change }, "@pagefirst/editorial", version), error));
+    test(`refuses ${what}`, () => assert.throws(() => checkPublisher({ ...goodClaims, ...change }, "@pagefirst/editorial", version, EDITORIAL_REPO), error));
   }
+
+  test("each first-party theme is published from its own repository", () => {
+    assert.equal(EDITORIAL_REPO, "thegreenbot/pagefirst-theme-editorial");
+    assert.equal(firstPartyRepository("@pagefirst/default"), "thegreenbot/pagefirst-theme-default");
+    assert.equal(firstPartyRepository("@pagefirst/other"), "thegreenbot/pagefirst");
+    // The monorepo can no longer publish them.
+    const monorepo = { ...goodClaims, repository: "thegreenbot/pagefirst", job_workflow_ref: `thegreenbot/pagefirst/.github/workflows/theme-publish.yml@${TAG}` };
+    assert.throws(() => checkPublisher(monorepo, "@pagefirst/editorial", "1.0.0", EDITORIAL_REPO), /Only thegreenbot\/pagefirst-theme-editorial/);
+  });
 
   test("refuses a theme outside @pagefirst", () => {
     assert.throws(() => checkPublisher(goodClaims, "@someone/theme", "1.0.0"), /only invited publishers/);
@@ -130,7 +143,7 @@ function attestation(dir: string, subject: Uint8Array, san: string) {
   };
 }
 
-const IDENTITY = `https://github.com/thegreenbot/pagefirst/.github/workflows/theme-publish.yml@${TAG}`;
+const IDENTITY = `https://github.com/${EDITORIAL_REPO}/.github/workflows/theme-publish.yml@${TAG}`;
 
 describe("Sigstore attestations (#64)", () => {
   let dir: string;
@@ -141,18 +154,18 @@ describe("Sigstore attestations (#64)", () => {
 
   test("an attestation for this archive from the publish workflow passes", () => {
     const archive = packTheme(readThemeDir("themes/editorial"));
-    assert.doesNotThrow(() => checkAttestation(attestation(dir, archive, IDENTITY), archive, "@pagefirst/editorial", "1.0.0"));
+    assert.doesNotThrow(() => checkAttestation(attestation(dir, archive, IDENTITY), archive, "@pagefirst/editorial", "1.0.0", EDITORIAL_REPO));
   });
 
   test("refuses an attestation for a different archive", () => {
     const archive = packTheme(readThemeDir("themes/editorial"));
-    assert.throws(() => checkAttestation(attestation(dir, new Uint8Array([1]), IDENTITY), archive, "@pagefirst/editorial", "1.0.0"), /different archive/);
+    assert.throws(() => checkAttestation(attestation(dir, new Uint8Array([1]), IDENTITY), archive, "@pagefirst/editorial", "1.0.0", EDITORIAL_REPO), /different archive/);
   });
 
   test("refuses an attestation made by another workflow", () => {
     const archive = packTheme(readThemeDir("themes/editorial"));
     const other = IDENTITY.replace("theme-publish.yml", "ci.yml");
-    assert.throws(() => checkAttestation(attestation(dir, archive, other), archive, "@pagefirst/editorial", "1.0.0"), /not made by the publish workflow/);
+    assert.throws(() => checkAttestation(attestation(dir, archive, other), archive, "@pagefirst/editorial", "1.0.0", EDITORIAL_REPO), /not made by the publish workflow/);
   });
 
   test("refuses an attestation whose statement was swapped after signing", () => {
@@ -160,11 +173,11 @@ describe("Sigstore attestations (#64)", () => {
     const bundle = attestation(dir, new Uint8Array([1]), IDENTITY);
     const real = attestation(dir, archive, IDENTITY);
     bundle.dsseEnvelope.payload = real.dsseEnvelope.payload;
-    assert.throws(() => checkAttestation(bundle, archive, "@pagefirst/editorial", "1.0.0"), /signature does not verify/);
+    assert.throws(() => checkAttestation(bundle, archive, "@pagefirst/editorial", "1.0.0", EDITORIAL_REPO), /signature does not verify/);
   });
 
   test("refuses something that is not a bundle", () => {
-    assert.throws(() => checkAttestation({}, new Uint8Array(), "@pagefirst/editorial", "1.0.0"), /not a Sigstore DSSE bundle/);
+    assert.throws(() => checkAttestation({}, new Uint8Array(), "@pagefirst/editorial", "1.0.0", EDITORIAL_REPO), /not a Sigstore DSSE bundle/);
   });
 });
 
@@ -213,11 +226,11 @@ describe("POST /api/registry/versions (#64)", { skip: url ? false : "set TEST_DA
     assert.deepEqual(await response.json(), { name: "@pagefirst/editorial", version: "1.0.0", integrity: archiveIntegrity(archive) });
     assert.equal((await latestVersion("@pagefirst/editorial"))!.integrity, archiveIntegrity(archive));
     const [row] = await query<{ provenance: { repository: string; runId: string; attestation: unknown } }>("SELECT provenance FROM theme_versions WHERE name = '@pagefirst/editorial'");
-    assert.equal(row!.provenance.repository, "thegreenbot/pagefirst");
+    assert.equal(row!.provenance.repository, EDITORIAL_REPO);
     assert.equal(row!.provenance.runId, "42");
     assert.ok(row!.provenance.attestation);
     const [audit] = await query<{ outcome: string; actor_sub: string }>("SELECT outcome, actor_sub FROM audit_events WHERE event = 'registry.publish' ORDER BY id DESC LIMIT 1");
-    assert.deepEqual(audit, { outcome: "ok", actor_sub: "github:thegreenbot/pagefirst" });
+    assert.deepEqual(audit, { outcome: "ok", actor_sub: `github:${EDITORIAL_REPO}` });
   });
 
   test("no token is 401, a bad token is 401, a fork is 403, and nothing is stored", async () => {

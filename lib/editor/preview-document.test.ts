@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { aboutFixture } from "@/lib/page/fixture";
 import { renderPage } from "@/lib/theme/engine";
 import { getDefaultTheme } from "@/lib/theme/package";
-import { PREVIEW_SANDBOX, deferMedia, isMediaPath, parseFromPreview, previewCsp, previewDocument } from "./preview-document";
+import { BRIDGE_SOURCE, PREVIEW_SANDBOX, deferMedia, isMediaPath, parseFromPreview, previewCsp, previewDocument, themeSignalHtml } from "./preview-document";
 
 describe("preview document", () => {
   const edit = renderPage(aboutFixture(), getDefaultTheme(), { mode: "edit" }).html;
@@ -34,6 +34,21 @@ describe("preview document", () => {
     assert.equal(hostile.includes(`"><script>alert(1)`), false);
   });
 
+  test("a theme-changed signal shows parse errors inline and escapes them", () => {
+    assert.match(BRIDGE_SOURCE, /data\.type === "theme"/);
+    const error = themeSignalHtml("<p>Hi</p>", "theme.json: <script>alert(1)</script>");
+    assert.match(error, /role="alert"/);
+    assert.match(error, /data-pf-theme-error/);
+    assert.match(error, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+    assert.equal(error.includes("<script>alert(1)"), false);
+    assert.doesNotMatch(error, /<p>Hi<\/p>/);
+    const noted = themeSignalHtml("<html><body><p>Hi</p></body></html>", null, "blocks/demo/block.js: eval() is not allowed (no-eval)");
+    assert.match(noted, /data-pf-theme-error/);
+    assert.match(noted, /eval\(\) is not allowed/);
+    assert.match(noted, /<p>Hi<\/p>/);
+    assert.equal(themeSignalHtml("<p>Hi</p>", null), deferMedia("<p>Hi</p>"));
+  });
+
   test("wraps a fragment without head or body", () => {
     const fragment = previewDocument("<p>x</p>", "n");
     assert.ok(fragment.startsWith("<meta"));
@@ -48,6 +63,7 @@ describe("messages from the preview", () => {
     assert.deepEqual(parseFromPreview({ pf: 1, type: "text", id: "n_1", text: "Hi" }), { pf: 1, type: "text", id: "n_1", text: "Hi", marks: [] });
     assert.deepEqual(parseFromPreview({ pf: 1, type: "height", height: 1e9 }), { pf: 1, type: "height", height: 100_000 });
     assert.deepEqual(parseFromPreview({ pf: 1, type: "image", src: "/api/media/m_1" }), { pf: 1, type: "image", src: "/api/media/m_1" });
+    assert.deepEqual(parseFromPreview({ pf: 1, type: "shortcut", cmd: "link" }), { pf: 1, type: "shortcut", cmd: "link" });
   });
 
   test("rejects anything else", () => {
@@ -95,6 +111,14 @@ test("the bridge script is valid JavaScript", async () => {
   const { Script } = await import("node:vm");
   const { BRIDGE_SOURCE } = await import("./preview-document");
   assert.doesNotThrow(() => new Script(BRIDGE_SOURCE));
+});
+
+test("the bridge handles Mod+B/I/K formatting shortcuts and quieter hover outlines", () => {
+  assert.match(BRIDGE_SOURCE, /key === "b"/);
+  assert.match(BRIDGE_SOURCE, /key === "i"/);
+  assert.match(BRIDGE_SOURCE, /key === "k"/);
+  assert.match(BRIDGE_SOURCE, /type: "shortcut"/);
+  assert.match(previewDocument("<div class=\"section\"><p data-pf-id=\"n\">x</p></div>", "n"), /\.section > \[data-pf-id\]:hover/);
 });
 
 test("selection messages are checked and links sanitized", () => {

@@ -69,7 +69,9 @@ export type FromPreview =
   | { pf: 1; type: "selection"; id: string | null; top: number; bottom: number; left: number; right: number; collapsed: boolean; bold: boolean; italic: boolean; link: string | null }
   /** Pointer height in the frame, or null once it leaves (reveals the nearest insertion point). */
   | { pf: 1; type: "pointer"; y: number | null }
-  | { pf: 1; type: "image"; src: string };
+  | { pf: 1; type: "image"; src: string }
+  /** Author pressed Mod+K while editing; the host should open the link field. */
+  | { pf: 1; type: "shortcut"; cmd: "link" };
 
 /** Messages from the editor to the preview. */
 export type ToPreview =
@@ -78,6 +80,8 @@ export type ToPreview =
   | { pf: 1; type: "format"; id: string; cmd: "bold" | "italic" | "focus" }
   | { pf: 1; type: "format"; id: string; cmd: "link"; href: string | null }
   | { pf: 1; type: "render"; html: string }
+  /** A theme was re-read (#266). Applied even while a paragraph is focused, unlike "render". */
+  | { pf: 1; type: "theme"; html: string }
   | { pf: 1; type: "select"; id: string | null; focus?: boolean }
   | { pf: 1; type: "image"; src: string; blob: Blob }
   /** New token CSS (#57): swapped into the tokens <style> without a render. */
@@ -130,6 +134,8 @@ export function parseFromPreview(data: unknown): FromPreview | null {
     }
     case "image":
       return isMediaPath(data.src) ? { pf: 1, type: "image", src: data.src } : null;
+    case "shortcut":
+      return data.cmd === "link" ? { pf: 1, type: "shortcut", cmd: "link" } : null;
     default:
       return null;
   }
@@ -144,11 +150,41 @@ export function deferMedia(html: string): string {
   return html.replace(/<img src="(\/api\/media\/[^"]*)"/g, '<img data-pf-src="$1"');
 }
 
-/** Outlines and empty-node affordances. Editor only; never published. */
+const THEME_ISSUE_STYLE = "font:14px/1.45 ui-sans-serif,system-ui,sans-serif;color:#1c1915;background:#f4e4c8;padding:0.75rem 1rem;margin:0;white-space:pre-wrap";
+
+/** Text from a theme error is untrusted: a broken theme.json must not become markup. */
+export function escapePreviewText(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** Puts a check-finding note at the top of the preview document. */
+export function injectThemeIssues(html: string, issues: string): string {
+  const note = issues.trim();
+  if (!note) return html;
+  const alert = `<div role="alert" data-pf-theme-error style="${THEME_ISSUE_STYLE}">${escapePreviewText(note)}</div>`;
+  const body = /<body[^>]*>/i.exec(html);
+  if (!body) return alert + html;
+  const at = body.index + body[0].length;
+  return html.slice(0, at) + alert + html.slice(at);
+}
+
+/**
+ * HTML the preview applies when a theme-changed signal arrives. A parse or
+ * manifest error replaces the page so the frame is not blank.
+ */
+export function themeSignalHtml(html: string, error: string | null, issues = ""): string {
+  const message = error?.trim() ?? "";
+  if (message) {
+    return `<!DOCTYPE html><html><head></head><body><p role="alert" data-pf-theme-error style="${THEME_ISSUE_STYLE}">${escapePreviewText(message)}</p></body></html>`;
+  }
+  return injectThemeIssues(deferMedia(html), issues);
+}
+
+/** Outlines and empty-node affordances. Editor only; never published. Quieter hover: only top-level nodes. */
 const EDITOR_STYLE = `[data-pf-id]{cursor:default}
 [contenteditable]{cursor:text;outline:none}
 [contenteditable]:empty{min-height:1.4em;outline:1px dashed #b9ad97}
-[data-pf-id]:hover{outline:1px dashed #1a4738;outline-offset:2px}
+.section > [data-pf-id]:hover,[data-pf-id][data-pf-selected]:hover{outline:1px dashed rgba(26,71,56,0.45);outline-offset:2px}
 [data-pf-selected]{outline:2px solid #1a4738!important;outline-offset:2px}
 img[data-pf-src]:not([src]){min-height:6rem;background:#ebe4d6}`;
 
@@ -284,6 +320,13 @@ export const BRIDGE_SOURCE = `(() => {
   document.addEventListener("selectionchange", report);
   document.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && editable(event.target)) event.preventDefault();
+    if (!editable(event.target)) return;
+    const mod = event.metaKey || event.ctrlKey;
+    if (!mod || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (key === "b") { event.preventDefault(); document.execCommand("bold"); report(); }
+    else if (key === "i") { event.preventDefault(); document.execCommand("italic"); report(); }
+    else if (key === "k") { event.preventDefault(); send({ type: "shortcut", cmd: "link" }); }
   });
   // Pasted and dropped content is text only; formatting is applied with the editor's own controls.
   document.addEventListener("paste", (event) => {
@@ -302,6 +345,9 @@ export const BRIDGE_SOURCE = `(() => {
       connected = true;
       post({ type: "ready" });
       for (const msg of queue.splice(0)) post(msg);
+    } else if (data.type === "theme" && typeof data.html === "string") {
+      pending = null;
+      apply(data.html);
     } else if (data.type === "render" && typeof data.html === "string") {
       // Never replace the node the author is typing in; apply once they leave it.
       if (editable(document.activeElement)) pending = data.html;

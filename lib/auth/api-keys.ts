@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { lookupDigest } from "@/lib/crypto/hash";
 import { query } from "@/lib/db/client";
+import { cancelJobsForApiKey } from "@/lib/jobs/store";
 import { SCOPES, type Scope } from "@/lib/service/context";
 
 /**
@@ -140,7 +141,10 @@ export async function revokeApiKey(sub: string, id: string): Promise<boolean> {
     "UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND sub = $2 AND revoked_at IS NULL RETURNING id",
     [id, sub],
   );
-  return rows.length === 1;
+  if (rows.length !== 1) return false;
+  // Work the key already queued stops too, not only new calls.
+  await cancelJobsForApiKey(id, sub).catch(() => undefined);
+  return true;
 }
 
 /** The key behind a presented secret, or null when it is unknown, revoked or expired. */

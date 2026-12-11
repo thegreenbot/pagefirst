@@ -295,17 +295,97 @@ test("moveNode takes the paragraph out and writes it back at the new index", asy
   assert.deepEqual(writes, ["deleteContentRange", "insertText"]);
 });
 
-test("moveNode refuses before removing anything when the node holds an image", async () => {
-  const doc = editDoc();
-  doc.body!.content![2] = { startIndex: 7, endIndex: 9, paragraph: { elements: [{ inlineObjectElement: { inlineObjectId: "kix.img" } }, { textRun: { content: "\n" } }] } };
-  doc.namedRanges!["pg/node/p"] = { name: "pg/node/p", namedRanges: [{ ranges: [{ startIndex: 7, endIndex: 9 }] }] };
+function imageDoc(objectId: string, contentUri?: string): DocsDocument {
+  const doc: DocsDocument = {
+    body: {
+      content: [
+        { startIndex: 0, endIndex: 1 },
+        { startIndex: 1, endIndex: 3, paragraph: { elements: [{ inlineObjectElement: { inlineObjectId: objectId } }, { textRun: { content: "\n" } }] } },
+        para(3, "After"),
+      ],
+    },
+    namedRanges: {
+      "pg/node/i": { name: "pg/node/i", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 3 }] }] },
+      "pg/node/a": { name: "pg/node/a", namedRanges: [{ ranges: [{ startIndex: 3, endIndex: 9 }] }] },
+    },
+  };
+  if (contentUri) {
+    doc.inlineObjects = {
+      [objectId]: {
+        objectId,
+        inlineObjectProperties: { embeddedObject: { imageProperties: { contentUri } } },
+      },
+    };
+  }
+  return doc;
+}
+
+test("moveNode refuses before removing a Doc picture that has no contentUri to reinsert", async () => {
+  const doc = imageDoc("kix.img");
   const writes: unknown[] = [];
   const google: DocsWriter = { fetchDocument: async () => doc, batchUpdate: async (_t, _f, r) => writes.push(r) };
   await assert.rejects(
-    commitOpsLive(google, "t", "d", doc, [{ op: "moveNode", nodeId: "p", toSectionId: "s_start", index: 0 }]),
-    /does not support moving images/,
+    commitOpsLive(google, "t", "d", doc, [{ op: "moveNode", nodeId: "i", toSectionId: "s_start", index: 2 }], {
+      mediaBase: "https://pagefirst.io",
+    }),
+    /only insert images uploaded in Pagefirst/,
   );
   assert.equal(writes.length, 0);
+});
+
+test("moveNode reinserts a Doc picture from its contentUri at the new index", async () => {
+  let doc = imageDoc("kix.img", "https://docs.googleusercontent.com/img/kix.img");
+  const writes: object[][] = [];
+  const google: DocsWriter = {
+    fetchDocument: async () => doc,
+    batchUpdate: async (_t, _f, requests) => {
+      writes.push(requests);
+      if ("deleteContentRange" in requests[0]) {
+        doc = {
+          body: { content: [{ startIndex: 0, endIndex: 1 }, para(1, "After")] },
+          namedRanges: { "pg/node/a": { name: "pg/node/a", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 7 }] }] } },
+        };
+      }
+      return {};
+    },
+  };
+  await commitOpsLive(google, "t", "d", imageDoc("kix.img", "https://docs.googleusercontent.com/img/kix.img"), [
+    { op: "moveNode", nodeId: "i", toSectionId: "s_start", index: 1 },
+  ]);
+  assert.equal(Object.keys(writes[0]![0])[0], "deleteContentRange");
+  const insert = writes[1]!;
+  assert.deepEqual(insert.find((r) => "insertInlineImage" in r), {
+    insertInlineImage: { uri: "https://docs.googleusercontent.com/img/kix.img", location: { index: 7 } },
+  });
+});
+
+test("moveNode reinserts an uploaded picture via APP_URL when the node still carries an m_* id", async () => {
+  let doc = imageDoc("m_abcd1234");
+  const writes: object[][] = [];
+  const google: DocsWriter = {
+    fetchDocument: async () => doc,
+    batchUpdate: async (_t, _f, requests) => {
+      writes.push(requests);
+      if ("deleteContentRange" in requests[0]) {
+        doc = {
+          body: { content: [{ startIndex: 0, endIndex: 1 }, para(1, "After")] },
+          namedRanges: { "pg/node/a": { name: "pg/node/a", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 7 }] }] } },
+        };
+      }
+      return {};
+    },
+  };
+  await commitOpsLive(
+    google,
+    "t",
+    "d",
+    imageDoc("m_abcd1234"),
+    [{ op: "moveNode", nodeId: "i", toSectionId: "s_start", index: 1 }],
+    { mediaBase: "https://pagefirst.io" },
+  );
+  assert.deepEqual(writes[1]!.find((r) => "insertInlineImage" in r), {
+    insertInlineImage: { uri: "https://pagefirst.io/api/media/m_abcd1234", location: { index: 7 } },
+  });
 });
 
 test("fillBlockTable applies a cell paragraph's bold and links on the cell's real indexes", () => {

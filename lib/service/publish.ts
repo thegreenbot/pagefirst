@@ -1,14 +1,16 @@
 import type { PublishResult } from "@/lib/page/types";
 import { renderPageHtml } from "@/lib/page/render";
 import { encodeMissing, planImages, recordSiteRenditions, siteHasRenditions } from "@/lib/publish/images";
+import { mediaOwnerKey } from "@/lib/media";
+import { docImageReader } from "@/lib/publish/doc-images";
 import { readPreviewAsset, savePreview, savePreviewAssets } from "@/lib/publish/preview";
-import { publishToSite, siteHostname, sitePublishingEnabled } from "@/lib/publish/sites";
+import { publishToSite, retireMovedPath, siteHostname, sitePublishingEnabled, unpublishFromSite } from "@/lib/publish/sites";
 import { isCurrentRender, recordRenderKey, renderKey } from "@/lib/site/render-key";
 import { renderContextFor, siteForOwner } from "@/lib/site/theme-config";
 import { budgetWarnings, readSitePolicy } from "@/lib/site/theme-policy";
 import { databaseConfigured } from "@/lib/db/client";
 import { recordSitePage } from "@/lib/site/theme-preview";
-import { checkPublishLimits, PublishLimitError } from "@/lib/tenant/limits";
+import { reservePublish, PublishLimitError } from "@/lib/tenant/limits";
 import { requireScope, ServiceError, type ServiceContext } from "./context";
 import { getPage, googleFor } from "./pages";
 import { snapshotPage } from "./snapshots";
@@ -71,8 +73,19 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
       return { response, audit: { outcome: "ok", errorCode: "public:unchanged", siteId, resultRevisionId: payload.page.revisionId, pagePath: payload.page.path } };
     }
   }
-  // Image renditions (#61): planned once, encoded only for destinations that lack them.
-  const imagePlan = await planImages(payload.page);
+  // Image renditions (#61 / #245): media store first, then Docs inline-object contentUri.
+  const google = ctx.googleToken && !payload.sample ? googleFor(ctx) : null;
+  const imagePlan = await planImages(
+    payload.page,
+    docImageReader({
+      token: ctx.googleToken,
+      ownerKey: ctx.actor.sub ? mediaOwnerKey(ctx.actor.sub) : "local",
+      loadDoc: async () => {
+        if (!google || !ctx.googleToken) return {};
+        return google.fetchDocument(ctx.googleToken, fileId);
+      },
+    }),
+  );
   const { html, csp, assets, preloads, warnings } = renderPageHtml(payload.page, "publish", renderContext, imagePlan.images);
   // An organization can refuse to publish a page that renders over a performance budget (#69).
   if (wantsPublic && !payload.sample && databaseConfigured() && (ctx.siteId ?? ctx.actor.sub)) {
@@ -83,7 +96,7 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
   const previewImages = await encodeMissing(imagePlan.planned, (image) => image.paths.every((path) => readPreviewAsset(path) !== null));
   // Preview assets stay in this instance's memory; public publishing uploads them with the page.
   savePreviewAssets([...assets, ...previewImages.assets]);
-  await savePreview(fileId, html, csp, payload.page.revisionId);
+  await savePreview(fileId, html, csp, payload.page.revisionId, payload.sample ? null : ctx.actor.sub);
 
   const response: PublishResponse = { ok: true, sample: payload.sample, previewPath: `/published/${fileId}` };
   const audit = (outcome: PublishAudit["outcome"], errorCode: string | null, siteId: string | null = null): PublishOutcome => ({
@@ -111,20 +124,23 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
       response.warning = "Sign in with Google before publishing a public copy.";
       return audit("denied", "public:no_account");
     }
+    let release: () => Promise<void> = async () => undefined;
     try {
       const siteId = ctx.siteId ?? (await siteForOwner(ctx.actor.sub));
-      await checkPublishLimits(siteId, fileId);
+      release = await reservePublish(siteId, fileId);
       const uploaded = await siteHasRenditions(siteId, imagePlan.planned.map((image) => image.hash));
       const siteImages = await encodeMissing(imagePlan.planned, (image) => uploaded.has(image.hash));
       const published = await publishToSite(siteId, payload.page.path, { html, csp, preloads, assets: [...assets, ...siteImages.assets] });
       await recordSiteRenditions(published.siteId, siteImages.encoded);
       // Theme change previews sample these pages, and applying one republishes them (#66).
+      await retireMovedPath(published.siteId, fileId, payload.page.path);
       await recordSitePage(published.siteId, { fileId, path: payload.page.path, revisionId: payload.page.revisionId });
       await recordRenderKey(published.siteId, fileId, key);
       await snapshotPage(ctx, googleFor(ctx), payload.page, "publish", { importId: options.importId });
       response.url = published.url;
       return audit("ok", "public", published.siteId);
     } catch (error) {
+      await release();
       response.warning = error instanceof Error ? error.message : "Publishing failed";
       if (error instanceof PublishLimitError) return audit("denied", `public:${error.code}:${error.limit}`);
       return audit("error", "public:upload_failed");
@@ -136,3 +152,14 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
   return audit("denied", "public:not_configured");
 }
 
+
+/**
+ * Takes a page off the public site: removes its file from the site's folder
+ * and forgets that it was published. A page that was not live is fine.
+ */
+export async function unpublishPage(ctx: ServiceContext, fileId: string): Promise<{ ok: true; removed: boolean }> {
+  requireScope(ctx, "pages:publish");
+  if (!ctx.actor.sub || !sitePublishingEnabled()) throw new ServiceError("unsupported", "Public publishing isn't set up on this instance.");
+  const siteId = ctx.siteId ?? (await siteForOwner(ctx.actor.sub));
+  return { ok: true, removed: await unpublishFromSite(siteId, fileId) };
+}

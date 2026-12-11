@@ -786,4 +786,46 @@ export const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    id: 36,
+    name: "pending Drive temp shares",
+    sql: `
+      -- Temporary "anyone with the link" Drive permissions used around
+      -- insertInlineImage (#20). Rows older than a few minutes are swept.
+      CREATE TABLE pending_drive_shares (
+        id             bigserial PRIMARY KEY,
+        file_id        text NOT NULL,
+        permission_id  text NOT NULL,
+        actor_sub      text NOT NULL,
+        created_at     timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (file_id, permission_id)
+      );
+      CREATE INDEX pending_drive_shares_age_idx ON pending_drive_shares (created_at);
+    `,
+  },
+  {
+    id: 37,
+    name: "publish reservations",
+    sql: `
+      -- One row per accepted public publish, from every path (editor, API, MCP,
+      -- jobs). The daily limit counts these, and a reservation is taken under a
+      -- per-organization lock so concurrent publishes cannot pass the limit.
+      CREATE TABLE publish_reservations (
+        id        bigserial PRIMARY KEY,
+        org_id    text NOT NULL,
+        site_id   text NOT NULL,
+        file_id   text NOT NULL,
+        at        timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX publish_reservations_org_at_idx ON publish_reservations (org_id, at);
+    `,
+  },
+  {
+    id: 38,
+    name: "preview owners",
+    sql: `
+      -- A preview is private to the account that rendered it (and expires).
+      ALTER TABLE previews ADD COLUMN owner_sub text;
+    `,
+  },
 ];

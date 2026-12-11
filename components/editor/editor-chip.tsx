@@ -41,9 +41,12 @@ function visibleBottom(): number {
  */
 export function EditorChip({
   label = "Editor",
+  quiet = false,
   children,
 }: {
   label?: string;
+  /** Dim the chip while the author is typing so the canvas stays quieter. */
+  quiet?: boolean;
   /** Menu content; receives `close` so an action can dismiss the menu. `dock` and `setDock` let the menu offer an edge switch. */
   children: (api: { close: () => void; dock: Dock; setDock: (side: Dock) => void }) => ReactNode;
 }) {
@@ -187,7 +190,11 @@ export function EditorChip({
           aria-haspopup="menu"
           aria-expanded={open}
           aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown"
-          className="flex touch-none select-none items-center gap-2 rounded-full border border-rule bg-green px-4 py-2 text-sm text-paper shadow-lg pointer-coarse:py-3"
+          className={`flex touch-none select-none items-center gap-2 rounded-full border px-4 py-2 text-sm transition-opacity pointer-coarse:py-3 ${
+            quiet && !open
+              ? "border-rule/60 bg-green/70 text-paper/90 opacity-55 shadow-sm hover:opacity-100 focus:opacity-100"
+              : "border-rule bg-green text-paper shadow-lg"
+          }`}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={(event) => finish(event, false)}
@@ -204,7 +211,7 @@ export function EditorChip({
         {open && !live ? (
           <div
             ref={menu}
-            role="group"
+            role="menu"
             aria-label="Editor menu"
             onKeyDown={onMenuKey}
             className={`absolute max-h-[70vh] w-72 max-w-[calc(100vw-1rem)] overflow-auto rounded-md border border-rule bg-paper p-1.5 text-ink shadow-lg ${side === "right" ? "right-0" : "left-0"} ${

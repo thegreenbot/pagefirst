@@ -1,13 +1,7 @@
 # Contextual editing: design references
 
-Mockups for the editor enhancements epic (contextual insertion, inline editing, reordering, column layout, movable Editor chip). See the epic issue for scope and tasks.
+This document moved to the private [`thegreenbot/pagefirst-docs`](https://github.com/thegreenbot/pagefirst-docs) repository.
 
-## Contextual insertion and inline editing
+Path: [`docs/design/editor/README.md`](https://github.com/thegreenbot/pagefirst-docs/blob/main/docs/design/editor/README.md)
 
-![Contextual insertion and inline editing](insertion-and-inline-editing.png)
-
-## Block manipulation and reordering
-
-![Block manipulation and reordering](block-reordering.png)
-
-The column layout and movable Editor chip concepts are not mocked up here. Their expected behavior is in the issues for those tasks.
+Public setup, runtime configuration and contributing stay in this repository ([README.md](../../../README.md), [CONTRIBUTING.md](../../../CONTRIBUTING.md), [SECURITY.md](../../../SECURITY.md)).

@@ -40,7 +40,7 @@ describe("theme change previews (#66)", { skip: url ? false : "set TEST_DATABASE
 
   test("a theme switch previews every sampled page without touching the site", async () => {
     const before = await readSiteTheme(site);
-    const preview = await previewChange(site, { themeName: "@pagefirst/editorial" }, { loadPage });
+    const preview = await previewChange(site, { themeName: "@pagefirst/editorial" }, { loadPage, ownerSub: "preview-owner" });
     assert.equal(preview.status, "open");
     const { report } = preview;
     assert.deepEqual([report.from.theme, report.to.theme], ["@pagefirst/default", "@pagefirst/editorial"]);
@@ -53,7 +53,7 @@ describe("theme change previews (#66)", { skip: url ? false : "set TEST_DATABASE
     assert.equal(about.changed, true);
     assert.ok(about.candidate && about.live && about.candidate.htmlKb > 0);
     assert.deepEqual(about.breaches, []);
-    const served = await readPreview(about.previewPath!.replace("/published/", ""));
+    const served = await readPreview(about.previewPath!.replace("/published/", ""), "preview-owner");
     assert.match(served!.html, /class="masthead"/, "the candidate render is served as a preview");
     assert.deepEqual(await readSiteTheme(site), before, "nothing is saved until the change is applied");
     assert.equal((await readChangePreview(site, preview.id))!.report.changed, 2);
@@ -62,17 +62,17 @@ describe("theme change previews (#66)", { skip: url ? false : "set TEST_DATABASE
   test("a token change on the same theme previews too, and an invalid change is refused", async () => {
     const preview = await previewChange(site, { tokens: { "color-brand": "#123456" } }, { loadPage, sample: 1 });
     assert.equal(preview.report.sampled, 1);
-    await assert.rejects(previewChange(site, { themeName: "@someone/else" }, { loadPage }), /not an available theme/);
+    await assert.rejects(previewChange(site, { themeName: "@someone/else" }, { loadPage, ownerSub: "preview-owner" }), /not an available theme/);
   });
 
   test("re-locking to the same version changes no page", async () => {
     await savePresentation(site, "about", { template: "page" });
-    const preview = await previewChange(site, { versionRange: "^1.0.0" }, { loadPage });
+    const preview = await previewChange(site, { versionRange: "^1.0.0" }, { loadPage, ownerSub: "preview-owner" });
     assert.equal(preview.report.changed, 0);
   });
 
   test("applying saves the previewed lock and returns the pages to republish", async () => {
-    const preview = await previewChange(site, { themeName: "@pagefirst/editorial" }, { loadPage });
+    const preview = await previewChange(site, { themeName: "@pagefirst/editorial" }, { loadPage, ownerSub: "preview-owner" });
     const applied = await applyChange(site, preview.id);
     assert.equal(applied.config.themeName, "@pagefirst/editorial");
     assert.equal((await readSiteTheme(site)).lock.integrity, applied.config.lock.integrity);
@@ -83,14 +83,14 @@ describe("theme change previews (#66)", { skip: url ? false : "set TEST_DATABASE
   });
 
   test("a stale preview cannot be applied after the site's theme moved on", async () => {
-    const preview = await previewChange(site, { themeName: "@pagefirst/default" }, { loadPage });
+    const preview = await previewChange(site, { themeName: "@pagefirst/default" }, { loadPage, ownerSub: "preview-owner" });
     await updateSiteTheme(site, { tokens: { "color-brand": "#000000" } });
     await assert.rejects(applyChange(site, preview.id), /changed since this preview/);
     assert.equal((await readSiteTheme(site)).themeName, "@pagefirst/editorial");
   });
 
   test("discarding leaves the site alone; another site's preview is not found", async () => {
-    const preview = await previewChange(site, { themeName: "@pagefirst/default" }, { loadPage });
+    const preview = await previewChange(site, { themeName: "@pagefirst/default" }, { loadPage, ownerSub: "preview-owner" });
     const other = await siteForOwner("someone-else");
     await assert.rejects(discardChange(other, preview.id), /not found/);
     await assert.rejects(applyChange(other, preview.id), /not found/);

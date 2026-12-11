@@ -4,7 +4,7 @@ import { readTextCapped } from "@/lib/http/body";
 import { publisherRepositoryFor } from "@/lib/theme/publishers";
 import { loadArchive, publishVersion, RegistryError } from "@/lib/theme/registry-store";
 import { submitVersion } from "@/lib/theme/submissions";
-import { checkAttestation, checkPublisher, PublishAuthError, splitName, verifyOidcToken } from "@/lib/theme/trusted-publishing";
+import { checkAttestation, checkPublisher, firstPartyRepository, PublishAuthError, splitName, verifyOidcToken } from "@/lib/theme/trusted-publishing";
 
 export const dynamic = "force-dynamic";
 
@@ -73,8 +73,9 @@ export async function POST(request: Request) {
       provenance,
       scores,
       (manifest) => {
-        checkPublisher(claims, manifest.name, manifest.version);
-        checkAttestation(body.attestation, archive, manifest.name, manifest.version);
+        const repo = firstPartyRepository(manifest.name);
+        checkPublisher(claims, manifest.name, manifest.version, repo);
+        checkAttestation(body.attestation, archive, manifest.name, manifest.version, repo);
       },
     );
     await auditRequest(request, { event: "registry.publish", outcome: "ok", actorSub: actor });

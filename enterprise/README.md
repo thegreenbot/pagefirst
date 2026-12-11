@@ -13,4 +13,4 @@ Rules for this folder:
 
 - Nothing outside `enterprise/` and the routes listed above imports from it, so a build without the folder is a deletion plus removing those routes.
 - Features are gated by plan on the hosted service (`scim`, `domainLock` need the enterprise plan). Self-hosted installs are not gated in code; use of this folder is governed by its license.
-- Design: [ADR 0005](../docs/adr/0005-enterprise-sso-and-scim.md).
+- Design: [ADR 0005](../docs/adr/0005-enterprise-sso-and-scim.md) (full text in private [pagefirst-docs](https://github.com/thegreenbot/pagefirst-docs)).

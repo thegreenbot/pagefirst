@@ -33,6 +33,9 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 
+# local mock persistence (#268)
+.pagefirst-dev/
+
 # vercel
 .vercel
 
@@ -49,4 +52,8 @@ next-env.d.ts
 # playwright
 /test-results/
 /playwright-report/
+/playwright-report-mock/
 /blob-report/
+
+# local dev-mock state (#265, #268)
+.pagefirst-dev/

@@ -1,7 +1,7 @@
 import { v1, readJson } from "@/lib/api/v1";
 import { isSafeId } from "@/lib/page/types";
 import { getImport } from "@/lib/import/store";
-import { publish, ServiceError } from "@/lib/service";
+import { publish, ServiceError, unpublishPage } from "@/lib/service";
 
 export const dynamic = "force-dynamic";
 
@@ -27,4 +27,14 @@ export function POST(request: Request, context: { params: Promise<{ fileId: stri
     Object.assign(note, { resultRevisionId: audit.resultRevisionId, siteId: audit.siteId, pagePath: audit.pagePath, ...(importId ? { importId } : {}) });
     return response;
   }, { idempotent: true, audit: "page.publish" });
+}
+
+/** Takes the page off the public site. Safe to repeat. */
+export function DELETE(request: Request, context: { params: Promise<{ fileId: string }> }) {
+  return v1(request, "v1-unpublish", 6, async (ctx, _request, note) => {
+    const { fileId } = await context.params;
+    if (!isSafeId(fileId)) throw new ServiceError("invalid", "Invalid page id.");
+    note.fileId = fileId;
+    return unpublishPage(ctx, fileId);
+  }, { idempotent: true, audit: "page.unpublish" });
 }

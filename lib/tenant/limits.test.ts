@@ -2,7 +2,7 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { closeDatabase, query, upsertUser } from "@/lib/db/client";
 import { resetTestDatabase, testDatabaseUrl } from "@/lib/db/test-db";
-import { checkPublishLimits, limitFor, PublishLimitError, publishUsage } from "./limits";
+import { reservePublish, limitFor, PublishLimitError, publishUsage } from "./limits";
 import { createOrganization, setPlan } from "./orgs";
 
 function setEnv(k: string, v: string | undefined): void {
@@ -47,32 +47,46 @@ describe("publish limit enforcement (#195)", { skip: url ? false : "set TEST_DAT
   after(closeDatabase);
 
   test("self-hosted is never limited", async () => {
-    await withEnv({ PAGEFIRST_EDITION: undefined, PAGEFIRST_LIMIT_FREE_LIVE_PAGES: "0" }, () => checkPublishLimits(site, "doc1"));
+    await withEnv({ PAGEFIRST_EDITION: undefined, PAGEFIRST_LIMIT_FREE_LIVE_PAGES: "0" }, () => reservePublish(site, "doc1"));
   });
 
   test("a free org stops at its live-page limit but may republish a live page", async () => {
     await withEnv({ PAGEFIRST_EDITION: "hosted", PAGEFIRST_LIMIT_FREE_LIVE_PAGES: "2" }, async () => {
       for (const f of ["a", "b"]) await query("INSERT INTO site_pages (site_id, file_id, path) VALUES ($1, $2, $2)", [site, f]);
-      await checkPublishLimits(site, "a");
-      await assert.rejects(() => checkPublishLimits(site, "c"), (e) => e instanceof PublishLimitError && e.limit === "livePages" && e.status === 402);
+      await reservePublish(site, "a");
+      await assert.rejects(() => reservePublish(site, "c"), (e) => e instanceof PublishLimitError && e.limit === "livePages" && e.status === 402);
       await setPlan(orgId, "pro");
-      await checkPublishLimits(site, "c");
+      await reservePublish(site, "c");
       await setPlan(orgId, "free");
     });
   });
 
   test("publishes in the last 24 hours count, older ones do not", async () => {
     await withEnv({ PAGEFIRST_EDITION: "hosted", PAGEFIRST_LIMIT_FREE_PUBLISHES_PER_DAY: "2", PAGEFIRST_LIMIT_FREE_LIVE_PAGES: "unlimited" }, async () => {
+      await query("DELETE FROM publish_reservations WHERE org_id = $1", [orgId]);
       const add = (age: string) => query(
-        `INSERT INTO audit_events (at, event, outcome, error_code, site_id) VALUES (now() - $1::interval, 'page.publish', 'ok', 'public', $2)`,
-        [age, site],
+        `INSERT INTO publish_reservations (at, org_id, site_id, file_id) VALUES (now() - $1::interval, $2, $3, 'x')`,
+        [age, orgId, site],
       );
       await add("2 days");
       await add("1 hour");
       assert.equal((await publishUsage(site)).publishesToday, 1);
-      await checkPublishLimits(site, "a");
+      await reservePublish(site, "a");
       await add("2 hours");
-      await assert.rejects(() => checkPublishLimits(site, "a"), (e) => e instanceof PublishLimitError && e.limit === "publishesPerDay");
+      await assert.rejects(() => reservePublish(site, "a"), (e) => e instanceof PublishLimitError && e.limit === "publishesPerDay");
+    });
+  });
+
+  test("concurrent publishes cannot pass the daily limit, and a released slot frees up", async () => {
+    await withEnv({ PAGEFIRST_EDITION: "hosted", PAGEFIRST_LIMIT_FREE_PUBLISHES_PER_DAY: "5", PAGEFIRST_LIMIT_FREE_LIVE_PAGES: "unlimited" }, async () => {
+      await query("DELETE FROM publish_reservations WHERE org_id = $1", [orgId]);
+      const results = await Promise.allSettled(Array.from({ length: 30 }, () => reservePublish(site, "a")));
+      const ok = results.filter((r) => r.status === "fulfilled");
+      assert.equal(ok.length, 5);
+      assert.equal(results.filter((r) => r.status === "rejected").length, 25);
+      await (ok[0] as PromiseFulfilledResult<() => Promise<void>>).value();
+      await reservePublish(site, "a");
+      assert.equal((await publishUsage(site)).publishesToday, 5);
     });
   });
 });

@@ -4,6 +4,17 @@ Pagefirst is licensed under the [Apache License 2.0](LICENSE). Before your first
 
 > I have read the Pagefirst Contributor License Agreement and agree to it.
 
+# Local development
+
+For UI and theme work without credentials:
+
+```bash
+npm install
+npm run dev:mock
+```
+
+Open [http://127.0.0.1:3847](http://127.0.0.1:3847). Seeded pages and the mock-only `/dev` panel are described in the README [Local development](README.md#local-development) section (`--reset`, `PAGEFIRST_DEV_PERSIST`, `PAGEFIRST_DEV_MEDIA_DISK`, `PAGEFIRST_DEV_THEME_DIR`, how to add a seed, and how to switch to real Google). Plain `npm run dev` is sample mode or real Google when the OAuth env vars are set; it does not enable `/dev`.
+
 # Git flow
 
 `develop` is the integration branch. `main` is the release line. Pull requests are how commits move. `npm install` points this clone at `.githooks`, which refuses pushes that skip the flow.
@@ -27,6 +38,8 @@ git push origin vX.Y.Z
 
 Then open a pull request from `main` into `develop` so the release commit is on the integration branch. The tag name matches the branch version: branch `release/v1.2.3`, tag `v1.2.3`.
 
+Repository admins and the Cursor release agent (the Cursor GitHub App) can create `v*` release tags. Those tags are still immutable: nobody can move, force-push, or delete them.
+
 ## Hotfixes
 
 Cut `hotfix/vX.Y.Z` from `main` for a production fix that should not wait for the rest of `develop`. Open it against `main`, tag the merge commit `vX.Y.Z`, then pull `main` back into `develop` the same way as a release.
@@ -37,7 +50,9 @@ GitHub bills Actions per job, rounded up to the minute, so the rules are about f
 
 - Required checks are `ci`, `integration`, `dependency-review`, `gitleaks`, `analyze (javascript-typescript)`, `pr-source` and `cla`. `cla` is the CLA Assistant check; it runs the workflow from the default branch (`main`), so a change to `cla.yml` only takes effect once it reaches `main`. `ci` runs lint, typecheck, unit tests, coverage, theme byte budgets and `npm audit` in one job with one install. `integration` runs the build, HTTP tests and Playwright. A skipped job reports success, which is how docs-only PRs stay mergeable.
 - A docs-only PR (markdown, `docs/`, `runbooks/`) skips `ci` and `integration`. CodeQL skips its steps unless a JS/TS file changed. Dependency review skips its steps unless a manifest, lockfile or workflow changed.
+- First-party themes are edited in [pagefirst-theme-default](https://github.com/thegreenbot/pagefirst-theme-default) and [pagefirst-theme-editorial](https://github.com/thegreenbot/pagefirst-theme-editorial). `themes/` here is a read-only copy pinned in `themes.lock.json`; `npm run themes:check` fails if it drifts, and `npm run themes:sync -- <dir> [sha]` moves a pin.
 - Lighthouse theme budgets run on a PR only when it touches `themes/`, `lib/theme/`, `lib/page/`, `lib/publish/` or `scripts/theme-budgets`, or carries the `lighthouse` label. Pushes to `develop`, `main`, `release/*` and `hotfix/*` always run them.
+- Dev-mock Playwright (`npm run test:e2e:mock`, #269) runs in the `integration` job only when the PR touches `tests/e2e/`, `playwright.dev-mock.config.ts`, `scripts/dev-mock.mjs`, `components/dev-*` or `lib/dev/`, or carries the `e2e-mock` label. It is not a separate required check.
 - A new push to a PR, or to `develop`, cancels the run in flight. Run `npm run ci` locally and push once instead of pushing small fix-ups.
 - CodeQL and gitleaks run on PRs. After merge only `main` is scanned again, plus the weekly schedule. The real-Google contract test runs on develop pushes that touch Google code, weekly, and on demand.
 - Draft PRs still run CI. A skipped required check counts as passing, so skipping drafts would let a draft merge once marked ready without ever running tests.
@@ -94,6 +109,6 @@ Secrets live only in the deployment environment, never in the repository. That c
 
 - Do not commit `.env` files. `.gitignore` excludes `.env*`, `*.pem` and Terraform state (`*.tfstate`, `.terraform/`).
 - The **Secret scan** workflow runs gitleaks on every pull request and push, and over the full history weekly. GitHub secret scanning with push protection blocks known token formats at push time.
-- If a secret reaches a commit, treat it as leaked even if the commit is removed: rotate it with [runbooks/secret-rotation.md](runbooks/secret-rotation.md), then follow [runbooks/incident-response.md](runbooks/incident-response.md).
+- If a secret reaches a commit, treat it as leaked even if the commit is removed: rotate it and follow incident response in private [pagefirst-docs](https://github.com/thegreenbot/pagefirst-docs) ([runbooks/secret-rotation.md](runbooks/secret-rotation.md), [runbooks/incident-response.md](runbooks/incident-response.md)).
 
 Your signature is recorded against your GitHub account on the `cla-signatures` branch of this repository, so you sign once. The maintainer and automation accounts (for example Dependabot) are exempt. If the check is stale, comment `recheck`.

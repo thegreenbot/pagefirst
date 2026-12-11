@@ -66,6 +66,18 @@ export type DocsNamedRange = {
   ranges?: DocsRange[];
 };
 
+/** A Docs inline object (picture). `contentUri` is short-lived and used to reinsert on move. */
+export type DocsInlineObject = {
+  objectId?: string;
+  inlineObjectProperties?: {
+    embeddedObject?: {
+      title?: string;
+      description?: string;
+      imageProperties?: { contentUri?: string; sourceUri?: string };
+    };
+  };
+};
+
 export type DocsDocument = {
   documentId?: string;
   revisionId?: string;
@@ -75,6 +87,8 @@ export type DocsDocument = {
     string,
     { name?: string; namedRanges?: DocsNamedRange[] }
   >;
+  /** Present when the Doc has pictures; keys are inline object ids (`kix.…`). */
+  inlineObjects?: Record<string, DocsInlineObject>;
 };
 
 export type DocsStructuralElement = {
@@ -181,4 +195,10 @@ export function pageTitle(page: Page): string {
 
 export function isSafeId(value: string): boolean {
   return /^[A-Za-z0-9_-]{1,200}$/.test(value);
+}
+
+/** Ids accepted by `/api/media/[id]`: uploads (`m_*`, …) and Docs inline object ids (`kix.…`). */
+export function isMediaId(value: string): boolean {
+  if (isSafeId(value)) return true;
+  return /^kix\.[A-Za-z0-9._-]{1,200}$/.test(value);
 }

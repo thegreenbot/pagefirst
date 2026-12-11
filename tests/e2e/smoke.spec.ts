@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 async function openChip(page: Page) {
   const trigger = page.getByRole("button", { name: "Editor", exact: true });
   if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
-  return page.getByRole("group", { name: "Editor menu" });
+  return page.getByRole("menu", { name: "Editor menu" });
 }
 
 async function chipClick(page: Page, name: string) {
@@ -105,12 +105,17 @@ test("the preview is sandboxed: theme code cannot reach the editor", async ({ pa
   expect(reach).toEqual({ origin: "null", cookie: "blocked", storage: "blocked", parent: "blocked" });
 });
 
-test("selecting a block shows its inspector label and an action menu", async ({ page }) => {
+test("selecting a block shows its action menu; page settings open from the chip", async ({ page }) => {
   await page.goto("/edit/about");
   const preview = page.frameLocator('iframe[title="Page preview"]');
   await preview.locator(".columns").click({ position: { x: 4, y: 4 } });
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  await expect(page.getByRole("button", { name: "Columns actions" })).toBeVisible();
+
+  await chipClick(page, "Page settings");
+  const inspector = page.getByRole("dialog", { name: "Inspector" });
   await expect(inspector.getByText("columns (contained)")).toBeVisible();
+  await inspector.getByRole("button", { name: "Close" }).click();
+  await expect(inspector).toBeHidden();
 
   await page.getByRole("button", { name: "Columns actions" }).click();
   const menu = page.getByRole("menu", { name: "Columns actions" });
@@ -264,18 +269,27 @@ test.describe("column layout", () => {
     await page.goto("/edit/about");
     const preview = page.frameLocator('iframe[title="Page preview"]');
     await preview.locator(".columns").click({ position: { x: 4, y: 4 } });
-    const inspector = page.getByRole("complementary", { name: "Inspector" });
-    await inspector.getByRole("button", { name: "60/40" }).click();
+    await page.getByRole("button", { name: "Columns actions" }).click();
+    await page.getByRole("menuitem", { name: /Column layout/ }).click();
+    const sheet = page.getByRole("dialog", { name: "Column layout" });
+    await sheet.getByRole("button", { name: "60/40" }).click();
     await expect(preview.locator(".columns.cols-60-40")).toHaveCount(1);
+    // Close the sheet before using the Editor chip — its backdrop sits above the chip.
+    await sheet.getByRole("button", { name: "Done" }).click();
+    await expect(sheet).toBeHidden();
     await expectChip(page, "Commit", true);
 
-    const first = inspector.getByLabel("Column 1 (%)");
+    await page.getByRole("button", { name: "Columns actions" }).click();
+    await page.getByRole("menuitem", { name: /Column layout/ }).click();
+    await expect(sheet).toBeVisible();
+    const first = sheet.getByLabel("Column 1 (%)");
     await first.fill("70");
     await first.blur();
     await expect(preview.locator(".columns.cols-70-30")).toHaveCount(1);
     await first.fill("5");
     await first.blur();
-    await expect(inspector.getByRole("alert")).toContainText("at least 15%");
+    await expect(sheet.getByRole("alert")).toContainText("at least 15%");
+    await sheet.getByRole("button", { name: "Done" }).click();
 
     await chipClick(page, "Undo");
     await chipClick(page, "Undo");
@@ -287,10 +301,13 @@ test.describe("column layout", () => {
     await page.goto("/edit/about");
     const preview = page.frameLocator('iframe[title="Page preview"]');
     await preview.locator(".columns").click({ position: { x: 4, y: 4 } });
-    // The default theme stacks columns until a width is chosen, so there is no divider yet.
-    await expect(page.getByRole("separator")).toHaveCount(0);
-    await page.getByRole("complementary", { name: "Inspector" }).getByRole("button", { name: "60/40" }).click();
     const divider = page.getByRole("separator", { name: "Resize columns 1 and 2" });
+    await expect(divider).toHaveAttribute("aria-valuenow", "50");
+    await page.getByRole("button", { name: "Columns actions" }).click();
+    await page.getByRole("menuitem", { name: /Column layout/ }).click();
+    const sheet = page.getByRole("dialog", { name: "Column layout" });
+    await sheet.getByRole("button", { name: "60/40" }).click();
+    await sheet.getByRole("button", { name: "Done" }).click();
     await expect(divider).toHaveAttribute("aria-valuenow", "60");
     const box = (await divider.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -311,7 +328,10 @@ test.describe("column layout", () => {
     await page.goto("/edit/about");
     const preview = page.frameLocator('iframe[title="Page preview"]');
     await preview.locator(".columns").click({ position: { x: 4, y: 4 } });
-    await page.getByRole("complementary", { name: "Inspector" }).getByRole("button", { name: "60/40" }).click();
+    await page.getByRole("button", { name: "Columns actions" }).click();
+    await page.getByRole("menuitem", { name: /Column layout/ }).click();
+    await page.getByRole("dialog", { name: "Column layout" }).getByRole("button", { name: "60/40" }).click();
+    await page.getByRole("dialog", { name: "Column layout" }).getByRole("button", { name: "Done" }).click();
     const divider = page.getByRole("separator", { name: "Resize columns 1 and 2" });
     await divider.focus();
     await divider.press("Shift+ArrowRight");
@@ -347,12 +367,13 @@ test("the Editor chip: opens inward, explains availability, docks by keyboard an
   expect(box.y).toBeLessThan(120);
 
   await trigger.click();
-  const menu = page.getByRole("group", { name: "Editor menu" });
+  const menu = page.getByRole("menu", { name: "Editor menu" });
   await expect(menu).toBeVisible();
   const menuBox = (await menu.boundingBox())!;
   expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(viewport.width);
   await expect(menu.getByRole("menuitem", { name: /^Column layout/ })).toBeDisabled();
   await expect(menu.getByText("Select a Columns block")).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /^Page settings/ })).toBeEnabled();
   await expect(menu.getByRole("menuitem", { name: /^Undo/ })).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
@@ -374,7 +395,7 @@ test("the Editor chip: opens inward, explains availability, docks by keyboard an
   await page.mouse.down();
   await page.mouse.move(40, 300, { steps: 8 });
   await page.mouse.up();
-  await expect(page.getByRole("group", { name: "Editor menu" })).toBeHidden();
+  await expect(page.getByRole("menu", { name: "Editor menu" })).toBeHidden();
   const docked = (await moved.boundingBox())!;
   expect(docked.x).toBeLessThan(24);
   expect(docked.y).toBeGreaterThan(200);
@@ -389,4 +410,41 @@ test("the Editor chip inserts a block after the selected one", async ({ page }) 
   await page.getByRole("menuitem", { name: /^Insert block/ }).click();
   await page.getByRole("menuitem", { name: "Text", exact: true }).click();
   await expectChip(page, "Commit", true);
+});
+
+test("selecting an image shows a desktop toolbar with details for alt text", async ({ page }) => {
+  await page.goto("/edit/about");
+  const preview = page.frameLocator('iframe[title="Page preview"]');
+  await preview.getByRole("img", { name: "Studio" }).click();
+  const toolbar = page.getByRole("toolbar", { name: "Image" });
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Crop" })).toBeDisabled();
+  await toolbar.getByRole("button", { name: "Details" }).click();
+  const details = page.getByRole("dialog", { name: "Image details" });
+  await expect(details.getByLabel("Alt text")).toHaveValue("Studio");
+  await details.getByLabel("Alt text").fill("Studio lobby");
+  await details.getByLabel("Alt text").blur();
+  await expectChip(page, "Commit", true);
+  await expect(preview.getByRole("img", { name: "Studio lobby" })).toBeVisible();
+});
+
+test.describe("on a phone, image options", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("opens a bottom sheet with alt text and done", async ({ page }) => {
+    await page.goto("/edit/about");
+    const preview = page.frameLocator('iframe[title="Page preview"]');
+    await preview.getByRole("img", { name: "Studio" }).tap();
+    await page.getByRole("button", { name: "Image options" }).tap();
+    const sheet = page.getByRole("dialog", { name: "Image" });
+    await expect(sheet).toBeVisible();
+    const box = await sheet.boundingBox();
+    expect(box!.y + box!.height).toBeGreaterThan(700);
+    await expect(sheet.getByRole("button", { name: "Crop" })).toBeDisabled();
+    await sheet.getByLabel("Alt text").fill("Lobby");
+    await sheet.getByRole("button", { name: "Done" }).tap();
+    await expect(sheet).toBeHidden();
+    await expectChip(page, "Commit", true);
+    await expect(preview.getByRole("img", { name: "Lobby" })).toBeVisible();
+  });
 });

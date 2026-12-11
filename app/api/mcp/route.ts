@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { authenticateBearer, bearerToken } from "@/lib/api-auth";
+import { authenticateBearer, bearerToken, credentialScope } from "@/lib/api-auth";
 import { requestIdFrom } from "@/lib/audit";
 import { checkRateLimit, withRateLimit } from "@/lib/guard";
 import { rateLimitHeaders } from "@/lib/ratelimit";
@@ -44,9 +44,10 @@ export async function POST(request: Request) {
       { status, headers: headers({ "X-Request-Id": requestId, ...(status === 401 ? { "WWW-Authenticate": challenge } : {}) }) },
     );
   }
-  const limit = await checkRateLimit("mcp", `key:${auth.credential.id}`, 300, "api");
+  const limit = await checkRateLimit("mcp", `key:${credentialScope(auth.credential, auth.ctx.actor.sub)}`, 300, "api");
   if (!limit.ok) {
-    return NextResponse.json({ error: { code: "rate_limited", message: "Too many requests.", details: null, requestId } }, { status: 429, headers: headers({ "X-Request-Id": requestId, ...rateLimitHeaders(limit) }) });
+    const busy = limit.unavailable === true;
+    return NextResponse.json({ error: { code: busy ? "unavailable" : "rate_limited", message: busy ? "The service is busy. Try again shortly." : "Too many requests.", details: null, requestId } }, { status: busy ? 503 : 429, headers: headers({ "X-Request-Id": requestId, ...rateLimitHeaders(limit) }) });
   }
 
   const read = await readTextCapped(request, MAX_BODY);

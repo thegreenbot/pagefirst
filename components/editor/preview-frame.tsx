@@ -3,13 +3,15 @@
 import type { ReactNode } from "react";
 import { FormatToolbar, type FormatCommand, type SelectionState } from "@/components/editor/format-toolbar";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Mark } from "@/lib/page/types";
+import type { Mark, ProseTag } from "@/lib/page/types";
 import type { NodeRect } from "@/lib/editor/insertion-slots";
 import {
   PREVIEW_SANDBOX,
   deferMedia,
+  injectThemeIssues,
   parseFromPreview,
   previewDocument,
+  themeSignalHtml,
   type ToPreview,
 } from "@/lib/editor/preview-document";
 
@@ -52,25 +54,67 @@ type Props = {
   onPointer?: (y: number | null) => void;
   /** Drawn over the frame, in its coordinates (insertion points). */
   overlay?: ReactNode;
+  /**
+   * Dev-mock only (#266). When this changes, the frame applies the new theme
+   * immediately. Omit it and the frame stays on the draft-only path.
+   */
+  themeSignal?: string;
+  /** Parse or manifest error. Shown inside the frame instead of a blank page. */
+  themeError?: string | null;
+  /** Submission-check findings. The page still renders, with this note on top. */
+  themeNote?: string | null;
+  /** Current heading/paragraph tag for the floating style control. */
+  styleTag?: ProseTag | null;
+  onStyle?: (tag: ProseTag) => void;
+  /** Fired when the caret enters or leaves editable text (for quiet chrome). */
+  onEditingChange?: (editing: boolean) => void;
 };
 
 /**
  * Shows the draft in a sandboxed, opaque-origin iframe (see
  * lib/editor/preview-document.ts). The document is written once; later drafts
- * are posted to the bridge, which swaps the body without a reload.
+ * are posted to the bridge, which swaps the body without a reload. A
+ * theme-changed signal posts `{ type: "theme" }` and applies immediately.
  */
-export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, onSelect, onText, onLayout, onPointer, overlay }: Props) {
+export function PreviewFrame({
+  html,
+  tokensCss,
+  nonce,
+  selectedId,
+  focusToken,
+  onSelect,
+  onText,
+  onLayout,
+  onPointer,
+  overlay,
+  themeSignal,
+  themeError = null,
+  themeNote = null,
+  styleTag = null,
+  onStyle,
+  onEditingChange,
+}: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const [initialDoc] = useState(() => previewDocument(html, enforcedNonce(nonce)));
+  const [initialDoc] = useState(() => {
+    const liveNonce = enforcedNonce(nonce);
+    if (themeSignal === undefined) return previewDocument(html, liveNonce);
+    if (themeError) return previewDocument(themeSignalHtml("", themeError), liveNonce);
+    return previewDocument(themeNote ? injectThemeIssues(html, themeNote) : html, liveNonce);
+  });
   // The HTML the frame shows now. Posting the same HTML again would swap the
   // body under the author's pointer for nothing.
   const shown = useRef(deferMedia(html));
   const [height, setHeight] = useState(480);
   const [selection, setSelection] = useState<SelectionState | null>(null);
+  const [linkRequest, setLinkRequest] = useState(0);
   const lastEditedId = useRef<string | null>(null);
   const readyRef = useRef(false);
-  const latest = useRef({ html, selectedId, onSelect, onText, onLayout, onPointer });
-  latest.current = { html, selectedId, onSelect, onText, onLayout, onPointer };
+  const latest = useRef({ html, selectedId, onSelect, onText, onLayout, onPointer, themeError, themeNote, themeSignal, onEditingChange });
+  latest.current = { html, selectedId, onSelect, onText, onLayout, onPointer, themeError, themeNote, themeSignal, onEditingChange };
+  const seenSignal = useRef(themeSignal);
+  const pendingTheme = useRef<string | null>(null);
+  const themeView = useRef({ html, themeError, themeNote });
+  themeView.current = { html, themeError, themeNote };
   const media = useRef(new Map<string, Promise<Blob | null>>());
   const focusedToken = useRef(0);
   const refs = useRef<FrameRefs>({ frame: frameRef, ready: readyRef }).current;
@@ -94,7 +138,15 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
         case "ready":
           readyRef.current = true;
           post(refs, { pf: 1, type: "hello" });
-          showHtml(latest.current.html);
+          if (pendingTheme.current !== null) {
+            const next = pendingTheme.current;
+            pendingTheme.current = null;
+            shown.current = next;
+            post(refs, { pf: 1, type: "theme", html: next });
+          } else if (!latest.current.themeError) {
+            const note = latest.current.themeSignal !== undefined ? latest.current.themeNote : null;
+            showHtml(note ? injectThemeIssues(latest.current.html, note) : latest.current.html);
+          }
           post(refs, { pf: 1, type: "select", id: latest.current.selectedId });
           break;
         case "select":
@@ -105,7 +157,12 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
           // waits for a fresh one, so always answer, even when nothing changed.
           shown.current = "";
           latest.current.onText(message.id, message.text, message.marks);
-          setTimeout(() => showHtml(latest.current.html), 0);
+          setTimeout(() => {
+            const current = latest.current;
+            if (current.themeError) return;
+            const source = current.themeSignal !== undefined && current.themeNote ? injectThemeIssues(current.html, current.themeNote) : current.html;
+            showHtml(source);
+          }, 0);
           break;
         case "height":
           setHeight(Math.max(320, Math.ceil(message.height)));
@@ -113,6 +170,7 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
         case "selection": {
           if (message.id === null) {
             setSelection(null);
+            latest.current.onEditingChange?.(false);
             break;
           }
           const { pf: _pf, type: _type, ...rest } = message;
@@ -120,6 +178,7 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
           void _type;
           lastEditedId.current = message.id;
           setSelection(rest as SelectionState);
+          latest.current.onEditingChange?.(true);
           // On a phone the keyboard hides the lower part of the page: keep the caret above it and the toolbar.
           if (window.matchMedia("(pointer: coarse)").matches && window.visualViewport && frameRef.current) {
             const caret = frameRef.current.getBoundingClientRect().top + message.bottom;
@@ -128,6 +187,9 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
           }
           break;
         }
+        case "shortcut":
+          if (message.cmd === "link") setLinkRequest((value) => value + 1);
+          break;
         case "pointer":
           latest.current.onPointer?.(message.y);
           break;
@@ -157,8 +219,21 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
   }, [refs, showHtml]);
 
   useEffect(() => {
-    showHtml(html);
-  }, [showHtml, html]);
+    if (themeSignal !== undefined && themeError) return;
+    showHtml(themeSignal !== undefined && themeNote ? injectThemeIssues(html, themeNote) : html);
+  }, [showHtml, html, themeSignal, themeError, themeNote]);
+
+  useEffect(() => {
+    if (themeSignal === undefined || seenSignal.current === themeSignal) return;
+    seenSignal.current = themeSignal;
+    const view = themeView.current;
+    const next = themeSignalHtml(view.html, view.themeError, view.themeNote ?? "");
+    pendingTheme.current = next;
+    if (!refs.ready.current) return;
+    pendingTheme.current = null;
+    shown.current = next;
+    post(refs, { pf: 1, type: "theme", html: next });
+  }, [themeSignal, refs]);
 
   useEffect(() => {
     post(refs, { pf: 1, type: "tokens", css: tokensCss });
@@ -188,7 +263,7 @@ export function PreviewFrame({ html, tokensCss, nonce, selectedId, focusToken, o
         style={{ height }}
       />
       {overlay}
-      <FormatToolbar selection={selection} onFormat={format} />
+      <FormatToolbar selection={selection} onFormat={format} styleTag={styleTag} onStyle={onStyle} linkRequest={linkRequest} />
     </div>
   );
 }

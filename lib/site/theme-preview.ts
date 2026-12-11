@@ -1,13 +1,14 @@
 import { overrideConflicts, type OverrideConflict } from "@/lib/theme/diff";
 import { createHash, randomBytes } from "node:crypto";
 import { query, transaction } from "@/lib/db/client";
+import { devMockMemory } from "@/lib/dev/memory";
 import { renderPageHtml } from "@/lib/page/render";
 import type { Page } from "@/lib/page/types";
 import { savePreview, savePreviewAssets } from "@/lib/publish/preview";
 import { budgetsFor, checkBudgets, measure, type Breach, type Measurement } from "@/lib/theme/budgets";
 import { nodeOptimizer } from "@/lib/theme/csp";
 import { orgIdForSite } from "@/lib/tenant/orgs";
-import { assertInstallable, checkThemeUpdate, readSitePolicy } from "./theme-policy";
+import { assertInstallable, checkThemeUpdate, NO_POLICY, readSitePolicy } from "./theme-policy";
 import { lockedPackage, readPresentation, readSiteTheme, resolveUpdate, saveSiteTheme, type SiteThemeConfig } from "./theme-config";
 import { visualDiff, visualDiffConfigured } from "./visual-diff";
 
@@ -116,6 +117,8 @@ export type PreviewOptions = {
   /** Loads a page's current content; the route reads it from Google with the owner's token. */
   loadPage: (fileId: string) => Promise<Page | null>;
   sample?: number;
+  /** The account that may open the candidate renders (previews are private to it). */
+  ownerSub?: string | null;
 };
 
 /**
@@ -123,13 +126,14 @@ export type PreviewOptions = {
  * when the change itself is invalid, exactly as applying it would.
  */
 export async function previewChange(siteId: string, change: unknown, options: PreviewOptions): Promise<ChangePreview> {
+  const memory = devMockMemory();
   const current = await readSiteTheme(siteId);
-  const candidate = await resolveUpdate(current, change, await orgIdForSite(siteId));
-  checkThemeUpdate(await readSitePolicy(siteId), current, candidate);
-  await assertInstallable(current, candidate, change);
+  const candidate = await resolveUpdate(current, change, memory ? null : await orgIdForSite(siteId));
+  checkThemeUpdate(memory ? NO_POLICY : await readSitePolicy(siteId), current, candidate);
+  if (!memory) await assertInstallable(current, candidate, change);
   const [liveTheme, candidateTheme] = await Promise.all([lockedPackage(current.lock.integrity), lockedPackage(candidate.lock.integrity)]);
   const budgets = budgetsFor(candidateTheme.manifest);
-  const pages = await listSitePages(siteId);
+  const pages = memory ? [] : await listSitePages(siteId);
   const sample = pages.slice(0, Math.max(1, Math.min(options.sample ?? SAMPLE_SIZE, 20)));
   const id = `tp_${randomBytes(9).toString("base64url")}`;
   const screenshots = visualDiffConfigured();
@@ -153,7 +157,7 @@ export async function previewChange(siteId: string, change: unknown, options: Pr
       report.changed = sha(live.html) !== sha(next.html);
       const key = `${id}-${index}`;
       savePreviewAssets(next.assets);
-      await savePreview(key, next.html, next.csp, page.revisionId);
+      await savePreview(key, next.html, next.csp, page.revisionId, options.ownerSub ?? null);
       report.previewPath = `/published/${key}`;
       if (screenshots && report.changed) report.pixelDiff = await visualDiff(live.html, next.html).catch(() => null);
       else if (screenshots) report.pixelDiff = 0;
@@ -174,12 +178,44 @@ export async function previewChange(siteId: string, change: unknown, options: Pr
     results,
     overrideConflicts: overrideConflicts(candidate.templateOverrides, liveTheme.templates, candidateTheme.templates),
   };
+  if (memory) {
+    const createdAt = new Date().toISOString();
+    previews().set(id, { id, siteId, status: "open", createdAt, change, from: current, to: candidate, report });
+    return { id, status: "open", createdAt, change, report };
+  }
   const rows = await query<{ created_at: Date }>(
     `INSERT INTO theme_change_previews (id, site_id, change, from_config, to_config, report)
      VALUES ($1, $2, $3, $4, $5, $6) RETURNING created_at`,
     [id, siteId, JSON.stringify(change), JSON.stringify(current), JSON.stringify(candidate), JSON.stringify(report)],
   );
   return { id, status: "open", createdAt: rows[0]!.created_at.toISOString(), change, report };
+}
+
+type MemoryPreview = {
+  id: string;
+  siteId: string;
+  status: ChangePreview["status"];
+  createdAt: string;
+  change: unknown;
+  from: SiteThemeConfig;
+  to: SiteThemeConfig;
+  report: ChangeReport;
+};
+
+const previewHolder = globalThis as typeof globalThis & { __pagefirstDevPreviews?: Map<string, MemoryPreview> };
+
+function previews(): Map<string, MemoryPreview> {
+  return (previewHolder.__pagefirstDevPreviews ??= new Map());
+}
+
+/** Drops theme-change previews kept for dev-mock. Called by the banner's reset. */
+export function resetMemoryPreviews(): void {
+  previews().clear();
+}
+
+function memoryPreview(siteId: string, id: string): MemoryPreview | null {
+  const row = previews().get(id);
+  return row && row.siteId === siteId ? row : null;
 }
 
 type PreviewRow = {
@@ -193,6 +229,10 @@ type PreviewRow = {
 };
 
 export async function readChangePreview(siteId: string, id: string): Promise<ChangePreview | null> {
+  if (devMockMemory()) {
+    const row = memoryPreview(siteId, id);
+    return row ? { id: row.id, status: row.status, createdAt: row.createdAt, change: row.change, report: row.report } : null;
+  }
   const rows = await query<PreviewRow>("SELECT * FROM theme_change_previews WHERE id = $1 AND site_id = $2", [id, siteId]);
   const row = rows[0];
   return row ? { id: row.id, status: row.status, createdAt: row.created_at.toISOString(), change: row.change, report: row.report } : null;
@@ -204,7 +244,21 @@ export async function readChangePreview(siteId: string, id: string): Promise<Cha
  * republished. Refuses when the preview is not open, or when the site's theme
  * config changed since the preview, so what is applied is what was previewed.
  */
+async function applyChangeMemory(siteId: string, id: string): Promise<{ config: SiteThemeConfig; republish: SitePage[] }> {
+  const row = memoryPreview(siteId, id);
+  if (!row) throw new PreviewError("Preview not found", 404);
+  if (row.status !== "open") throw new PreviewError(`This preview was already ${row.status}.`, 409);
+  const current = await readSiteTheme(siteId);
+  if (!sameConfig(current, row.from)) {
+    throw new PreviewError("The site's theme changed since this preview. Preview the change again.", 409);
+  }
+  await saveSiteTheme(siteId, row.to);
+  row.status = "applied";
+  return { config: row.to, republish: [] };
+}
+
 export async function applyChange(siteId: string, id: string): Promise<{ config: SiteThemeConfig; republish: SitePage[] }> {
+  if (devMockMemory()) return applyChangeMemory(siteId, id);
   const config = await transaction(async (client) => {
     // One theme change at a time per site.
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`site-theme:${siteId}`]);
@@ -225,6 +279,13 @@ export async function applyChange(siteId: string, id: string): Promise<{ config:
 
 /** Discards an open preview; the site keeps its current theme. */
 export async function discardChange(siteId: string, id: string): Promise<void> {
+  if (devMockMemory()) {
+    const row = memoryPreview(siteId, id);
+    if (!row) throw new PreviewError("Preview not found", 404);
+    if (row.status !== "open") throw new PreviewError(`This preview was already ${row.status}.`, 409);
+    row.status = "discarded";
+    return;
+  }
   const rows = await query("UPDATE theme_change_previews SET status = 'discarded', resolved_at = now() WHERE id = $1 AND site_id = $2 AND status = 'open' RETURNING id", [id, siteId]);
   if (rows.length) return;
   const preview = await readChangePreview(siteId, id);

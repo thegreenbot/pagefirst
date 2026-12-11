@@ -216,6 +216,19 @@ export const TOOLS: readonly Tool[] = [
     summarize: (d) => (d.url ? `Published at ${d.url}.` : `Published a preview${d.previewPath ? ` at ${d.previewPath}` : ""}.`),
   },
   {
+    name: "unpublish_page",
+    title: "Unpublish a page",
+    description: "Takes a page off the public site. The Doc and its preview are untouched, and publish_page can put it back. This changes what visitors see, so confirm with the person first.",
+    inputSchema: { type: "object", properties: { fileId, idempotencyKey }, required: ["fileId", "idempotencyKey"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    requires: ["pages:publish"],
+    plan: (a) => {
+      const id = str(a, "fileId")!;
+      return { handler: publishesRoute.DELETE, method: "DELETE", path: `/api/v1/pages/${encodeURIComponent(id)}/publishes`, params: { fileId: id }, idempotencyKey: key(a) };
+    },
+    summarize: (d) => (d.removed ? "The page is no longer public." : "The page was not public."),
+  },
+  {
     name: "start_bulk_job",
     title: "Start a bulk job",
     description: "Starts a background job over many pages (up to 500): kind commit, publish, import or import_and_publish. Use dryRun: true to see what would happen first. Each page succeeds or fails on its own. Poll with get_job. Publish items need a pinned revisionId; set public: true on an item to publish it publicly.",

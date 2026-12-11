@@ -6,6 +6,8 @@ const PORT = 3848;
 // sample mode, so they need no Google or Cloudflare credentials.
 export default defineConfig({
   testDir: "tests/e2e",
+  // Dev-mock editor checks use playwright.dev-mock.config.ts (#269).
+  testIgnore: /dev-mock\.spec\.ts/,
   timeout: 30_000,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",

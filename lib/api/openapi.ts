@@ -100,6 +100,12 @@ export const openapi = {
         requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["revisionId"], properties: { revisionId: { type: "string" }, public: { type: "boolean" }, importId: { type: "string", description: "An import of this page, to link the publish to it in the audit log." }, allowSuggestions: { type: "boolean", description: "Publish although the Doc has pending suggested edits, which the page will not include." } } } } } },
         responses: { "200": { description: "Published" }, "409": { description: "revision_conflict if the Doc moved, suggestions_pending if it has unresolved suggestions" }, default: error },
       },
+      delete: {
+        operationId: "unpublishPage",
+        summary: "Take a page off the public site",
+        parameters: [fileId],
+        responses: { "200": { description: "Unpublished; removed is false when the page was not live" }, default: error },
+      },
     },
     "/pages/{fileId}/imports": {
       post: {

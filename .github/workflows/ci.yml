@@ -36,6 +36,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
       theme: ${{ steps.diff.outputs.theme }}
+      e2e_mock: ${{ steps.diff.outputs.e2e_mock }}
     steps:
       - id: diff
         env:
@@ -44,17 +45,20 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
-          code=true; theme=true
+          code=true; theme=true; e2e_mock=false
           if [ "$EVENT" = "pull_request" ]; then
             if files=$(gh pr diff "$PR" --repo "$REPO" --name-only 2>/dev/null) && [ -n "$files" ]; then
               # Docs-only: markdown, docs/, runbooks/, licence files.
               if echo "$files" | grep -qvE '(\.md$|^docs/|^runbooks/|^(LICENSE|NOTICE|CLA\.md|TRADEMARKS\.md|\.github/CODEOWNERS)$)'; then code=true; else code=false; fi
               # Theme budgets (Lighthouse) only matter when rendering changes.
-              if echo "$files" | grep -qE '^(themes/|lib/theme/|lib/page/|lib/publish/|scripts/theme-budgets|package(-lock)?\.json$|\.github/workflows/ci\.yml$)'; then theme=true; else theme=false; fi
+              if echo "$files" | grep -qE '^(themes/|themes\.lock\.json|lib/theme/|lib/page/|lib/publish/|scripts/theme-budgets|package(-lock)?\.json$|\.github/workflows/ci\.yml$)'; then theme=true; else theme=false; fi
+              # Dev-mock Playwright (#269): path-gated so it stays off the default PR bill.
+              if echo "$files" | grep -qE '^(tests/e2e/|playwright\.dev-mock\.config\.ts$|scripts/dev-mock\.mjs$|components/dev-|lib/dev/)'; then e2e_mock=true; else e2e_mock=false; fi
             fi
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "theme=$theme" >> "$GITHUB_OUTPUT"
+          echo "e2e_mock=$e2e_mock" >> "$GITHUB_OUTPUT"
 
   # Lint, types, unit tests, coverage floor, theme byte budgets and the audit
   # in one job: one checkout and one `npm ci` instead of five.
@@ -83,7 +87,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -101,6 +105,9 @@ jobs:
       # Byte budgets for every first-party theme and fixture page (#58).
       - if: success() || failure()
         run: npm run budgets
+      - if: success() || failure()
+        name: Bundled themes match themes.lock.json
+        run: npm run themes:check
       # Fails on critical advisories; see scripts/ci.mjs for why highs are reported only.
       - if: success() || failure()
         run: npm audit --audit-level=critical
@@ -132,7 +139,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -143,6 +150,15 @@ jobs:
       - run: npm run test:http
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+        env:
+          CI: "true"
+      # Dev-mock editor Playwright (#269): next dev + UI checks. Path- or
+      # label-gated (`e2e-mock`); off the default PR path so it stays cheap.
+      # Same `integration` job — not a new required check name.
+      - if: >-
+          needs.changes.outputs.e2e_mock == 'true' ||
+          contains(github.event.pull_request.labels.*.name, 'e2e-mock')
+        run: npm run test:e2e:mock
         env:
           CI: "true"
       # Lighthouse budgets for first-party themes (#58): 3 runs per fixture
@@ -160,5 +176,6 @@ jobs:
           name: playwright-report
           path: |
             playwright-report/
+            playwright-report-mock/
             test-results/
           retention-days: 7

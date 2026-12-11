@@ -1,4 +1,8 @@
+import { mediaOwnerKey } from "@/lib/media";
 import { databaseConfigured } from "@/lib/db/client";
+import { devMockDocs } from "@/lib/dev/docs";
+import { mockMediaBase, withSimulatedTempShare } from "@/lib/dev/media";
+import { devMockEnabled } from "@/lib/dev/mode";
 import { countSuggestions } from "@/lib/google/suggestions";
 import { planAdopt, type AdoptReport } from "@/lib/google/adopt";
 import { annotateChanged, changedInDoc } from "./changes";
@@ -12,6 +16,7 @@ import { parseDocument } from "@/lib/page/parse";
 import {
   isSafeId,
   pageTitle,
+  type ChangedInDoc,
   type CommitResult,
   type Library,
   type Op,
@@ -19,6 +24,7 @@ import {
   type PagePayload,
   type PageSummary,
 } from "@/lib/page/types";
+import { cacheDocImages } from "@/lib/publish/doc-images";
 import { messageOf, realGoogle, toServiceError } from "./google";
 import { quotaSubject, withGoogleQuota } from "./quota";
 import { requireScope, ServiceError, type GoogleClient, type ServiceContext } from "./context";
@@ -59,8 +65,12 @@ function toSummary(page: Page): PageSummary {
   return { fileId: page.fileId, path: page.path, title: pageTitle(page), revisionId: page.revisionId };
 }
 
-/** Sample mode: no Google configured, or nobody signed in. */
+/**
+ * Sample mode: no Google configured, or nobody signed in.
+ * Dev-mock leaves it only once the mock client and its token are both attached (#263).
+ */
 export function isSample(ctx: ServiceContext): boolean {
+  if (devMockEnabled() && ctx.google && ctx.googleToken) return false;
   return !googleConfigured() || !ctx.googleToken;
 }
 
@@ -95,6 +105,12 @@ function liveToken(ctx: ServiceContext): string {
   return ctx.googleToken;
 }
 
+function annotateMockChanged(pages: PageSummary[]): PageSummary[] {
+  if (!devMockEnabled()) return pages;
+  const mock = devMockDocs();
+  return pages.map((page) => (mock.driftOf(page.fileId) ? { ...page, changed: true } : page));
+}
+
 export async function listPages(ctx: ServiceContext, options: { changed?: boolean } = {}): Promise<Library> {
   requireScope(ctx, "pages:read");
   if (isSample(ctx)) {
@@ -106,7 +122,8 @@ export async function listPages(ctx: ServiceContext, options: { changed?: boolea
     const files = await googleFor(ctx).listDocuments(token, ctx.siteFolders);
     const summaries: PageSummary[] = files.map((file) => ({ fileId: file.id, path: slugify(file.name), title: file.name, revisionId: "", ...(file.modifiedTime ? { modifiedTime: file.modifiedTime } : {}) }));
     // Compared with the stored snapshots: one query, no Docs call per page (#30).
-    const annotated = databaseConfigured() ? await annotateChanged(summaries) : summaries;
+    // Dev-mock without Postgres uses the seed/panel snapshot marks (#264).
+    const annotated = databaseConfigured() ? await annotateChanged(summaries) : annotateMockChanged(summaries);
     return { sample: false, pages: options.changed ? annotated.filter((page) => page.changed === true) : annotated };
   } catch (err) {
     throw toServiceError(err, "Could not list pages.", (text) => redact(text, token));
@@ -128,14 +145,20 @@ export async function getPage(ctx: ServiceContext, fileId: string): Promise<Page
     const google = googleFor(ctx);
     const doc = await google.fetchDocument(token, fileId);
     const page = parseDocument(doc, slugify(doc.title ?? ""));
+    // Cache Doc-pasted image bytes under their inline object ids so /api/media can serve the editor (#245).
+    await cacheDocImages(page, token, async () => doc, ctx.actor.sub ? mediaOwnerKey(ctx.actor.sub) : "local").catch(() => undefined);
     // The "changed in the Doc" note is a convenience: a Doc opened through the Picker, or one this account
     // can only view, may not answer the Drive metadata call, and that must not stop the page from opening.
-    const drift = databaseConfigured()
-      ? await changedInDoc(fileId, page.revisionId, async () => {
-          const meta = await google.driveMeta!(token, fileId);
-          return { modifiedTime: meta.modifiedTime, modifiedBy: meta.lastModifiedBy?.email ?? meta.lastModifiedBy?.name ?? null };
-        }).catch(() => null)
-      : null;
+    let drift: ChangedInDoc | null = null;
+    if (databaseConfigured()) {
+      drift = await changedInDoc(fileId, page.revisionId, async () => {
+        const meta = await google.driveMeta!(token, fileId);
+        return { modifiedTime: meta.modifiedTime, modifiedBy: meta.lastModifiedBy?.email ?? meta.lastModifiedBy?.name ?? null };
+      }).catch(() => null);
+    } else if (devMockEnabled()) {
+      const mock = devMockDocs().driftOf(fileId);
+      if (mock) drift = mock;
+    }
     const suggestions = countSuggestions(doc);
     return { page, sample: false, ...(drift ? { changedInDoc: drift } : {}), ...(suggestions > 0 ? { pendingSuggestions: suggestions } : {}) };
   } catch (err) {
@@ -193,7 +216,14 @@ async function commitLive(ctx: ServiceContext, token: string, fileId: string, ba
     return fail("conflict", "This doc changed. Reload to see it.", parseDocument(doc, slugify(doc.title ?? "")));
   }
 
-  await commitOpsLive(google, token, fileId, doc, ops, { mediaBase: process.env.APP_URL?.trim() || undefined });
+  const mock = devMockEnabled();
+  await commitOpsLive(google, token, fileId, doc, ops, {
+    mediaBase: process.env.APP_URL?.trim() || (mock ? mockMediaBase() : undefined),
+    // Dev-mock simulates the #20 temp share path; live Drive shares stay in lib/google/temp-share.ts.
+    withTempShare: mock
+      ? (driveFileId, run) => withSimulatedTempShare(driveFileId, run, { actorSub: ctx.actor.sub, requestId: ctx.requestId })
+      : undefined,
+  });
   let updated = await google.fetchDocument(token, fileId);
   // Content typed in Docs has no id yet; track it now so the snapshot below holds ids that last (#32).
   const adopt = planAdopt(updated);

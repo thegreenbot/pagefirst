@@ -1,6 +1,14 @@
 import { buildAdoptRequests, buildCommitRequests } from "@/lib/google/commit";
 import { removeRequests, setBlockOptionsRequests, findNode, locateTopLevel, setTagRequests } from "@/lib/google/edit";
-import { fillBlockTable, findInsertedTable, insertBlockTable, imageUri, insertProseRequests, insertSectionRequests } from "@/lib/google/insert";
+import {
+  fillBlockTable,
+  findInsertedTable,
+  insertBlockTable,
+  imageUri,
+  insertProseRequests,
+  insertSectionRequests,
+  resolveImageUri,
+} from "@/lib/google/insert";
 import type { DocsDocument, Op, Prose } from "@/lib/page/types";
 
 /** The slice of the Google client a live commit needs. */
@@ -104,6 +112,15 @@ function steps(ops: Op[]): Op[][] {
   return out;
 }
 
+export type CommitLiveOptions = {
+  mediaBase?: string;
+  /**
+   * Wraps each image insert the way a temporary public Drive share will (#20).
+   * Dev-mock supplies a simulation that never calls Google (#265).
+   */
+  withTempShare?: <T>(driveFileId: string, run: () => Promise<T>) => Promise<T>;
+};
+
 /**
  * Writes ops to a Doc. Content typed in Docs has no named range yet, so a step that
  * cannot find one adopts the Doc first and tries again.
@@ -114,7 +131,7 @@ export async function commitOpsLive(
   fileId: string,
   start: DocsDocument,
   ops: Op[],
-  options: { mediaBase?: string } = {},
+  options: CommitLiveOptions = {},
 ): Promise<void> {
   // Refuse before the first write: a later step failing would leave the Doc half committed.
   for (const op of ops) {
@@ -126,7 +143,9 @@ export async function commitOpsLive(
     if (op.op === "insertBlock" && op.block.rows.flat().some((cell) => cell.children.some((node) => node.tag === "img"))) {
       throw new Error("Live commit does not support inserting images inside a block");
     }
-    if (op.op === "insertProse" && op.node.tag === "img") imageUri(options.mediaBase, op.node.image?.driveFileId ?? "");
+    if (op.op === "insertProse" && op.node.tag === "img") {
+      resolveImageUri(options.mediaBase, op.node.image?.driveFileId ?? "", { doc: start });
+    }
   }
   let doc = start;
   let fresh = true;
@@ -148,9 +167,18 @@ export async function commitOpsLive(
     };
     const op = step[0];
     const write = (requests: object[]) => (requests.length > 0 ? google.batchUpdate(token, fileId, requests) : Promise.resolve());
-    const insert = async (insertOp: Extract<Op, { op: "insertProse" | "insertBlock" }>) => {
+    const insert = async (
+      insertOp: Extract<Op, { op: "insertProse" | "insertBlock" }>,
+      insertOptions: { mediaBase?: string; imageUri?: string } = options,
+    ) => {
       if (insertOp.op === "insertProse") {
-        await write(await attempt((d) => insertProseRequests(d, insertOp, options)));
+        const requests = await attempt((d) => insertProseRequests(d, insertOp, insertOptions));
+        const pictureId = insertOp.node.tag === "img" ? (insertOp.node.image?.driveFileId ?? "") : "";
+        if (pictureId && options.withTempShare) {
+          await options.withTempShare(pictureId, () => write(requests));
+        } else {
+          await write(requests);
+        }
         return;
       }
       const table = await attempt((d) => insertBlockTable(d, insertOp));
@@ -192,13 +220,21 @@ export async function commitOpsLive(
       const node = found.node;
       // Refuse before the removal: a node that cannot be written back must not be taken out.
       const inner = node.kind === "block" ? node.rows.flat().flatMap((cell) => cell.children) : [node];
-      if (inner.some((item) => item.tag === "img")) throw new Error("Live commit does not support moving images");
+      if (node.kind === "block" && inner.some((item) => item.tag === "img")) {
+        throw new Error("Live commit does not support moving images inside a block");
+      }
+      // Capture the fetchable URI before delete: Docs drops the old object, and a reinsert needs a URL.
+      let movedImageUri: string | undefined;
+      if (node.kind === "prose" && node.tag === "img") {
+        movedImageUri = resolveImageUri(options.mediaBase, node.image?.driveFileId ?? "", { doc });
+      }
       await write(await attempt((d) => removeRequests(d, op.nodeId)));
       doc = await google.fetchDocument(token, fileId);
       await insert(
         node.kind === "block"
           ? { op: "insertBlock", sectionId: op.toSectionId, index: op.index, block: node }
           : { op: "insertProse", sectionId: op.toSectionId, index: op.index, node },
+        movedImageUri ? { ...options, imageUri: movedImageUri } : options,
       );
     } else {
       await write(await attempt((d) => buildCommitRequests(d, step).requests));

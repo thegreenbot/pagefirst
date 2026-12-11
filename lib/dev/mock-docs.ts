@@ -135,7 +135,41 @@ export type MockDocsOptions = {
   now?: () => Date;
   /** The Drive user a write is attributed to. */
   user?: { name: string; email: string };
+  /** Called after a write that changes the store (for optional disk persistence, #268). */
+  onChange?: () => void;
 };
+
+/** JSON-serializable MockDocs state for `.pagefirst-dev/state.json` (#268). */
+export type MockDocsSnapshot = {
+  docs: object[];
+  log: { fileId: string; requests: object[]; at: string }[];
+  sequence: number;
+};
+
+/** HTTP statuses the panel can force through `toServiceError` (#267). */
+export const DEV_HTTP_FAULTS = [401, 403, 404, 429] as const;
+export type DevHttpFault = (typeof DEV_HTTP_FAULTS)[number];
+
+/** Sticky knobs the `/dev` panel turns to force hard-to-reach Google states (#267). */
+export type DevSimState = {
+  /** Every Google call fails with this status until cleared. */
+  httpStatus: DevHttpFault | null;
+  /** Delay every Google call by this many milliseconds. */
+  slowMs: number;
+  /**
+   * `batchUpdate` applies the first N requests, keeps that partial Doc (unlike a
+   * real atomic Google failure), then throws. Null means normal atomic batches.
+   */
+  batchFailAfter: number | null;
+};
+
+export const DEFAULT_DEV_SIM: DevSimState = { httpStatus: null, slowMs: 0, batchFailAfter: null };
+
+const BATCH_LOG_CAP = 200;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 let sequence = 0;
 
@@ -534,16 +568,35 @@ function importBlocks(elements: RawElement[] | undefined): Block[] {
 
 // ---- the store ----------------------------------------------------------------------------------------------
 
+export type MockBatchLogEntry = {
+  fileId: string;
+  requests: object[];
+  at: string;
+  /** Set when a mid-batch fault kept only a prefix of the requested writes. */
+  applied?: number;
+  failed?: boolean;
+};
+
 export class MockDocs {
   private docs = new Map<string, MockDoc>();
+  /** Base revision ids for "changed in Doc" without Postgres (#264 seed, #267 panel). */
+  private bases = new Map<string, string>();
   private readonly now: () => Date;
   private readonly user: { name: string; email: string };
+  /** Sticky fault knobs for the `/dev` panel (#267). */
+  private sim: DevSimState = { ...DEFAULT_DEV_SIM };
+  private readonly onChange: (() => void) | undefined;
   /** The batchUpdate request bodies most recently accepted, newest last, for the dev panel (#267). */
-  readonly log: { fileId: string; requests: object[]; at: string }[] = [];
+  readonly log: MockBatchLogEntry[] = [];
 
   constructor(options: MockDocsOptions = {}) {
     this.now = options.now ?? (() => new Date());
     this.user = options.user ?? { name: "Dev User", email: "dev@example.com" };
+    this.onChange = options.onChange;
+  }
+
+  private changed(): void {
+    this.onChange?.();
   }
 
   private stamp(doc: MockDoc, by = this.user): void {
@@ -552,10 +605,93 @@ export class MockDocs {
     doc.modifiedBy = by;
   }
 
+  /** Full store for optional disk persistence (#268). */
+  snapshot(): MockDocsSnapshot {
+    return {
+      docs: [...this.docs.values()].map((doc) => structuredClone(doc) as object),
+      log: structuredClone(this.log),
+      sequence,
+    };
+  }
+
+  /** Replaces the store. Does not call onChange (boot hydrate / reset). */
+  restore(snapshot: MockDocsSnapshot): void {
+    this.docs.clear();
+    for (const raw of snapshot.docs) {
+      const doc = structuredClone(raw) as MockDoc;
+      this.docs.set(doc.id, doc);
+    }
+    this.log.length = 0;
+    this.log.push(...structuredClone(snapshot.log));
+    sequence = Math.max(0, Math.floor(snapshot.sequence));
+  }
+
   private get(fileId: string): MockDoc {
     const doc = this.docs.get(fileId);
     if (!doc) throw new MockDocsError(404, `Requested entity was not found: ${fileId}`);
     return doc;
+  }
+
+  /** Delay and/or throw before a Google call when the panel has faults armed. */
+  private async gate(): Promise<void> {
+    if (this.sim.slowMs > 0) await sleep(this.sim.slowMs);
+    if (this.sim.httpStatus != null) {
+      throw new MockDocsError(this.sim.httpStatus, `Simulated Google ${this.sim.httpStatus}`);
+    }
+  }
+
+  private pushLog(entry: MockBatchLogEntry): void {
+    this.log.push(entry);
+    while (this.log.length > BATCH_LOG_CAP) this.log.shift();
+  }
+
+  /** Current fault knobs (a copy). */
+  getSim(): DevSimState {
+    return { ...this.sim };
+  }
+
+  /** Merge panel knobs; omit a field to leave it alone, pass null/0 to clear. */
+  setSim(patch: Partial<DevSimState>): DevSimState {
+    if (patch.httpStatus !== undefined) {
+      if (patch.httpStatus !== null && !(DEV_HTTP_FAULTS as readonly number[]).includes(patch.httpStatus)) {
+        throw new MockDocsError(400, `httpStatus must be one of ${DEV_HTTP_FAULTS.join(", ")} or null`);
+      }
+      this.sim.httpStatus = patch.httpStatus;
+    }
+    if (patch.slowMs !== undefined) {
+      if (!Number.isFinite(patch.slowMs) || patch.slowMs < 0 || patch.slowMs > 60_000) {
+        throw new MockDocsError(400, "slowMs must be between 0 and 60000");
+      }
+      this.sim.slowMs = Math.floor(patch.slowMs);
+    }
+    if (patch.batchFailAfter !== undefined) {
+      if (patch.batchFailAfter !== null && (!Number.isInteger(patch.batchFailAfter) || patch.batchFailAfter < 0)) {
+        throw new MockDocsError(400, "batchFailAfter must be a non-negative integer or null");
+      }
+      this.sim.batchFailAfter = patch.batchFailAfter;
+    }
+    return this.getSim();
+  }
+
+  clearSim(): DevSimState {
+    this.sim = { ...DEFAULT_DEV_SIM };
+    return this.getSim();
+  }
+
+  /** Docs currently in memory, for the panel's file pickers. */
+  list(): { id: string; title: string; revisionId: string; modifiedTime: string }[] {
+    return [...this.docs.values()].map((doc) => ({
+      id: doc.id,
+      title: doc.title,
+      revisionId: `mock-rev-${doc.revision}`,
+      modifiedTime: doc.modifiedTime,
+    }));
+  }
+
+  /** Newest-last slice of recorded batchUpdate bodies. */
+  batches(limit = 20): MockBatchLogEntry[] {
+    const n = Math.max(0, Math.min(BATCH_LOG_CAP, Math.floor(limit)));
+    return this.log.slice(Math.max(0, this.log.length - n)).map((entry) => structuredClone(entry));
   }
 
   /** Adds a Doc from Docs-API JSON (plain paragraphs and tables, named ranges optional). Replaces one with the same id. */
@@ -581,6 +717,7 @@ export class MockDocs {
       modifiedBy: this.user,
       folders: options.folders ?? [],
     });
+    this.changed();
     return id;
   }
 
@@ -588,16 +725,39 @@ export class MockDocs {
   create(title: string, options: { id?: string; folders?: string[] } = {}): DocsDocument {
     const id = options.id ?? `mockdoc${++sequence}`;
     this.docs.set(id, { id, title, revision: 1, body: [emptyPara()], named: [], modifiedTime: this.now().toISOString(), modifiedBy: this.user, folders: options.folders ?? [] });
+    this.changed();
     return render(this.get(id));
   }
 
   reset(): void {
     this.docs.clear();
+    this.bases.clear();
     this.log.length = 0;
+    this.clearSim();
+    this.changed();
   }
 
   has(fileId: string): boolean {
     return this.docs.has(fileId);
+  }
+
+  /** Remembers the current revision as the last Pagefirst snapshot of this Doc. */
+  markSnapshot(fileId: string): void {
+    const doc = this.get(fileId);
+    this.bases.set(fileId, `mock-rev-${doc.revision}`);
+  }
+
+  /**
+   * Drift relative to `markSnapshot`, when the Doc's revision has moved on.
+   * Used by the seed library and the future /dev panel when Postgres is off.
+   */
+  driftOf(fileId: string): { baseRevisionId: string; modifiedTime: string; modifiedBy: string } | null {
+    const doc = this.docs.get(fileId);
+    const base = this.bases.get(fileId);
+    if (!doc || !base) return null;
+    const current = `mock-rev-${doc.revision}`;
+    if (base === current) return null;
+    return { baseRevisionId: base, modifiedTime: doc.modifiedTime, modifiedBy: doc.modifiedBy.email };
   }
 
   /** Someone edits the Doc in Google, not through Pagefirst: their text lands at `index`, and the named ranges are theirs to disturb. */
@@ -606,6 +766,7 @@ export class MockDocs {
     const next = applyRequests(doc, requests);
     this.docs.set(fileId, next);
     this.stamp(next, by);
+    this.changed();
   }
 
   /** Marks every inserted character in paragraph `n` (0-based, document order) as an unaccepted suggestion. */
@@ -615,28 +776,88 @@ export class MockDocs {
     if (!hit) throw new MockDocsError(400, `paragraph ${n} does not exist`);
     for (const atom of hit.p.atoms) if (atom.c !== "\n") atom.suggested = id;
     this.stamp(doc, { name: "Pat Collaborator", email: "pat@example.com" });
+    this.changed();
+  }
+
+  /**
+   * Suggestion on the first top-level paragraph that has visible text, so a
+   * metadata table in front of the page does not steal the mark (#264).
+   */
+  suggestLead(fileId: string, id = "suggest.mock1"): void {
+    const doc = this.get(fileId);
+    const hit = paragraphs(doc.body, 1).find((l) => l.list === doc.body && l.p.atoms.some((a) => a.c !== "\n"));
+    if (!hit) throw new MockDocsError(400, "no top-level paragraph to mark as a suggestion");
+    for (const atom of hit.p.atoms) if (atom.c !== "\n") atom.suggested = id;
+    this.stamp(doc, { name: "Pat Collaborator", email: "pat@example.com" });
+  }
+
+  /** External edit that prefixes the first top-level paragraph (skips table cells). */
+  touchExternally(fileId: string, prefix = "External edit: "): void {
+    const doc = this.get(fileId);
+    const hit = paragraphs(doc.body, 1).find((l) => l.list === doc.body);
+    if (!hit) throw new MockDocsError(400, "no top-level paragraph to edit");
+    this.editExternally(fileId, [{ insertText: { text: prefix, location: { index: hit.start } } }]);
   }
 
   /** The Docs-shaped client the service layer takes. Any token is accepted. */
   client(): GoogleClient {
     return {
-      listDocuments: async (_token, folderIds) =>
-        [...this.docs.values()]
+      listDocuments: async (_token, folderIds) => {
+        await this.gate();
+        return [...this.docs.values()]
           .filter((d) => !folderIds || d.folders.some((f) => folderIds.includes(f)))
-          .map((d) => ({ id: d.id, name: d.title, modifiedTime: d.modifiedTime })),
-      fetchDocument: async (_token, fileId) => render(this.get(fileId)),
-      createDocument: async (_token, title) => this.create(title),
+          .map((d) => ({ id: d.id, name: d.title, modifiedTime: d.modifiedTime }));
+      },
+      fetchDocument: async (_token, fileId) => {
+        await this.gate();
+        return render(this.get(fileId));
+      },
+      createDocument: async (_token, title) => {
+        await this.gate();
+        return this.create(title);
+      },
       batchUpdate: async (_token, fileId, requests) => {
+        await this.gate();
         const doc = this.get(fileId);
+        const failAfter = this.sim.batchFailAfter;
+        if (failAfter != null) {
+          const applied = requests.slice(0, failAfter);
+          if (applied.length > 0) {
+            const next = applyRequests(doc, applied);
+            this.docs.set(fileId, next);
+            this.stamp(next);
+            this.pushLog({
+              fileId,
+              requests: structuredClone(applied),
+              at: next.modifiedTime,
+              applied: applied.length,
+              failed: true,
+            });
+            this.changed();
+          } else {
+            this.pushLog({
+              fileId,
+              requests: [],
+              at: this.now().toISOString(),
+              applied: 0,
+              failed: true,
+            });
+          }
+          throw new MockDocsError(500, `Simulated batchUpdate failure after ${failAfter} request(s)`);
+        }
         const next = applyRequests(doc, requests);
         this.docs.set(fileId, next);
         this.stamp(next);
-        this.log.push({ fileId, requests: structuredClone(requests), at: next.modifiedTime });
-        if (this.log.length > 200) this.log.shift();
+        this.pushLog({ fileId, requests: structuredClone(requests), at: next.modifiedTime });
+        this.changed();
         return {};
       },
-      parentsOf: async (_token, fileId) => [...this.get(fileId).folders],
+      parentsOf: async (_token, fileId) => {
+        await this.gate();
+        return [...this.get(fileId).folders];
+      },
       driveMeta: async (_token, fileId): Promise<DriveMeta> => {
+        await this.gate();
         const doc = this.get(fileId);
         return { modifiedTime: doc.modifiedTime, lastModifiedBy: { name: doc.modifiedBy.name, email: doc.modifiedBy.email } };
       },
