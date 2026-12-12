@@ -1,34 +1,38 @@
-import Link from "next/link";
-import { BrandLink } from "@/components/brand-link";
-import { editorHomeHref } from "@/lib/http/request-surface";
+import { AppHeaderView, type AppNavigation } from "@/components/app-header-view";
 import { isSystemAdmin } from "@/lib/admin/system";
-import { getSessionSub } from "@/lib/session";
+import { devMockEnabled } from "@/lib/dev/mode";
+import { googleConfigured } from "@/lib/google/config";
+import { editorHomeHref } from "@/lib/http/request-surface";
+import { getLegacyAccessToken, getSessionSub, serverSessionsEnabled } from "@/lib/session";
 
-/** Editor chrome. Plan is not linked from here; it stays on the app host at /plan. */
-export async function AppHeader({ active }: { active?: "pages" | "orgs" | "speed" | "dev" }) {
-  const home = await editorHomeHref();
-  const admin = isSystemAdmin(await getSessionSub().catch(() => null));
-  const item = (href: string, label: string, current: boolean) => (
-    <Link href={href} className={current ? "shrink-0 text-ink" : "shrink-0 hover:text-ink"}>
-      {label}
-    </Link>
-  );
-  return (
-    <header className="sticky top-0 z-10 border-b border-rule bg-paper/95">
-      <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-3">
-        <BrandLink href={home} />
-        <nav className="flex gap-4 text-sm text-ink-soft" aria-label="Editor">
-          {item(home, "Pages", active === "pages")}
-          {item("/orgs", "Organizations", active === "orgs")}
-          {item("/site/speed", "Speed", active === "speed")}
-          {active === "dev" ? <span className="shrink-0 text-ink">Dev panel</span> : null}
-          {admin ? (
-            <Link href="/admin/themes" className="shrink-0 hover:text-ink">
-              Admin
-            </Link>
-          ) : null}
-        </nav>
-      </div>
-    </header>
-  );
+type AppHeaderProps = {
+  active?: AppNavigation["active"];
+  loginHref?: string;
+  /** Provide a resolved session when the route has already checked it. */
+  sessionSub?: string | null;
+  /** Whether a previously verified route is signed in, including legacy sessions. */
+  signedIn?: boolean;
+};
+
+export async function getAppNavigation({ active, loginHref, sessionSub, signedIn }: AppHeaderProps = {}): Promise<AppNavigation> {
+  const [homeHref, sub] = await Promise.all([
+    editorHomeHref(),
+    sessionSub === undefined ? getSessionSub().catch(() => null) : sessionSub,
+  ]);
+  // Legacy self-hosted installs can sign in without a stored session subject.
+  const legacySignIn = !sub && sessionSub === undefined && signedIn === undefined &&
+    !serverSessionsEnabled() && googleConfigured() && Boolean(await getLegacyAccessToken());
+  const authenticated = signedIn ?? (Boolean(sub) || legacySignIn);
+  return {
+    active,
+    homeHref,
+    loginHref: loginHref ?? `${homeHref}#login`,
+    signedIn: authenticated,
+    admin: authenticated && isSystemAdmin(sub),
+    showLogout: authenticated && !devMockEnabled(),
+  };
+}
+
+export async function AppHeader(props: AppHeaderProps) {
+  return <AppHeaderView navigation={await getAppNavigation(props)} />;
 }

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AppHeader } from "@/components/app-header";
 import { databaseConfigured } from "@/lib/db/client";
 import { getSessionSub } from "@/lib/session";
 import { isPersonalOrg, listOrgMembers } from "@/lib/tenant/members";
@@ -26,6 +27,8 @@ export default async function Members({ params, searchParams }: { params: Promis
   const grantable = ROLES.filter((r) => role === "owner" || r !== "owner");
 
   return (
+    <>
+    <AppHeader active="orgs" sessionSub={sub} />
     <main className="mx-auto max-w-3xl px-5 py-14">
       <Link href="/orgs" className="text-sm text-ink-soft hover:text-ink">← Organizations</Link>
       <h1 className="mt-4 font-serif text-4xl tracking-tight text-ink">{org.name}</h1>
@@ -99,5 +102,6 @@ export default async function Members({ params, searchParams }: { params: Promis
         </form>
       ) : null}
     </main>
+    </>
   );
 }
