@@ -3,9 +3,10 @@ import { afterEach, describe, test } from "node:test";
 import { GET } from "@/app/api/google/picker/route";
 import { DEV_MOCK_ACCESS_TOKEN } from "@/lib/dev/identity";
 
-const API_KEY = "AIzaSyDUMMYKEY0123456789_abcdefghijKLMN";
+const API_KEY = "AIzaSyDUMMYKEY0123456789abcdef";
 const PROJECT = "123456789012";
-const OAUTH = "1234567890-abcdef.apps.googleusercontent.com";
+const OAUTH_MARK = "1234567890-abcdef";
+const OAUTH = `${OAUTH_MARK}.apps.googleusercontent.com`;
 
 const ENV_KEYS = [
   "GOOGLE_PICKER_API_KEY",
@@ -50,7 +51,7 @@ function captureLogs(): { warnings: string[]; restore: () => void } {
       console.log = log;
       const leaked = [...warnings, ...errors, ...logs].join("\n");
       assert.equal(leaked.includes("DUMMYKEY"), false);
-      assert.equal(leaked.includes(OAUTH), false);
+      assert.equal(leaked.includes(OAUTH_MARK), false);
       assert.equal(leaked.includes(DEV_MOCK_ACCESS_TOKEN), false);
       assert.equal(leaked.includes("ya29."), false);
     },

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { configurePicker, pickerErrorMessage, type PickerBuilderSetup } from "@/components/open-doc-picker";
 
-const API_KEY = "AIzaSyDUMMYKEY0123456789_abcdefghijKLMN";
+const API_KEY = "AIzaSyDUMMYKEY0123456789abcdef";
 const TOKEN = "ya29.picker-access-token";
 
 function withOrigin(origin: string, run: () => void): void {

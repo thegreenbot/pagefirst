@@ -27,8 +27,17 @@ function quoted(value: string): boolean {
   return (first === "\"" || first === "'") && last === first;
 }
 
+/** True when the value's host is apps.googleusercontent.com, the OAuth client id suffix. */
 function oauthClientId(value: string): boolean {
-  return value.toLowerCase().includes("apps.googleusercontent.com");
+  let hostname: string;
+  try {
+    hostname = new URL(`https://${value}`).hostname;
+  } catch {
+    return false;
+  }
+  const labels = hostname.split(".");
+  const count = labels.length;
+  return count >= 3 && labels[count - 3] === "apps" && labels[count - 2] === "googleusercontent" && labels[count - 1] === "com";
 }
 
 function apiKeyMessage(value: string): string | null {

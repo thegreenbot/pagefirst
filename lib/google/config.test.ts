@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { pickerConfig, pickerOffered, readPickerConfig } from "./config";
 
-const API_KEY = "AIzaSyDUMMYKEY0123456789_abcdefghijKLMN";
+// Shorter than a live GCP key (AIza plus 35) so secret scanners do not treat the fixture as a credential.
+const API_KEY = "AIzaSyDUMMYKEY0123456789abcdef";
 const PROJECT = "123456789012";
 const OAUTH = "1234567890-abcdef.apps.googleusercontent.com";
 
@@ -64,6 +65,14 @@ describe("readPickerConfig", () => {
       assert.match(oauth.message, /OAuth client ID/);
       assert.equal(oauth.message.includes("123-abc"), false);
     }
+
+    const lookalike = readPickerConfig(env("notapps.googleusercontent.com", PROJECT));
+    assert.equal(lookalike.state, "invalid");
+    if (lookalike.state === "invalid") assert.doesNotMatch(lookalike.message, /is an OAuth client ID/);
+
+    const embedded = readPickerConfig(env("evil.example/123-abc.apps.googleusercontent.com", PROJECT));
+    assert.equal(embedded.state, "invalid");
+    if (embedded.state === "invalid") assert.doesNotMatch(embedded.message, /is an OAuth client ID/);
 
     const short = readPickerConfig(env("x", PROJECT));
     assert.equal(short.state, "invalid");
