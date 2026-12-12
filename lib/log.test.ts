@@ -18,4 +18,18 @@ describe("redact", () => {
   test("ignores empty and very short values so it never mangles ordinary text", () => {
     assert.equal(redact("a b c", "", null, undefined, "a"), "a b c");
   });
+
+  test("removes the Picker API key from the environment and from AIza-shaped values", () => {
+    const saved = process.env.GOOGLE_PICKER_API_KEY;
+    process.env.GOOGLE_PICKER_API_KEY = "1234567890-abc.apps.googleusercontent.com";
+    try {
+      const text = redact("picker 1234567890-abc.apps.googleusercontent.com key AIzaSyDUMMYKEY0123456789_abcdefghijKLMN token ya29.a0AfB_xyz");
+      assert.equal(text, "picker [redacted] key [redacted] token [redacted]");
+      assert.equal(text.includes("DUMMYKEY"), false);
+      assert.equal(text.includes("apps.googleusercontent.com"), false);
+    } finally {
+      if (saved === undefined) delete process.env.GOOGLE_PICKER_API_KEY;
+      else process.env.GOOGLE_PICKER_API_KEY = saved;
+    }
+  });
 });

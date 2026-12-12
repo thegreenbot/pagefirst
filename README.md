@@ -55,7 +55,7 @@ Stop `dev:mock` (or unset `PAGEFIRST_DEV_MOCK`). Run `npm run dev` and set at le
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`
 
-Register the redirect URI `http://127.0.0.1:3847/api/auth/callback` on the OAuth client. Optional Picker support needs `GOOGLE_PICKER_API_KEY` and `GOOGLE_CLOUD_PROJECT_NUMBER`. Other production variables are listed under [Environment](#environment).
+Register the redirect URI `http://127.0.0.1:3847/api/auth/callback` on the OAuth client. Optional Picker support needs `GOOGLE_PICKER_API_KEY` (the browser API key, `AIza…`) and `GOOGLE_CLOUD_PROJECT_NUMBER` (the numeric project number). Website restrictions for local dev are listed under [Google Picker](#google-picker). Other production variables are listed under [Environment](#environment).
 
 ### What local mock does not verify
 
@@ -81,9 +81,10 @@ npm run test:contract  # real Google Docs/Drive contract test (skips without TES
 
 The server reads these variables:
 
-- Sign-in asks for `drive.file` and identity only (no `documents` scope), so the app sees just its own files and Docs opened with the Google Picker. `GOOGLE_PICKER_API_KEY` (a browser API key restricted to the Picker API and this site) and `GOOGLE_CLOUD_PROJECT_NUMBER` turn on the "Open a Google Doc" button.
+- Sign-in asks for `drive.file` and identity only (no `documents` scope), so the app sees just its own files and Docs opened with the Google Picker.
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`
+- `GOOGLE_PICKER_API_KEY` and `GOOGLE_CLOUD_PROJECT_NUMBER` — optional. They turn on "Open a Google Doc". See [Google Picker](#google-picker).
 - `CLOUDFLARE_ACCOUNT_ID`
 - `R2_BUCKET`, `R2_API_TOKEN` — the sites bucket and a token that can only read and write that bucket.
 - `PUBLISH_DOMAIN` — the domain sites are published under, e.g. `example.com` gives each site `p1a2b3c4d5.example.com`. With R2 and `DATABASE_URL`, each account publishes to its own site. Operator steps: [runbooks/site-publishing.md](runbooks/site-publishing.md) (private [pagefirst-docs](https://github.com/thegreenbot/pagefirst-docs)).
@@ -111,6 +112,23 @@ An editor path on the apex redirects (308) to the same path on the app host. A m
 Set them in the server environment. This repository does not include values for them.
 
 Register the Google redirect URI as `APP_URL` plus `/api/auth/callback`. In production that is `https://app.pagefirst.io/api/auth/callback`. On the local dev server that is `http://127.0.0.1:3847/api/auth/callback`.
+
+### Google Picker
+
+`GOOGLE_PICKER_API_KEY` is the browser API key (`AIza…`) from the same Cloud project as `GOOGLE_CLOUD_PROJECT_NUMBER`. It is not the OAuth client ID (`….apps.googleusercontent.com`), and it is not a quoted string. `GOOGLE_CLOUD_PROJECT_NUMBER` is the numeric project number (digits only), not the project id. The server rejects an empty, quoted, or wrong-format value before the Picker iframe opens.
+
+In Google Cloud Console, on the project whose number is `GOOGLE_CLOUD_PROJECT_NUMBER`:
+
+1. Enable **Google Picker API**.
+2. Open the API key and set **API restrictions** to **Restrict key**, with **Google Picker API** as the only allowed API. Leave the key restricted; do not clear API restrictions to make the Picker load.
+3. Set **Application restrictions** to **Websites** (HTTP referrers). Allow only real origins, including:
+   - `https://app.pagefirst.io/*` for production
+   - `http://127.0.0.1:3847/*` and `http://localhost:3847/*` for local dev
+   - each staging or preview origin you actually serve, written out explicitly (for example `https://<preview-host>.vercel.app/*`)
+
+The Picker is built with the page's own origin, so `https://app.pagefirst.io`, a localhost dev server, and a Vercel preview each send that host. The app's `Referrer-Policy` is `strict-origin-when-cross-origin`, which sends the origin to Google. Keep the referrer allowlist; do not remove Website restrictions. Restriction changes can take a few minutes to propagate.
+
+Do not log `GOOGLE_PICKER_API_KEY` or a Google access token. The key is public in the browser by design and stays usable only because the Website and API restrictions above are in place.
 
 ## Self-hosting
 
