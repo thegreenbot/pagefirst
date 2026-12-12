@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Suspense, type ComponentType } from "react";
+import { Suspense, type ComponentType, type ReactNode } from "react";
 import { NewPageForm } from "@/components/new-page-form";
 import { OpenDocPicker } from "@/components/open-doc-picker";
 import { dashboardRecentEdits, dashboardSites } from "@/lib/dashboard/data";
@@ -82,7 +82,7 @@ async function DashboardWidgets({ sub }: WidgetProps) {
     <Suspense key={id} fallback={<p role="status" className="mt-4 text-sm text-ink-soft">Loading…</p>}>
       <Widget sub={sub} />
     </Suspense>,
-  ])) as Record<WidgetId, React.ReactNode>;
+  ])) as Record<WidgetId, ReactNode>;
 
   return (
     <>
@@ -102,9 +102,9 @@ export function Dashboard({ sub, createPageAction, showPicker }: WidgetProps & {
       <section id="dashboard-page-actions" aria-labelledby="dashboard-page-actions-title" className="mt-8 border-b border-rule pb-8">
         <h2 id="dashboard-page-actions-title" className="font-serif text-2xl text-ink">Pages</h2>
         <NewPageForm action={createPageAction} className="mt-4" />
-        <div className="mt-4 flex flex-wrap items-center gap-4 text-sm">
-          {showPicker ? <OpenDocPicker className="" /> : null}
-          <Link href="?view=all" prefetch={false} className={linkClass}>Browse all pages</Link>
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-2 text-sm">
+          {showPicker ? <OpenDocPicker /> : null}
+          <Link href="?view=all" prefetch={false} className={`mt-4 py-2 ${linkClass}`}>Browse all pages</Link>
         </div>
       </section>
       <Suspense fallback={<p role="status" className="mt-10 text-sm text-ink-soft">Loading dashboard widgets…</p>}>

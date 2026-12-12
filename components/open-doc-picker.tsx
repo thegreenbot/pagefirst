@@ -51,7 +51,7 @@ function loadPicker(): Promise<void> {
  * Opens an existing Google Doc through the Google Picker (#15). Picking a Doc
  * is what grants this app `drive.file` access to that one file.
  */
-export function OpenDocPicker({ className = "mt-8" }: { className?: string } = {}) {
+export function OpenDocPicker() {
   const router = useRouter();
   const [state, setState] = useState<"idle" | "opening" | "error">("idle");
   const [message, setMessage] = useState("");
@@ -83,7 +83,7 @@ export function OpenDocPicker({ className = "mt-8" }: { className?: string } = {
   }
 
   return (
-    <div className={className}>
+    <div className="mt-8">
       <button type="button" onClick={open} disabled={state === "opening"} className="border border-ink px-4 py-2 text-sm text-ink disabled:opacity-60">
         {state === "opening" ? "Opening…" : "Open a Google Doc"}
       </button>
