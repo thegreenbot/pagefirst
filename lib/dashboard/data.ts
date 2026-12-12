@@ -1,0 +1,139 @@
+import { query } from "@/lib/db/client";
+import { normalizeHostname } from "@/lib/domains/hostname";
+import { pageUrl } from "@/lib/publish/purge";
+import { isReservedPublishLabel } from "@/lib/publish/reserved-hosts";
+import { publishDomain } from "@/lib/publish/sites";
+import { DOMAIN_OK, type Role } from "@/lib/tenant/orgs";
+
+const VISIBLE_SITES = `
+  SELECT s.id, s.subdomain, s.owner_sub, s.created_at, o.id AS org_id, o.name AS org_name, m.role
+    FROM org_members m
+    JOIN organizations o ON o.id = m.org_id
+    JOIN users u ON u.sub = m.sub
+    JOIN sites s ON s.org_id = o.id
+   WHERE m.sub = $1 AND ${DOMAIN_OK}`;
+
+type SitePage = { fileId: string; path: string };
+type SiteRow = {
+  id: string;
+  org_id: string;
+  org_name: string;
+  role: Role;
+  subdomain: string | null;
+  custom_domain: string | null;
+  page_count: number;
+  home_path: string | null;
+  pages: SitePage[];
+  is_default_site: boolean;
+};
+
+export type DashboardSite = {
+  id: string;
+  name: string;
+  pageCount: number;
+  pages: SitePage[];
+  publishedUrl: string | null;
+  settingsPath: string;
+};
+
+/** Reads registered sites and their published pages under the same membership rule as site access. */
+export async function dashboardSites(sub: string): Promise<DashboardSite[]> {
+  const rows = await query<SiteRow>(
+    `WITH visible_sites AS (${VISIBLE_SITES})
+     SELECT s.id, s.org_id, s.org_name, s.role, s.subdomain, d.hostname AS custom_domain,
+            totals.page_count, COALESCE(totals.home_path, recent.newest_path) AS home_path,
+            recent.pages, s.id = COALESCE((SELECT id FROM sites WHERE owner_sub = $1 ORDER BY created_at, id LIMIT 1), '') AS is_default_site
+       FROM visible_sites s
+       LEFT JOIN LATERAL (
+         SELECT hostname FROM site_domains WHERE site_id = s.id AND status = 'active'
+          ORDER BY created_at, id LIMIT 1
+       ) d ON true
+       CROSS JOIN LATERAL (
+         SELECT count(*)::integer AS page_count, max(path) FILTER (WHERE path = 'index') AS home_path
+           FROM site_pages WHERE site_id = s.id
+       ) totals
+       CROSS JOIN LATERAL (
+         SELECT COALESCE(json_agg(json_build_object('fileId', file_id, 'path', path) ORDER BY published_at DESC, file_id), '[]') AS pages,
+                (array_agg(path ORDER BY published_at DESC, file_id))[1] AS newest_path
+           FROM (SELECT file_id, path, published_at FROM site_pages WHERE site_id = s.id ORDER BY published_at DESC, file_id LIMIT 3) p
+       ) recent
+      ORDER BY (s.owner_sub = $1) DESC, s.created_at, s.id`,
+    [sub],
+  );
+  const domain = publishDomain();
+  return rows.map((row) => {
+    const customDomain = row.custom_domain ? normalizeHostname(row.custom_domain) : null;
+    const defaultHost = domain && row.subdomain && !isReservedPublishLabel(row.subdomain)
+      ? normalizeHostname(`${row.subdomain}.${domain}`)
+      : null;
+    const hostname = customDomain?.ok ? customDomain.hostname : defaultHost?.ok ? defaultHost.hostname : null;
+    const settingsPage = row.pages[0];
+    const orgSettings = row.role === "admin" || row.role === "owner" ? `/orgs/${encodeURIComponent(row.org_id)}` : "/orgs";
+    return {
+      id: row.id,
+      name: row.org_name === "Personal" && row.is_default_site ? "Personal site" : row.org_name,
+      pageCount: row.page_count,
+      pages: row.pages,
+      publishedUrl: hostname && row.home_path ? pageUrl(hostname, row.home_path) : null,
+      settingsPath: row.is_default_site && settingsPage
+        ? `/edit/${encodeURIComponent(settingsPage.fileId)}?settings=site`
+        : orgSettings,
+    };
+  });
+}
+
+export type DashboardEdit = {
+  fileId: string;
+  title: string;
+  at: string;
+  status: "Draft" | "Published" | "Unpublished changes";
+};
+
+/** Uses the actor index and a bounded activity window; never fetches Drive metadata. */
+export async function dashboardRecentEdits(sub: string): Promise<DashboardEdit[]> {
+  const rows = await query<{
+    file_id: string;
+    title: string | null;
+    at: Date;
+    result_revision_id: string | null;
+    published: boolean;
+    published_revision_id: string | null;
+  }>(
+    `WITH visible_sites AS (${VISIBLE_SITES}), activity AS (
+       SELECT id, file_id, at, page_path, site_id, result_revision_id
+         FROM audit_events
+        WHERE actor_sub = $1 AND outcome = 'ok' AND file_id IS NOT NULL
+          AND event IN ('page.create', 'page.commit', 'page.publish')
+          AND (site_id IS NULL OR site_id IN (SELECT id FROM visible_sites))
+        ORDER BY at DESC, id DESC LIMIT 250
+     ), recent AS (
+       SELECT DISTINCT ON (file_id) * FROM activity ORDER BY file_id, at DESC, id DESC
+     )
+     SELECT r.file_id, r.at, r.result_revision_id,
+            COALESCE(snapshot.title, NULLIF(r.page_path, ''), live.path) AS title,
+            live.path IS NOT NULL AS published, live.revision_id AS published_revision_id
+       FROM (SELECT * FROM recent ORDER BY at DESC, id DESC LIMIT 8) r
+       LEFT JOIN LATERAL (
+         SELECT NULLIF(page #>> '{metadata,title}', '') AS title
+           FROM page_snapshots WHERE file_id = r.file_id AND actor_sub = $1
+          ORDER BY id DESC LIMIT 1
+       ) snapshot ON true
+       LEFT JOIN LATERAL (
+         SELECT p.path, p.revision_id FROM site_pages p JOIN visible_sites s ON s.id = p.site_id
+          WHERE p.file_id = r.file_id AND (r.site_id IS NULL OR p.site_id = r.site_id)
+          ORDER BY p.published_at DESC, p.site_id LIMIT 1
+       ) live ON true
+      ORDER BY r.at DESC, r.id DESC`,
+    [sub],
+  );
+  return rows.map((row) => ({
+    fileId: row.file_id,
+    title: row.title ?? "Untitled page",
+    at: row.at.toISOString(),
+    status: !row.published
+      ? "Draft"
+      : row.result_revision_id && row.published_revision_id && row.result_revision_id !== row.published_revision_id
+        ? "Unpublished changes"
+        : "Published",
+  }));
+}
