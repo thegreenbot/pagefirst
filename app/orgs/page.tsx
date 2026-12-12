@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { AppHeader } from "@/components/app-header";
 import { SiteFooter } from "@/components/site-footer";
-import { editorHomeHref } from "@/lib/http/request-surface";
 
 export const metadata: Metadata = {
   title: "Organizations · Pagefirst",
@@ -31,15 +31,14 @@ async function createOrgAction(formData: FormData) {
 export default async function Orgs({ searchParams }: { searchParams: Promise<{ error?: string | string[] }> }) {
   const query = await searchParams;
   const error = Array.isArray(query.error) ? query.error[0] : query.error;
-  const sub = databaseConfigured() ? await getSessionSub() : null;
+  const sessionSub = await getSessionSub();
+  const sub = databaseConfigured() ? sessionSub : null;
   const memberships = sub ? await listMemberships(sub) : [];
-  const pagesHref = await editorHomeHref();
-
   return (
     <>
+    <AppHeader active="orgs" sessionSub={sessionSub ?? undefined} />
     <main className="mx-auto max-w-3xl px-5 py-14">
-      <Link href={pagesHref} className="text-sm text-ink-soft hover:text-ink">← Pages</Link>
-      <h1 className="mt-4 font-serif text-4xl tracking-tight text-ink">Organizations</h1>
+      <h1 className="font-serif text-4xl tracking-tight text-ink">Organizations</h1>
       {!sub ? (
         <p className="mt-6 text-ink-soft">
           <a href="/api/auth/google" className="text-green underline underline-offset-2">Connect Google</a> to see your organizations.

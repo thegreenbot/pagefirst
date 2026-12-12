@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { BrandLink } from "@/components/brand-link";
+import { AppHeader } from "@/components/app-header";
 import { SiteFooter } from "@/components/site-footer";
-import { editorHomeHref } from "@/lib/http/request-surface";
 
 export const metadata: Metadata = {
   title: "Plan · Pagefirst",
@@ -185,33 +183,25 @@ const nav = [
   ["Risks", "#risks"],
 ];
 
-export default async function Home() {
-  const pagesHref = await editorHomeHref();
+export default function Home() {
   return (
     <>
       <a
         href="#overview"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-20 focus:bg-ink focus:px-3 focus:py-2 focus:text-paper"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-40 focus:bg-ink focus:px-3 focus:py-2 focus:text-paper"
       >
         Skip to the plan
       </a>
-      <header className="sticky top-0 z-10 border-b border-rule bg-paper/95">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-3">
-          <BrandLink href={pagesHref} />
-          <nav className="flex gap-4 overflow-x-auto text-sm text-ink-soft">
-            <Link href={pagesHref} className="shrink-0 hover:text-ink">
-              Pages
-            </Link>
-            {nav.map(([label, href]) => (
-              <a key={href} href={href} className="shrink-0 hover:text-ink">
-                {label}
-              </a>
-            ))}
-          </nav>
-        </div>
-      </header>
+      <AppHeader active="plan" />
 
       <main className="mx-auto max-w-5xl px-5 pb-16">
+        <nav aria-label="Plan sections" className="flex flex-wrap gap-x-4 gap-y-2 border-b border-rule py-4 text-sm text-ink-soft">
+          {nav.map(([label, href]) => (
+            <a key={href} href={href} className="rounded-sm hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-green">
+              {label}
+            </a>
+          ))}
+        </nav>
         <section id="overview" className="scroll-mt-20 border-b border-rule py-14">
           <p className="text-xs font-medium uppercase tracking-[0.16em] text-green">
             Implementation plan

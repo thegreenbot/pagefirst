@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BrandLink } from "@/components/brand-link";
+import { AppHeaderView, type AppNavigation } from "@/components/app-header-view";
 import { DomainsPanel } from "@/components/editor/domains-panel";
 import { BlockActions } from "@/components/editor/block-actions";
 import { ColumnDividers, ColumnLayoutPanel, ColumnSheet } from "@/components/editor/column-layout";
@@ -244,7 +244,7 @@ export function PageEditor({
   drift = null,
   devMock = false,
   devSnapshot = null,
-  homeHref = "/library",
+  navigation,
 }: {
   initial: Page;
   sample: boolean;
@@ -260,8 +260,8 @@ export function PageEditor({
   /** Live disk themes (#266). Ignored unless dev-mock is on. */
   devMock?: boolean;
   devSnapshot?: DevThemeSeed | null;
-  /** Library URL for this host: `/` on the app host, `/library` on one origin. */
-  homeHref?: string;
+  /** Authenticated app chrome, resolved on the server with the current request. */
+  navigation: AppNavigation;
 }) {
   const [reviewing, setReviewing] = useState(false);
   const [showDrift, setShowDrift] = useState(Boolean(drift));
@@ -652,12 +652,15 @@ export function PageEditor({
 
   return (
     <div className="min-h-screen bg-paper text-ink">
-      <header className="sticky top-0 z-10 border-b border-rule bg-paper">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-          <BrandLink href={homeHref} />
-          <p className="min-w-0 max-w-full break-all text-sm text-ink-soft">{draft.path}</p>
-          {sample ? <span className="text-sm text-green">Sample</span> : null}
-        </div>
+      <AppHeaderView
+        navigation={navigation}
+        context={(
+          <div className="flex min-w-0 items-center gap-3 text-sm">
+            <p className="min-w-0 truncate text-ink-soft" title={draft.path}>{draft.path}</p>
+            {sample ? <span className="shrink-0 text-green">Sample</span> : null}
+          </div>
+        )}
+      >
         <div
           className={`mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 ${status || conflict ? "pb-3" : ""}`}
         >
@@ -677,7 +680,7 @@ export function PageEditor({
             </button>
           ) : null}
         </div>
-      </header>
+      </AppHeaderView>
 
       {showDrift && drift && !reviewing ? (
         <p role="status" className="flex flex-wrap items-center gap-3 border-b border-rule bg-paper-2 px-5 py-2 text-sm text-ink">
