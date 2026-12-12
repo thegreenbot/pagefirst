@@ -1,0 +1,11 @@
+# Extends the default rules. The allowlist covers synthetic Picker fixtures
+# that unit tests commit on purpose. They are not live credentials.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic Google Picker fixtures in unit tests."
+regexes = [
+  '''AIzaSyDUMMYKEY0123456789''',
+  '''1234567890-abcdef''',
+]

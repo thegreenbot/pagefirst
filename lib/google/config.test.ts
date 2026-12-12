@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { pickerConfig, pickerOffered, readPickerConfig } from "./config";
 
-// Shorter than a live GCP key (AIza plus 35) so secret scanners do not treat the fixture as a credential.
+// Prefix is allowlisted in .gitleaks.toml. Stay shorter than a live key (AIza plus 35).
 const API_KEY = "AIzaSyDUMMYKEY0123456789abcdef";
 const PROJECT = "123456789012";
 const OAUTH = "1234567890-abcdef.apps.googleusercontent.com";

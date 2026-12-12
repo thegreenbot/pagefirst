@@ -5,6 +5,7 @@ import { DEV_MOCK_ACCESS_TOKEN } from "@/lib/dev/identity";
 
 const API_KEY = "AIzaSyDUMMYKEY0123456789abcdef";
 const PROJECT = "123456789012";
+// Allowlisted in .gitleaks.toml. A real client id is not this placeholder.
 const OAUTH_MARK = "1234567890-abcdef";
 const OAUTH = `${OAUTH_MARK}.apps.googleusercontent.com`;
 
