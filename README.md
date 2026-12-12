@@ -77,7 +77,7 @@ npm run test:contract  # real Google Docs/Drive contract test (skips without TES
 
 `test:contract` talks to real Google. It creates a throwaway Doc, adopts and commits edits through `lib/google`, checks the result, and deletes the Doc. It needs `TEST_GOOGLE_CLIENT_ID`, `TEST_GOOGLE_CLIENT_SECRET` and `TEST_GOOGLE_REFRESH_TOKEN` for an OAuth client in the separate `pagefirst-contract` Google Cloud project, with the scopes `documents` and `drive.file`. CI runs it weekly and on demand from the **Google contract** workflow, using secrets in the `google-contract` environment.
 
-The **Google contract** workflow also accepts `sheets_spike` for a manual run on `develop` or `main`. For this run, enable the Sheets API in `pagefirst-contract` and set the `TEST_GOOGLE_SHEETS_REFRESH_TOKEN` environment secret to a separate grant from that OAuth client with only `openid email profile` and `drive.file`. Use a disposable test account. The probe creates and deletes a throwaway Drive folder, Sheet, and Sheet copy. The second editor’s Google Picker handoff requires a separate staging browser check, tracked in [#318](https://github.com/thegreenbot/pagefirst/issues/318).
+The **Google contract** workflow also accepts `sheets_spike`, a manual run of the Sheets lifecycle probe with a separate `drive.file`-only grant. Setup steps, the manual Picker check, and what to record are in [docs/google-sheets-spike.md](docs/google-sheets-spike.md) (tracked in [#318](https://github.com/thegreenbot/pagefirst/issues/318)).
 
 ## Environment
 
