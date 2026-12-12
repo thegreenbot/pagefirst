@@ -40,5 +40,7 @@ describe("SECURITY_HEADERS", () => {
     for (const name of ["Strict-Transport-Security", "X-Content-Type-Options", "Referrer-Policy", "X-Frame-Options", "Permissions-Policy"]) {
       assert.ok(names.includes(name), name);
     }
+    // The Picker key is website-restricted. This policy still sends the origin; `no-referrer` would not (#332).
+    assert.equal(SECURITY_HEADERS.find((header) => header.key === "Referrer-Policy")?.value, "strict-origin-when-cross-origin");
   });
 });
