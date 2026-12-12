@@ -7,7 +7,9 @@ import { baseSnapshot, recordSnapshot } from "@/lib/snapshots/store";
 import { parseDocument } from "@/lib/page/parse";
 import { recordAudit } from "@/lib/audit";
 import { fake, makeDoc } from "@/lib/testing/fake-doc";
-import { importAndPublish, importPage, publish, ServiceError, type GoogleClient, type ServiceContext } from "./index";
+import { importAndPublish, importPage, publish, ServiceError, type ServiceContext } from "./index";
+import type { GoogleClient } from "@/lib/google/content-provider";
+import { googleSource } from "@/lib/testing/source";
 
 const url = testDatabaseUrl();
 
@@ -25,7 +27,7 @@ describe("import service", { skip: url ? false : "set TEST_DATABASE_URL to run P
     await closeDatabase();
   });
 
-  const ctx = (google: GoogleClient, extra: Partial<ServiceContext> = {}): ServiceContext => ({ actor: { sub: "u1", client: "api" }, googleToken: "tok", requestId: "r", google, ...extra });
+  const ctx = (google: GoogleClient, extra: Partial<ServiceContext> = {}): ServiceContext => ({ actor: { sub: "u1", client: "api" }, source: googleSource("tok", google), requestId: "r", ...extra });
 
   test("a dry run reports and writes nothing", async () => {
     const f = fake(makeDoc(["Title", "Body"], false));
@@ -116,7 +118,7 @@ describe("import service", { skip: url ? false : "set TEST_DATABASE_URL to run P
   test("a read-only credential cannot import; the folder allow-list applies", async () => {
     const f = fake(makeDoc(["Title"], true));
     await assert.rejects(importPage(ctx(f.google, { scopes: new Set(["pages:read" as const]) }), "doc1"), /pages:import/);
-    await assert.rejects(importPage(ctx(f.google, { siteFolders: ["folderfolderfolder"] }), "doc1"), (error: unknown) => error instanceof ServiceError && error.code === "forbidden");
+    await assert.rejects(importPage(ctx(f.google, { source: googleSource("tok", f.google, ["folderfolderfolder"]) }), "doc1"), (error: unknown) => error instanceof ServiceError && error.code === "forbidden");
   });
 
   test("snapshots keep ids stable: a Doc with untracked content parses to the same page after adopt", async () => {

@@ -85,7 +85,7 @@ export function POST(request: Request) {
         credentialId: credentialScope(credential, ctx.actor.sub),
         sub: ctx.actor.sub,
         scopes: [...(ctx.scopes ?? [])],
-        siteFolders: ctx.siteFolders,
+        siteFolders: ctx.source.folderIds,
         ...(ctx.siteId ? { siteId: ctx.siteId } : {}),
         kind: kind as JobKind,
         dryRun: body.dryRun === true,
