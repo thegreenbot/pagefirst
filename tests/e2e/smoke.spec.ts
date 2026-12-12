@@ -37,10 +37,10 @@ test("the marketing home, pricing, and docs are on the same origin as the editor
 
 test("sample mode: open a page, edit, commit and publish a preview", async ({ page }) => {
   await page.goto("/library");
-  await expect(page.getByRole("heading", { name: "Pages" })).toBeVisible();
-  await expect(page.getByText("These are sample pages.")).toBeVisible();
-
-  await page.goto("/edit/about");
+  await expect(page.getByRole("link", { name: "Log in with Google" })).toBeVisible();
+  await page.getByRole("link", { name: "Try a sample", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Sample workspace" })).toBeVisible();
+  await page.getByRole("link", { name: /Studio sample/ }).click();
   // The page renders through the theme engine inside a sandboxed frame (#55).
   const preview = page.frameLocator('iframe[title="Page preview"]');
   const heading = preview.getByRole("textbox", { name: "h1 text" });
@@ -74,16 +74,32 @@ test("sample mode: open a page, edit, commit and publish a preview", async ({ pa
   expect(await page.content()).not.toContain("/api/media");
 });
 
+test("dashboard widgets can be reordered and keep their order after reload", async ({ page }) => {
+  await page.goto("/library?demo=1");
+  const widgets = page.locator('section[aria-labelledby^="widget-"]');
+  await expect(widgets.getByRole("heading")).toHaveText(["Sites", "Recent edits", "Quick actions"]);
+  await page.getByRole("button", { name: "Reorder widgets" }).click();
+  const earlier = page.getByRole("button", { name: "Move Quick actions earlier" });
+  await earlier.focus();
+  await earlier.press("Enter");
+  await expect(widgets.getByRole("heading")).toHaveText(["Sites", "Quick actions", "Recent edits"]);
+  await page.getByRole("region", { name: "Sites", exact: true }).locator('[draggable="true"]').dragTo(page.getByRole("region", { name: "Recent edits" }));
+  await expect(widgets.getByRole("heading")).toHaveText(["Quick actions", "Recent edits", "Sites"]);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.reload();
+  await expect(widgets.getByRole("heading")).toHaveText(["Quick actions", "Recent edits", "Sites"]);
+});
+
 test("the preview renders after a client-side navigation, when the page nonce has changed", async ({ page }) => {
   const violations: string[] = [];
   page.on("console", (message) => {
     if (/Content Security Policy/i.test(message.text())) violations.push(message.text());
   });
-  await page.goto("/library");
+  await page.goto("/library?demo=1");
   // Opening a page from the list is a client-side navigation: the server renders
   // the editor with a new per-request nonce, but the browser enforces the first one.
-  await page.locator('a[href="/edit/about"]').click();
-  await expect(page).toHaveURL(/\/edit\/about$/);
+  await page.getByRole("region", { name: "All pages" }).locator('a[href="/edit/about?site=1"]').click();
+  await expect(page).toHaveURL(/\/edit\/about\?site=1$/);
   const preview = page.frameLocator('iframe[title="Page preview"]');
   // The first test renames this page, so wait for a heading and not for its text.
   await expect(preview.getByRole("textbox", { name: "h1 text" })).toBeVisible();

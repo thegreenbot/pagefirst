@@ -79,6 +79,10 @@ npm run test:contract  # real Google Docs/Drive contract test (skips without TES
 
 The **Google contract** workflow also accepts `sheets_spike` for a manual run on `develop` or `main`. For this run, enable the Sheets API in `pagefirst-contract` and set the `TEST_GOOGLE_SHEETS_REFRESH_TOKEN` environment secret to a separate grant from that OAuth client with only `openid email profile` and `drive.file`. Use a disposable test account. The probe creates and deletes a throwaway Drive folder, Sheet, and Sheet copy. The second editor’s Google Picker handoff requires a separate staging browser check, tracked in [#318](https://github.com/thegreenbot/pagefirst/issues/318).
 
+## Sample workspace
+
+Choose **Try a sample** on the app homepage (or `/library` on a single host) to open the dashboard and edit the example site without Google credentials.
+
 ## Environment
 
 The server reads these variables:

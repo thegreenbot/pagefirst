@@ -55,6 +55,34 @@ describe("Google OAuth routes", () => {
     assert.match(raw, /SameSite=lax/i);
   });
 
+  test("sign-in opens the dashboard and account, and logging out restores the public homepage", async () => {
+    const { location, jar } = await beginSignIn();
+    const callback = await fetch(`${app.base}/api/auth/callback?code=good&state=${location.searchParams.get("state")}`, {
+      redirect: "manual",
+      headers: { cookie: cookieHeader(jar) },
+    });
+    const cookie = cookieHeader(cookiesFrom(callback));
+    const dashboard = await fetch(callback.headers.get("location"), { headers: { cookie } });
+    const html = await dashboard.text();
+    assert.match(html, /<h1>Your workspace<\/h1>/);
+    assert.match(html, /href="\/edit\/doc1\?site=1"/);
+    assert.match(html, /href="\/account"/);
+
+    const account = await fetch(`${app.base}/account`, { headers: { cookie } });
+    assert.match(await account.text(), /author@example\.com/);
+
+    const logout = await fetch(`${app.base}/api/auth/logout`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie, origin: app.base },
+    });
+    assert.equal(cookiesFrom(logout).pf_access, "");
+    const home = await fetch(logout.headers.get("location"));
+    assert.match(await home.text(), /Log in with Google/);
+    const signedOutAccount = await fetch(`${app.base}/account`, { redirect: "manual" });
+    assert.equal(signedOutAccount.headers.get("location"), "/library");
+  });
+
   test("callback with a state that does not match is refused", async () => {
     const { jar } = await beginSignIn();
     const res = await fetch(`${app.base}/api/auth/callback?code=good&state=forged`, {

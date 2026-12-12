@@ -126,9 +126,9 @@ describe("publish and media in sample mode", () => {
     assert.equal((await fetch(`${app.base}/api/media/m_unknown`)).status, 404);
   });
 
-  test("the sample SVG is served under a sandboxing CSP", async () => {
+  test("the sample image is served under a sandboxing CSP", async () => {
     const res = await fetch(`${app.base}/api/media/sample-studio`);
-    assert.equal(res.headers.get("content-type"), "image/svg+xml");
+    assert.equal(res.headers.get("content-type"), "image/webp");
     assert.match(res.headers.get("content-security-policy"), /sandbox/);
   });
 });

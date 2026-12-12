@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BrandLink } from "@/components/brand-link";
 import { DomainsPanel } from "@/components/editor/domains-panel";
 import { BlockActions } from "@/components/editor/block-actions";
 import { ColumnDividers, ColumnLayoutPanel, ColumnSheet } from "@/components/editor/column-layout";
@@ -236,6 +235,7 @@ function locate(page: Page, id: string | null): Located | null {
 export function PageEditor({
   initial,
   sample,
+  sitePages,
   theme,
   nonce,
   siteConfig,
@@ -248,6 +248,7 @@ export function PageEditor({
 }: {
   initial: Page;
   sample: boolean;
+  sitePages?: { fileId: string; title: string }[];
   theme: ThemePackage;
   nonce: string;
   /** Null when there is no stored site (sample mode or no database). */
@@ -650,13 +651,36 @@ export function PageEditor({
   const cloudflare =
     published?.url && published.url.startsWith("https://") ? published.url : null;
 
+  function confirmNavigation(event: React.MouseEvent<HTMLAnchorElement>) {
+    if (dirty && !window.confirm("Leave this page with uncommitted edits?")) event.preventDefault();
+  }
+
   return (
     <div className="min-h-screen bg-paper text-ink">
       <header className="sticky top-0 z-10 border-b border-rule bg-paper">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-          <BrandLink href={homeHref} />
-          <p className="min-w-0 max-w-full break-all text-sm text-ink-soft">{draft.path}</p>
-          {sample ? <span className="text-sm text-green">Sample</span> : null}
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:gap-5">
+          <Link href={sample ? `${homeHref}?demo=1` : homeHref} onClick={confirmNavigation} className="shrink-0 text-sm font-medium text-ink hover:underline">← Workspace</Link>
+          {sitePages && sitePages.length > 1 ? (
+            <details className="relative min-w-0">
+              <summary className="cursor-pointer truncate px-2 py-1 text-sm text-ink-soft hover:text-ink">{draft.path === "index" ? "/" : `/${draft.path}`} · Pages</summary>
+              <nav aria-label="Site pages" className="absolute left-0 z-20 mt-2 grid max-h-72 w-60 max-w-[72vw] overflow-auto rounded-md border border-rule bg-paper p-1 shadow-md">
+                {sitePages.map(({ fileId, title }) => fileId === draft.fileId ? (
+                  <span key={fileId} aria-current="page" className="break-words rounded-sm bg-paper-2 px-3 py-2 text-sm font-medium">{title}</span>
+                ) : (
+                  <Link key={fileId} href={`/edit/${fileId}?site=1`} onClick={confirmNavigation} className="break-words rounded-sm px-3 py-2 text-sm hover:bg-paper-2">{title}</Link>
+                ))}
+              </nav>
+            </details>
+          ) : <p className="min-w-0 truncate text-sm text-ink-soft">{draft.path === "index" ? "/" : `/${draft.path}`}</p>}
+          <button
+            type="button"
+            aria-expanded={settingsOpen}
+            aria-controls="page-inspector"
+            className={`${buttonClass} ml-auto shrink-0`}
+            onClick={() => setSettingsOpen(!settingsOpen)}
+          >
+            Inspector
+          </button>
         </div>
         <div
           className={`mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 ${status || conflict ? "pb-3" : ""}`}
@@ -781,6 +805,7 @@ export function PageEditor({
             onClick={() => setSettingsOpen(false)}
           />
           <aside
+            id="page-inspector"
             aria-label="Inspector"
             role="dialog"
             aria-modal="true"
