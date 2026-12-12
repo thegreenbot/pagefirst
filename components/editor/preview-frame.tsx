@@ -68,6 +68,8 @@ type Props = {
   onStyle?: (tag: ProseTag) => void;
   /** Fired when the caret enters or leaves editable text (for quiet chrome). */
   onEditingChange?: (editing: boolean) => void;
+  /** When provided, images come only from this local resolver and links stay inside the editor. */
+  resolveLocalImage?: (src: string) => Blob | null;
 };
 
 /**
@@ -93,13 +95,13 @@ export function PreviewFrame({
   styleTag = null,
   onStyle,
   onEditingChange,
+  resolveLocalImage,
 }: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [initialDoc] = useState(() => {
     const liveNonce = enforcedNonce(nonce);
-    if (themeSignal === undefined) return previewDocument(html, liveNonce);
-    if (themeError) return previewDocument(themeSignalHtml("", themeError), liveNonce);
-    return previewDocument(themeNote ? injectThemeIssues(html, themeNote) : html, liveNonce);
+    const documentHtml = themeError ? themeSignalHtml("", themeError) : themeNote ? injectThemeIssues(html, themeNote) : html;
+    return previewDocument(themeSignal === undefined ? html : documentHtml, liveNonce, { disableLinks: Boolean(resolveLocalImage) });
   });
   // The HTML the frame shows now. Posting the same HTML again would swap the
   // body under the author's pointer for nothing.
@@ -109,8 +111,8 @@ export function PreviewFrame({
   const [linkRequest, setLinkRequest] = useState(0);
   const lastEditedId = useRef<string | null>(null);
   const readyRef = useRef(false);
-  const latest = useRef({ html, selectedId, onSelect, onText, onLayout, onPointer, themeError, themeNote, themeSignal, onEditingChange });
-  latest.current = { html, selectedId, onSelect, onText, onLayout, onPointer, themeError, themeNote, themeSignal, onEditingChange };
+  const latest = useRef({ html, selectedId, onSelect, onText, onLayout, onPointer, themeError, themeNote, themeSignal, onEditingChange, resolveLocalImage });
+  latest.current = { html, selectedId, onSelect, onText, onLayout, onPointer, themeError, themeNote, themeSignal, onEditingChange, resolveLocalImage };
   const seenSignal = useRef(themeSignal);
   const pendingTheme = useRef<string | null>(null);
   const themeView = useRef({ html, themeError, themeNote });
@@ -198,6 +200,11 @@ export function PreviewFrame({
           break;
         case "image": {
           const src = message.src;
+          if (latest.current.resolveLocalImage) {
+            const blob = latest.current.resolveLocalImage(src);
+            if (blob) post(refs, { pf: 1, type: "image", src, blob });
+            break;
+          }
           let bytes = media.current.get(src);
           if (!bytes) {
             bytes = fetch(src)
