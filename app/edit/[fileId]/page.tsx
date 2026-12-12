@@ -7,7 +7,7 @@ import { devMockEnabled } from "@/lib/dev/mode";
 import { DEV_TEMPLATE_COOKIE, DEV_THEME_COOKIE, devThemeSeed, resolveDevTheme } from "@/lib/dev/themes";
 import { isSafeId } from "@/lib/page/types";
 import { ServiceError } from "@/lib/service/context";
-import { getPage } from "@/lib/store";
+import { getPage, listPages } from "@/lib/store";
 import type { PagePayload } from "@/lib/page/types";
 import { availableThemes, renderContextFor, siteForOwner } from "@/lib/site/theme-config";
 import { editorHomeHref } from "@/lib/http/request-surface";
@@ -19,10 +19,12 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function EditPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ fileId: string }>;
+  searchParams: Promise<{ site?: string }>;
 }) {
-  const { fileId } = await params;
+  const [{ fileId }, { site }] = await Promise.all([params, searchParams]);
   if (!isSafeId(fileId)) notFound();
   let payload: PagePayload | null;
   try {
@@ -37,7 +39,10 @@ export default async function EditPage({
   const nonce = (await headers()).get("x-nonce") ?? "";
   // The site's locked theme and stored presentation (#56); sample pages use the default theme.
   const sub = payload.sample ? null : await getSessionSub();
-  const context = await renderContextFor(sub, fileId);
+  const [context, library] = await Promise.all([
+    renderContextFor(sub, fileId),
+    site === "1" ? listPages().catch(() => null) : null,
+  ]);
   const themes = context.config ? await availableThemes(sub ? await siteForOwner(sub) : undefined) : [];
   // Disk themes for the preview only (#266). Publish still uses the locked package.
   const devMock = devMockEnabled();
@@ -53,6 +58,7 @@ export default async function EditPage({
         key={payload.page.fileId}
         initial={payload.page}
         sample={payload.sample}
+        sitePages={library?.sample === payload.sample ? library.pages.map(({ fileId, title }) => ({ fileId, title })) : undefined}
         theme={devTheme?.theme ?? context.theme}
         devMock={devMock}
         devSnapshot={devTheme ? devThemeSeed(devTheme) : null}
@@ -86,7 +92,7 @@ async function CannotOpen({ code, detail }: { code: string; detail: string }) {
         Google said: {detail} ({code})
       </p>
       <Link href={homeHref} className="mt-8 inline-block border border-ink px-4 py-2 text-sm text-ink">
-        Back to pages
+        Back to workspace
       </Link>
     </main>
   );

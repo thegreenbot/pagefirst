@@ -32,11 +32,13 @@ import { requireScope, ServiceError, type GoogleClient, type ServiceContext } fr
 const sampleHolder = globalThis as typeof globalThis & {
   __pageFirstSamplePages?: Map<string, Page>;
   __pageFirstSampleReady?: boolean;
+  __pageFirstSampleEdits?: Map<string, string>;
 };
 
 const samplePages: Map<string, Page> =
   sampleHolder.__pageFirstSamplePages ?? new Map<string, Page>();
 sampleHolder.__pageFirstSamplePages = samplePages;
+const sampleEdits = sampleHolder.__pageFirstSampleEdits ??= new Map<string, string>();
 
 function ensureSample(): void {
   if (sampleHolder.__pageFirstSampleReady) return;
@@ -44,12 +46,15 @@ function ensureSample(): void {
   const notes = blankPage("Notes");
   samplePages.set(about.fileId, about);
   samplePages.set(notes.fileId, notes);
+  sampleEdits.set(about.fileId, new Date().toISOString());
+  sampleEdits.set(notes.fileId, new Date(Date.now() - 86_400_000).toISOString());
   sampleHolder.__pageFirstSampleReady = true;
 }
 
 /** Test hook: forget every sample page. */
 export function resetSamplePages(): void {
   samplePages.clear();
+  sampleEdits.clear();
   sampleHolder.__pageFirstSampleReady = false;
 }
 
@@ -62,7 +67,7 @@ export function slugify(value: string): string {
 }
 
 function toSummary(page: Page): PageSummary {
-  return { fileId: page.fileId, path: page.path, title: pageTitle(page), revisionId: page.revisionId };
+  return { fileId: page.fileId, path: page.path, title: pageTitle(page), revisionId: page.revisionId, modifiedTime: sampleEdits.get(page.fileId) };
 }
 
 /**
@@ -176,6 +181,7 @@ export async function createPage(ctx: ServiceContext, title: string): Promise<Pa
     ensureSample();
     const page = blankPage(title);
     samplePages.set(page.fileId, page);
+    sampleEdits.set(page.fileId, new Date().toISOString());
     return { page, sample: true };
   }
   const token = liveToken(ctx);
@@ -198,6 +204,7 @@ function commitSample(fileId: string, baseRevisionId: string, ops: Op[]): Commit
   try {
     const page = applyOps(structuredClone(current), ops);
     samplePages.set(fileId, page);
+    sampleEdits.set(fileId, new Date().toISOString());
     return { ok: true, page, sample: true };
   } catch (err) {
     return fail("invalid", messageOf(err, "Commit failed"));

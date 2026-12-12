@@ -117,7 +117,7 @@ export type PageSummary = {
   path: string;
   title: string;
   revisionId: string;
-  /** Drive's last-modified time, known only for live Docs. */
+  /** Last edit time from Drive or the sample workspace. */
   modifiedTime?: string;
   /**
    * True when the Doc was edited outside Pagefirst since the last commit,
