@@ -7,18 +7,45 @@ type PickerConfig = { apiKey: string; appId: string; accessToken: string };
 type PickerDoc = { id: string };
 type PickerResponse = { action: string; docs?: PickerDoc[] };
 
+export type PickerBuilderSetup = {
+  setOAuthToken(token: string): unknown;
+  setDeveloperKey(key: string): unknown;
+  setAppId(id: string): unknown;
+  setOrigin(origin: string): unknown;
+  setCallback(callback: (response: PickerResponse) => void): unknown;
+};
+
+/**
+ * Wires the Picker builder. `setOrigin(window.location.origin)` is what Google
+ * recommends for a custom domain: localhost, a Vercel preview, and
+ * https://app.pagefirst.io each send the origin of the page that opened the picker.
+ */
+export function configurePicker(
+  builder: PickerBuilderSetup,
+  config: PickerConfig,
+  onResponse: (response: PickerResponse) => void,
+): void {
+  builder.setOAuthToken(config.accessToken);
+  builder.setDeveloperKey(config.apiKey);
+  builder.setAppId(config.appId);
+  builder.setOrigin(window.location.origin);
+  builder.setCallback(onResponse);
+}
+
+/** Shown in the page. Strips a browser API key or access token if one ever lands in the message. */
+export function pickerErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : "Could not open the Google Picker.";
+  return message.replace(/\bAIza[A-Za-z0-9_-]{20,}/g, "[redacted]").replace(/\bya29\.[A-Za-z0-9._-]+/g, "[redacted]");
+}
+
 // The slice of Google's Picker API used here; it has no published types.
 type GooglePicker = {
   picker: {
     Action: { PICKED: string };
     ViewId: { DOCUMENTS: string };
     DocsView: new (viewId: string) => { setMode(mode: unknown): unknown };
-    PickerBuilder: new () => {
+    PickerBuilder: new () => PickerBuilderSetup & {
       addView(view: unknown): unknown;
-      setOAuthToken(token: string): unknown;
-      setDeveloperKey(key: string): unknown;
-      setAppId(id: string): unknown;
-      setCallback(callback: (response: PickerResponse) => void): unknown;
       build(): { setVisible(visible: boolean): void };
     };
   };
@@ -67,17 +94,14 @@ export function OpenDocPicker() {
       const view = new picker.DocsView(picker.ViewId.DOCUMENTS);
       const built = new picker.PickerBuilder();
       built.addView(view);
-      built.setOAuthToken(config.accessToken);
-      built.setDeveloperKey(config.apiKey);
-      built.setAppId(config.appId);
-      built.setCallback((result) => {
+      configurePicker(built, config, (result) => {
         if (result.action === picker.Action.PICKED && result.docs?.[0]) router.push(`/edit/${encodeURIComponent(result.docs[0].id)}`);
         if (result.action !== "loaded") setState("idle");
       });
       built.build().setVisible(true);
       setState("idle");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not open the Google Picker.");
+      setMessage(pickerErrorMessage(error));
       setState("error");
     }
   }
