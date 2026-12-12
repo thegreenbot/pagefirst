@@ -66,8 +66,7 @@ test("a credential without pages:read is refused", async () => {
   await assert.rejects(contentAudit(ctx(new Set<Scope>(["pages:commit"]))), (e) => e instanceof ServiceError && e.code === "forbidden");
 });
 
-test("sample mode audits the sample pages", async () => {
-  const report = await contentAudit({ actor: { sub: null, client: "api" }, googleToken: null, requestId: "r" });
-  assert.equal(report.sample, true);
-  assert.ok(report.pagesChecked >= 1);
+test("an unauthenticated audit is refused", async () => {
+  await assert.rejects(contentAudit({ actor: { sub: null, client: "api" }, googleToken: null, requestId: "r" }),
+    (error: unknown) => error instanceof ServiceError && error.code === "unauthenticated");
 });

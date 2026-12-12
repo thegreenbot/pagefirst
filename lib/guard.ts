@@ -3,10 +3,14 @@ import { createHash } from "node:crypto";
 import { mediaOwnerKey } from "@/lib/media";
 import { googleConfigured } from "@/lib/google/config";
 import { rateLimit, rateLimitHeaders, type RateLimitOptions, type RateLimitVerdict } from "@/lib/ratelimit";
-import { getAccessToken, getSessionSub } from "@/lib/session";
+import { EDITOR_SIGN_IN_REQUIRED, getAccessToken, getSessionSub } from "@/lib/session";
 
 export { sameOrigin } from "@/lib/http/csrf";
 export type { RateLimitVerdict } from "@/lib/ratelimit";
+
+export function editorSignInRequired() {
+  return NextResponse.json({ error: EDITOR_SIGN_IN_REQUIRED }, { status: 401 });
+}
 
 export async function requireGoogleWriter(): Promise<
   { ok: true; token: string | null; sub: string | null } | { ok: false; error: string }

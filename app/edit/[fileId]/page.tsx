@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies, headers } from "next/headers";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { PageEditor } from "@/components/editor/page-editor";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { DEV_TEMPLATE_COOKIE, DEV_THEME_COOKIE, devThemeSeed, resolveDevTheme } from "@/lib/dev/themes";
@@ -11,7 +11,7 @@ import { getPage } from "@/lib/store";
 import type { PagePayload } from "@/lib/page/types";
 import { availableThemes, renderContextFor, siteForOwner } from "@/lib/site/theme-config";
 import { editorHomeHref } from "@/lib/http/request-surface";
-import { getSessionSub } from "@/lib/session";
+import { getEditorSession, safeReturnPath } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -23,10 +23,16 @@ export default async function EditPage({
   params: Promise<{ fileId: string }>;
 }) {
   const { fileId } = await params;
+  const session = await getEditorSession();
+  const homeHref = await editorHomeHref();
+  if (!session) {
+    const returnTo = safeReturnPath(`/edit/${fileId}`);
+    redirect(returnTo ? `${homeHref}?${new URLSearchParams({ return: returnTo })}` : homeHref);
+  }
   if (!isSafeId(fileId)) notFound();
   let payload: PagePayload | null;
   try {
-    payload = await getPage(fileId);
+    payload = await getPage(fileId, session);
   } catch (error) {
     // Say what Google answered instead of a bare error page, e.g. a Doc this account has not opened with the app (#15).
     if (error instanceof ServiceError) return <CannotOpen code={error.code} detail={error.message} />;
@@ -36,7 +42,7 @@ export default async function EditPage({
   // The preview frame inherits this page's CSP, so its bridge script needs this request's nonce.
   const nonce = (await headers()).get("x-nonce") ?? "";
   // The site's locked theme and stored presentation (#56); sample pages use the default theme.
-  const sub = payload.sample ? null : await getSessionSub();
+  const sub = session.sub;
   const context = await renderContextFor(sub, fileId);
   const themes = context.config ? await availableThemes(sub ? await siteForOwner(sub) : undefined) : [];
   // Disk themes for the preview only (#266). Publish still uses the locked package.
@@ -46,7 +52,6 @@ export default async function EditPage({
     ? resolveDevTheme({ name: devJar.get(DEV_THEME_COOKIE)?.value ?? null, template: devJar.get(DEV_TEMPLATE_COOKIE)?.value ?? null })
     : null;
   const drift = payload.changedInDoc;
-  const homeHref = await editorHomeHref();
   return (
     <>
       <PageEditor

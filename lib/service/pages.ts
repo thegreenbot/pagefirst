@@ -3,12 +3,12 @@ import { databaseConfigured } from "@/lib/db/client";
 import { devMockDocs } from "@/lib/dev/docs";
 import { mockMediaBase, withSimulatedTempShare } from "@/lib/dev/media";
 import { devMockEnabled } from "@/lib/dev/mode";
+import { sampleModeEnabled } from "@/lib/dev/sample-mode";
 import { countSuggestions } from "@/lib/google/suggestions";
 import { planAdopt, type AdoptReport } from "@/lib/google/adopt";
 import { annotateChanged, changedInDoc } from "./changes";
 import { snapshotPage } from "./snapshots";
 import { commitOpsLive } from "@/lib/google/live";
-import { googleConfigured } from "@/lib/google/config";
 import { redact } from "@/lib/log";
 import { aboutFixture, blankPage } from "@/lib/page/fixture";
 import { applyOps } from "@/lib/page/ops";
@@ -65,13 +65,8 @@ function toSummary(page: Page): PageSummary {
   return { fileId: page.fileId, path: page.path, title: pageTitle(page), revisionId: page.revisionId };
 }
 
-/**
- * Sample mode: no Google configured, or nobody signed in.
- * Dev-mock leaves it only once the mock client and its token are both attached (#263).
- */
 export function isSample(ctx: ServiceContext): boolean {
-  if (devMockEnabled() && ctx.google && ctx.googleToken) return false;
-  return !googleConfigured() || !ctx.googleToken;
+  return sampleModeEnabled() && !ctx.googleToken;
 }
 
 export function googleFor(ctx: ServiceContext): GoogleClient {
