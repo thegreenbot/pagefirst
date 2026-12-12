@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: "17 9 * * 1" # Mondays 09:17 UTC
   workflow_dispatch:
+    inputs:
+      sheets_spike:
+        description: Run the Sheets lifecycle spike with a separate drive.file grant
+        type: boolean
+        default: false
   # Scheduled and manual runs only work once this file is on main (the default
   # branch). Pushes to develop that touch the Google code run it too.
   push:
@@ -54,3 +59,11 @@ jobs:
           TEST_GOOGLE_CLIENT_SECRET: ${{ secrets.TEST_GOOGLE_CLIENT_SECRET }}
           TEST_GOOGLE_REFRESH_TOKEN: ${{ secrets.TEST_GOOGLE_REFRESH_TOKEN }}
         run: npm run test:contract
+      - name: Sheets lifecycle spike
+        if: inputs.sheets_spike
+        env:
+          TEST_GOOGLE_CLIENT_ID: ${{ secrets.TEST_GOOGLE_CLIENT_ID }}
+          TEST_GOOGLE_CLIENT_SECRET: ${{ secrets.TEST_GOOGLE_CLIENT_SECRET }}
+          TEST_GOOGLE_SHEETS_REFRESH_TOKEN: ${{ secrets.TEST_GOOGLE_SHEETS_REFRESH_TOKEN }}
+          TEST_GOOGLE_SHEETS_SPIKE: "true"
+        run: npx --no-install tsx --test tests/contract/google-sheets.contract.test.ts
