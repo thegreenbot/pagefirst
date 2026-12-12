@@ -38,6 +38,9 @@ function fakeGoogle(overrides: Partial<GoogleClient> = {}): GoogleClient & { wri
 
 const savedId = process.env.GOOGLE_CLIENT_ID;
 const savedSecret = process.env.GOOGLE_CLIENT_SECRET;
+const savedSample = process.env.PAGEFIRST_DEV_SAMPLE;
+const savedNodeEnv = process.env.NODE_ENV;
+const env = process.env as Record<string, string | undefined>;
 beforeEach(() => {
   resetSamplePages();
   process.env.GOOGLE_CLIENT_ID = "id";
@@ -48,6 +51,10 @@ afterEach(() => {
   else process.env.GOOGLE_CLIENT_ID = savedId;
   if (savedSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET;
   else process.env.GOOGLE_CLIENT_SECRET = savedSecret;
+  if (savedSample === undefined) delete process.env.PAGEFIRST_DEV_SAMPLE;
+  else process.env.PAGEFIRST_DEV_SAMPLE = savedSample;
+  if (savedNodeEnv === undefined) delete env.NODE_ENV;
+  else env.NODE_ENV = savedNodeEnv;
 });
 
 const replace: Op[] = [{ op: "replaceText", nodeId: "abc", text: "Hi" }];
@@ -110,7 +117,11 @@ test("a Google quota response becomes upstream_quota, other failures 502, tokens
   }
 });
 
-test("sample mode works with no token and no Google calls", async () => {
+test("explicit local sample mode works with no token and no Google calls", async () => {
+  delete process.env.GOOGLE_CLIENT_ID;
+  delete process.env.GOOGLE_CLIENT_SECRET;
+  process.env.PAGEFIRST_DEV_SAMPLE = "1";
+  env.NODE_ENV = "test";
   const library = await listPages(ctx());
   assert.equal(library.sample, true);
   const about = library.pages[0]!;
@@ -119,6 +130,17 @@ test("sample mode works with no token and no Google calls", async () => {
   assert.equal(await getPage(ctx(), "nope"), null);
   const stale = await commit(ctx(), about.fileId, "wrong", []);
   assert.equal(stale.ok, false);
+});
+
+test("the production service rejects anonymous callers even with sample mode requested", async () => {
+  delete process.env.GOOGLE_CLIENT_ID;
+  delete process.env.GOOGLE_CLIENT_SECRET;
+  process.env.PAGEFIRST_DEV_SAMPLE = "1";
+  env.NODE_ENV = "production";
+  const isUnauthorized = (error: unknown) => error instanceof ServiceError && error.status === 401;
+  await assert.rejects(listPages(ctx()), isUnauthorized);
+  await assert.rejects(getPage(ctx(), "about"), isUnauthorized);
+  await assert.rejects(createPage(ctx(), "Notes"), isUnauthorized);
 });
 
 test("a read-only key cannot commit, create or publish publicly", async () => {
