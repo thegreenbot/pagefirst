@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 import type { DocsDocument } from "@/lib/page/types";
-import { contentAudit, resetSamplePages, ServiceError, type GoogleClient, type Scope, type ServiceContext } from "./index";
+import { contentAudit, resetSamplePages, ServiceError, type Scope, type ServiceContext } from "./index";
+import type { GoogleClient } from "@/lib/google/content-provider";
+import { googleSource } from "@/lib/testing/source";
 
 function doc(id: string, title: string, text: string): DocsDocument {
   return {
@@ -31,7 +33,7 @@ const google: GoogleClient = {
   batchUpdate: async () => ({}),
 };
 
-const ctx = (scopes?: Set<Scope>): ServiceContext => ({ actor: { sub: "s", client: "api" }, googleToken: "tok", requestId: "r", google, scopes });
+const ctx = (scopes?: Set<Scope>): ServiceContext => ({ actor: { sub: "s", client: "api" }, source: googleSource("tok", google), requestId: "r", scopes });
 
 const saved = [process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET];
 beforeEach(() => {
@@ -67,7 +69,7 @@ test("a credential without pages:read is refused", async () => {
 });
 
 test("sample mode audits the sample pages", async () => {
-  const report = await contentAudit({ actor: { sub: null, client: "api" }, googleToken: null, requestId: "r" });
+  const report = await contentAudit({ actor: { sub: null, client: "api" }, source: googleSource(null), requestId: "r" });
   assert.equal(report.sample, true);
   assert.ok(report.pagesChecked >= 1);
 });

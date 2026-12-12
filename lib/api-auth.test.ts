@@ -2,6 +2,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { authenticateBearer, bearerToken } from "./api-auth";
+import { googleContentProvider } from "@/lib/google/content-provider";
 import { issueBearer, revokeApiKey } from "@/lib/auth/api-keys";
 import { saveGrant } from "@/lib/auth/server-sessions";
 import { closeDatabase, query } from "@/lib/db/client";
@@ -42,7 +43,7 @@ describe("authenticateBearer", { skip: url ? false : "set TEST_DATABASE_URL to r
     if (!auth.ok) return;
     assert.equal(auth.ctx.actor.sub, "sub-a");
     assert.equal(auth.ctx.actor.client, "api");
-    assert.equal(auth.ctx.googleToken, "ya29.owner");
+    assert.equal(auth.ctx.source.accessToken, "ya29.owner");
     assert.deepEqual([...auth.ctx.scopes!], ["pages:read"]);
   });
 
@@ -55,7 +56,7 @@ describe("authenticateBearer", { skip: url ? false : "set TEST_DATABASE_URL to r
     await assert.rejects(commit(auth.ctx, "doc1", "r1", []), forbidden);
     await assert.rejects(createPage(auth.ctx, "x"), forbidden);
     await assert.rejects(publish(auth.ctx, "doc1", { public: true }), forbidden);
-    await assert.doesNotReject(listPages({ ...auth.ctx, google: { ...failingGoogle(), listDocuments: async () => [] } }));
+    await assert.doesNotReject(listPages({ ...auth.ctx, source: { ...auth.ctx.source, adapter: googleContentProvider({ ...failingGoogle(), listDocuments: async () => [] }) } }));
   });
 
   test("a commit-only key still cannot publish", async () => {
@@ -94,7 +95,7 @@ describe("authenticateBearer", { skip: url ? false : "set TEST_DATABASE_URL to r
     const { key } = await issueBearer("sub-a", { name: "ci", scopes: ["pages:read"], siteFolders: ["1AbCdEfGhIjKl"] });
     const auth = await authenticateBearer(req(`Bearer ${key}`));
     assert.ok(auth.ok);
-    if (auth.ok) assert.deepEqual(auth.ctx.siteFolders, ["1AbCdEfGhIjKl"]);
+    if (auth.ok) assert.deepEqual(auth.ctx.source.folderIds, ["1AbCdEfGhIjKl"]);
   });
 });
 

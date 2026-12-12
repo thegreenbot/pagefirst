@@ -1,3 +1,4 @@
+import { GOOGLE_PROVIDER, type ProviderId } from "@/lib/content/provider";
 import { randomUUID } from "node:crypto";
 import { databaseConfigured, query } from "@/lib/db/client";
 
@@ -23,13 +24,13 @@ export function newImportId(): string {
   return `imp_${randomUUID().replace(/-/g, "").slice(0, 20)}`;
 }
 
-export async function recordImport(row: Omit<ImportRecord, "createdAt">): Promise<void> {
+export async function recordImport(row: Omit<ImportRecord, "createdAt"> & { provider: ProviderId }): Promise<void> {
   if (!databaseConfigured()) return;
   await query(
     `INSERT INTO page_imports (id, file_id, actor_sub, policy, dry_run, from_revision_id, to_revision_id, change_count,
-       conflict_count, adopted, suggestions, doc_author, doc_modified_time)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-    [row.id, row.fileId, row.actorSub, row.policy, row.dryRun, row.fromRevisionId, row.toRevisionId, row.changeCount, row.conflictCount, row.adopted, row.suggestions, row.docAuthor, row.docModifiedTime],
+       conflict_count, adopted, suggestions, doc_author, doc_modified_time, provider)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+    [row.id, row.fileId, row.actorSub, row.policy, row.dryRun, row.fromRevisionId, row.toRevisionId, row.changeCount, row.conflictCount, row.adopted, row.suggestions, row.docAuthor, row.docModifiedTime, row.provider],
   );
 }
 
@@ -50,9 +51,9 @@ type Row = {
   created_at: Date;
 };
 
-export async function getImport(id: string): Promise<ImportRecord | null> {
+export async function getImport(id: string, provider: ProviderId = GOOGLE_PROVIDER): Promise<ImportRecord | null> {
   if (!databaseConfigured()) return null;
-  const rows = await query<Row>("SELECT * FROM page_imports WHERE id = $1", [id]);
+  const rows = await query<Row>("SELECT * FROM page_imports WHERE id = $1 AND provider = $2", [id, provider]);
   const row = rows[0];
   return row
     ? {

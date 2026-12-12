@@ -1,16 +1,16 @@
-import { planAdopt, type AdoptReport } from "@/lib/google/adopt";
-import { countSuggestions } from "@/lib/google/suggestions";
+import { isProviderFileId } from "@/lib/content/ids";
+import type { AdoptReport } from "@/lib/content/provider";
 import { newImportId, recordImport } from "@/lib/import/store";
-import { diffPages, untrackedNodeIds, type PageChange } from "@/lib/page/diff";
+import { diffPages, type PageChange } from "@/lib/page/diff";
 import { CONFLICT_POLICIES, mergePages, type Conflict, type ConflictPolicy } from "@/lib/page/merge";
 import { applyOps } from "@/lib/page/ops";
-import { parseDocument } from "@/lib/page/parse";
-import { isSafeId, type Op, type Page } from "@/lib/page/types";
+import type { Op, Page } from "@/lib/page/types";
 import { redact } from "@/lib/log";
 import { baseSnapshot } from "@/lib/snapshots/store";
 import { requireScope, ServiceError, type ServiceContext } from "./context";
-import { googleFor, isSample, requireFolder, slugify } from "./pages";
-import { toServiceError } from "./google";
+import { isSample, requireFolder } from "./pages";
+import { contentToken, providerFor } from "./provider";
+import { toServiceError } from "./upstream";
 import { publish, type PublishOutcome } from "./publish";
 import { snapshotPage } from "./snapshots";
 
@@ -67,48 +67,29 @@ export function isConflictPolicy(value: unknown): value is ConflictPolicy {
 
 export async function importPage(ctx: ServiceContext, fileId: string, options: ImportOptions = {}): Promise<ImportResult> {
   requireScope(ctx, "pages:import");
-  if (!isSafeId(fileId)) throw new ServiceError("invalid", "Invalid page id.");
+  if (!isProviderFileId(ctx.source.provider, fileId)) throw new ServiceError("invalid", "Invalid page id.");
   if (isSample(ctx)) throw new ServiceError("unsupported", "Sample pages have no Google Doc to import.");
-  const token = ctx.googleToken;
-  if (!token) throw new ServiceError("unauthenticated", "Not signed in");
+  const token = contentToken(ctx);
   const dryRun = options.dryRun === true;
   const policy = options.policy ?? (options.draftOps ? "manual" : "doc-wins");
 
   try {
     await requireFolder(ctx, fileId);
-    const google = googleFor(ctx);
-    let doc = await google.fetchDocument(token, fileId);
-    const reviewedRevisionId = doc.revisionId ?? "";
-    if (options.expectRevisionId && reviewedRevisionId !== options.expectRevisionId) {
-      throw new ServiceError("conflict", "The Doc changed since it was reviewed. Run the import again.");
-    }
-
-    // Adopt untracked content first: a Doc write of named ranges only, covered by the import scope.
-    const plan = planAdopt(doc);
-    const untracked = dryRun || plan.requests.length === 0 ? untrackedNodeIds(doc, parseDocument(doc)) : new Set<string>();
-    if (!dryRun && plan.requests.length > 0) {
-      await google.batchUpdate(token, fileId, plan.requests);
-      doc = await google.fetchDocument(token, fileId);
-    }
-
-    const docPage = parseDocument(doc, slugify(doc.title ?? ""));
-    const base = await baseSnapshot(fileId);
+    const provider = providerFor(ctx);
+    if (!provider.readForImport) throw new ServiceError("unsupported", "This content provider cannot import pages.");
+    const { page: docPage, reviewedRevisionId, report, untracked, pendingSuggestions } = await provider.readForImport(
+      token, fileId, { dryRun, expectRevisionId: options.expectRevisionId },
+    );
+    const base = await baseSnapshot(fileId, ctx.source.provider);
     const basePage: Page = base?.page ?? { fileId: docPage.fileId, revisionId: "", path: docPage.path, ...EMPTY };
     const changes = diffPages(basePage, docPage, { untracked });
     const draft = options.draftOps?.length ? applyOps(basePage, options.draftOps) : null;
     const merged = mergePages(basePage, docPage, draft, policy);
 
-    let docAuthor: string | null = null;
-    let docModifiedTime: string | null = null;
-    if (google.driveMeta) {
-      try {
-        const meta = await google.driveMeta(token, fileId);
-        docModifiedTime = meta.modifiedTime;
-        docAuthor = meta.lastModifiedBy?.email ?? meta.lastModifiedBy?.name ?? null;
-      } catch {
-        // Attribution is best effort; the import still stands.
-      }
-    }
+    // Attribution is best effort; the import still stands.
+    const meta = await provider.metadata?.(token, fileId).catch(() => null);
+    const docAuthor = meta?.modifiedBy ?? null;
+    const docModifiedTime = meta?.modifiedTime ?? null;
 
     const needsReview = merged.needsReview || !merged.ok;
     const importId = newImportId();
@@ -125,14 +106,15 @@ export async function importPage(ctx: ServiceContext, fileId: string, options: I
       conflicts: merged.conflicts,
       needsReview,
       ok: merged.ok,
-      adopt: plan.report,
-      opaque: { suggestions: countSuggestions(doc) },
+      adopt: report,
+      opaque: { suggestions: pendingSuggestions },
       docAuthor,
       docModifiedTime,
       page: merged.page,
     };
     await recordImport({
       id: importId,
+      provider: ctx.source.provider,
       fileId,
       actorSub: ctx.actor.sub,
       policy,
@@ -141,13 +123,13 @@ export async function importPage(ctx: ServiceContext, fileId: string, options: I
       toRevisionId: result.toRevisionId,
       changeCount: changes.length,
       conflictCount: merged.conflicts.length,
-      adopted: plan.report.adopted,
+      adopted: report.adopted,
       suggestions: result.opaque.suggestions,
       docAuthor,
       docModifiedTime,
     });
     // The Doc as it now stands becomes the base for the next import, unless a person still has to settle it.
-    if (!dryRun && !needsReview) await snapshotPage(ctx, google, docPage, "import", { importId });
+    if (!dryRun && !needsReview) await snapshotPage(ctx, provider, docPage, "import", { importId });
     return result;
   } catch (err) {
     throw toServiceError(err, "Could not import the page.", (text) => redact(text, token));

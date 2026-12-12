@@ -1,3 +1,4 @@
+import { GOOGLE_PROVIDER, type ProviderId } from "@/lib/content/provider";
 import { overrideConflicts, type OverrideConflict } from "@/lib/theme/diff";
 import { createHash, randomBytes } from "node:crypto";
 import { query, transaction } from "@/lib/db/client";
@@ -78,19 +79,19 @@ export class PreviewError extends Error {
 }
 
 /** Records a page the site published; called after each successful public publish. */
-export async function recordSitePage(siteId: string, page: SitePage & { revisionId?: string | null }): Promise<void> {
+export async function recordSitePage(siteId: string, page: SitePage & { revisionId?: string | null; provider?: ProviderId }): Promise<void> {
   await query(
-    `INSERT INTO site_pages (site_id, file_id, path, revision_id) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (site_id, file_id) DO UPDATE SET path = EXCLUDED.path, revision_id = EXCLUDED.revision_id, published_at = now()`,
-    [siteId, page.fileId, page.path, page.revisionId ?? null],
+    `INSERT INTO site_pages (site_id, file_id, path, revision_id, provider) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (site_id, provider, file_id) DO UPDATE SET path = EXCLUDED.path, revision_id = EXCLUDED.revision_id, published_at = now()`,
+    [siteId, page.fileId, page.path, page.revisionId ?? null, page.provider ?? GOOGLE_PROVIDER],
   );
 }
 
 /** The site's published pages, most recently published first. */
-export async function listSitePages(siteId: string): Promise<SitePage[]> {
+export async function listSitePages(siteId: string, provider: ProviderId = GOOGLE_PROVIDER): Promise<SitePage[]> {
   const rows = await query<{ file_id: string; path: string }>(
-    "SELECT file_id, path FROM site_pages WHERE site_id = $1 ORDER BY published_at DESC, file_id",
-    [siteId],
+    "SELECT file_id, path FROM site_pages WHERE site_id = $1 AND provider = $2 ORDER BY published_at DESC, file_id",
+    [siteId, provider],
   );
   return rows.map((row) => ({ fileId: row.file_id, path: row.path }));
 }

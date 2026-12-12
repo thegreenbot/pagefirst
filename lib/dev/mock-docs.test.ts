@@ -5,6 +5,7 @@ import { commit, createPage, getPage } from "@/lib/service";
 import type { ServiceContext } from "@/lib/service";
 import type { Block, Node, Op, Page, Prose } from "@/lib/page/types";
 import { MockDocs } from "./mock-docs";
+import { googleSource } from "@/lib/testing/source";
 
 const prose = (id: string, text: string, tag: Prose["tag"] = "p", extra: Partial<Prose> = {}): Prose => ({ kind: "prose", id, tag, text, ...extra });
 
@@ -17,7 +18,7 @@ describe("mock Google Docs", () => {
     process.env.GOOGLE_CLIENT_ID = "id";
     process.env.GOOGLE_CLIENT_SECRET = "secret";
     mock = new MockDocs({ now: () => new Date("2026-12-02T12:00:00Z") });
-    ctx = { actor: { sub: "dev", client: "ui" }, googleToken: "token", requestId: "r", google: mock.client() };
+    ctx = { actor: { sub: "dev", client: "ui" }, source: googleSource("token", mock.client()), requestId: "r" };
   });
   afterEach(() => {
     for (const [key, value] of [["GOOGLE_CLIENT_ID", saved.id], ["GOOGLE_CLIENT_SECRET", saved.secret]] as const) {

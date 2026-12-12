@@ -5,7 +5,9 @@ import { resetTestDatabase, testDatabaseUrl } from "@/lib/db/test-db";
 import type { DocsDocument } from "@/lib/page/types";
 import { parseDocument } from "@/lib/page/parse";
 import { recordSnapshot } from "@/lib/snapshots/store";
-import { getPage, listPages, type GoogleClient, type ServiceContext } from "./index";
+import { getPage, listPages, type ServiceContext } from "./index";
+import type { GoogleClient } from "@/lib/google/content-provider";
+import { googleSource } from "@/lib/testing/source";
 
 const doc = (id: string, revisionId: string, text = "Hello"): DocsDocument => ({
   documentId: id,
@@ -45,7 +47,7 @@ describe("changed in Google Doc", { skip: url ? false : "set TEST_DATABASE_URL t
     batchUpdate: async () => ({}),
     driveMeta: async () => ({ modifiedTime: "2026-11-27T12:00:00Z", lastModifiedBy: { name: "Pat", email: "pat@example.com" } }),
   });
-  const ctx = (g: GoogleClient): ServiceContext => ({ actor: { sub: "u1", client: "api" }, googleToken: "tok", requestId: "r", google: g });
+  const ctx = (g: GoogleClient): ServiceContext => ({ actor: { sub: "u1", client: "api" }, source: googleSource("tok", g), requestId: "r" });
 
   async function snapshot(fileId: string, revisionId: string, docModifiedTime: string | null) {
     await recordSnapshot({ page: parseDocument(doc(fileId, revisionId), fileId), source: "commit", actorSub: "u1", docModifiedTime });

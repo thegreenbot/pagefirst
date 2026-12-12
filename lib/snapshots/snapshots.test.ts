@@ -4,8 +4,10 @@ import { closeDatabase, query } from "@/lib/db/client";
 import { resetTestDatabase, testDatabaseUrl } from "@/lib/db/test-db";
 import { aboutFixture } from "@/lib/page/fixture";
 import type { DocsDocument } from "@/lib/page/types";
-import { commit, type GoogleClient } from "@/lib/service";
+import { commit } from "@/lib/service";
 import { baseSnapshot, contentHash, lastCommittedSnapshot, lastPublishedSnapshot, latestSnapshotTimes, recordSnapshot, SNAPSHOTS_PER_DOC } from "./store";
+import type { GoogleClient } from "@/lib/google/content-provider";
+import { googleSource } from "@/lib/testing/source";
 
 const page = (revisionId: string, text = "hello") => {
   const p = aboutFixture();
@@ -118,7 +120,7 @@ describe("snapshots", { skip: url ? false : "set TEST_DATABASE_URL to run Postgr
         throw new Error("Drive read failed (500)");
       },
     };
-    const result = await commit({ actor: { sub: "u1", client: "api" }, googleToken: "tok", requestId: "r", google }, "doc-live", "rev1", [{ op: "replaceText", nodeId: "abc", text: "Hi" }]);
+    const result = await commit({ actor: { sub: "u1", client: "api" }, source: googleSource("tok", google), requestId: "r" }, "doc-live", "rev1", [{ op: "replaceText", nodeId: "abc", text: "Hi" }]);
     assert.equal(result.ok, true);
     const snapshot = await baseSnapshot("doc-live");
     assert.equal(snapshot?.revisionId, "rev2");

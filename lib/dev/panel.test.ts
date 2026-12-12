@@ -8,7 +8,7 @@ import { POST as postReset } from "@/app/api/dev/reset/route";
 import { POST as postSim } from "@/app/api/dev/sim/route";
 import { POST as postSuggest } from "@/app/api/dev/suggest/route";
 import { commit, createPage, getPage, type ServiceContext } from "@/lib/service";
-import { toServiceError } from "@/lib/service/google";
+import { toServiceError } from "@/lib/service/upstream";
 import { DevBanner } from "@/components/dev-banner";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -16,6 +16,7 @@ import { devMockDocs } from "./docs";
 import { DEFAULT_DEV_SIM } from "./mock-docs";
 import { parseSimPatch, panelSnapshot } from "./panel";
 import { resetDevMock } from "./reset";
+import { googleSource } from "@/lib/testing/source";
 
 const KEYS = ["PAGEFIRST_DEV_MOCK", "NODE_ENV", "VERCEL", "VERCEL_ENV", "PAGEFIRST_EDITION"] as const;
 
@@ -79,7 +80,7 @@ describe("dev panel when mock is on", () => {
     process.env.GOOGLE_CLIENT_ID = "id";
     process.env.GOOGLE_CLIENT_SECRET = "secret";
     resetDevMock();
-    ctx = { actor: { sub: "dev", client: "ui" }, googleToken: "token", requestId: "r", google: devMockDocs().client() };
+    ctx = { actor: { sub: "dev", client: "ui" }, source: googleSource("token", devMockDocs().client()), requestId: "r" };
   });
   afterEach(() => {
     resetDevMock();
