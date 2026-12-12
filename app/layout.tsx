@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { Newsreader, Public_Sans } from "next/font/google";
-import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
+import { AppAnalytics } from "@/components/app-analytics";
 import { DevBanner } from "@/components/dev-banner";
+import { devMockEnabled } from "@/lib/dev/mode";
 
 const publicSans = Public_Sans({
   subsets: ["latin"],
@@ -43,9 +44,9 @@ export default async function RootLayout({
   return (
     <html lang="en" className={`${publicSans.variable} ${newsreader.variable}`}>
       <body className="antialiased">
-        <DevBanner />
+        {devMockEnabled() ? <DevBanner /> : null}
         {children}
-        <Analytics />
+        <AppAnalytics />
       </body>
     </html>
   );

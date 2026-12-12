@@ -191,6 +191,7 @@ img[data-pf-src]:not([src]){min-height:6rem;background:#ebe4d6}`;
 /** Runs inside the sandboxed frame. Plain ES2017, no imports. */
 export const BRIDGE_SOURCE = `(() => {
   const host = window.parent;
+  const disableLinks = document.currentScript.hasAttribute("data-pf-disable-links");
   const post = (msg) => host.postMessage(Object.assign({ pf: 1 }, msg), "*");
   // Until the editor says hello its listener may not exist yet (the frame is
   // server-rendered and can load before the editor hydrates), so hold messages.
@@ -286,7 +287,9 @@ export const BRIDGE_SOURCE = `(() => {
   });
   document.documentElement.addEventListener("mouseleave", () => send({ type: "pointer", y: null }));
   document.addEventListener("click", (event) => {
-    const el = event.target instanceof Element ? event.target.closest("[data-pf-id]") : null;
+    const target = event.target instanceof Element ? event.target : null;
+    if (disableLinks && target && target.closest("a")) event.preventDefault();
+    const el = target ? target.closest("[data-pf-id]") : null;
     if (el) send({ type: "select", id: el.getAttribute("data-pf-id") });
   });
   document.addEventListener("focusout", (event) => {
@@ -353,7 +356,7 @@ export const BRIDGE_SOURCE = `(() => {
       if (editable(document.activeElement)) pending = data.html;
       else apply(data.html);
     } else if (data.type === "image" && typeof data.src === "string" && data.blob instanceof Blob) {
-      const url = URL.createObjectURL(data.blob);
+      const url = blobs.get(data.src) || URL.createObjectURL(data.blob);
       blobs.set(data.src, url);
       for (const img of document.querySelectorAll("img[data-pf-src]")) {
         if (img.getAttribute("data-pf-src") === data.src) img.src = url;
@@ -418,11 +421,11 @@ export function previewCsp(nonce: string): string {
 }
 
 /** Turns the engine's edit-mode HTML into the preview frame's document. */
-export function previewDocument(html: string, nonce: string): string {
+export function previewDocument(html: string, nonce: string, { disableLinks = false } = {}): string {
   const safeNonce = escapeAttribute(nonce);
   const head = `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(previewCsp(nonce))}">
 <style id="pf-editor-style">${EDITOR_STYLE}</style>`;
-  const bridge = `<script nonce="${safeNonce}">${BRIDGE_SOURCE}</script>`;
+  const bridge = `<script nonce="${safeNonce}"${disableLinks ? " data-pf-disable-links" : ""}>${BRIDGE_SOURCE}</script>`;
   let out = deferMedia(html);
   out = out.includes("<head>") ? out.replace("<head>", () => `<head>\n${head}`) : `${head}\n${out}`;
   out = out.includes("</body>") ? out.replace("</body>", () => `${bridge}\n</body>`) : `${out}\n${bridge}`;

@@ -54,12 +54,12 @@ export async function getSessionId(): Promise<string | null> {
  * The signed-in Google account id for this request's session, when server sessions are on.
  * Dev-mock skips Google and Postgres and reports one stable local user (#263).
  */
-export async function getSessionSub(): Promise<string | null> {
+export async function getSessionSub({ readOnly = false } = {}): Promise<string | null> {
   if (devMockEnabled()) return DEV_MOCK_SUB;
   if (!serverSessionsEnabled()) return null;
   const id = await getSessionId();
   if (!id) return null;
-  return (await readSession(id))?.sub ?? null;
+  return (await readSession(id, { readOnly }))?.sub ?? null;
 }
 
 export async function getAccessToken(): Promise<string | null> {

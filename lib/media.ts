@@ -11,6 +11,7 @@ import {
 } from "@/lib/dev/media";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { devPersistEnabled, ensureDevPersistLoaded, noteDevPersistWrite } from "@/lib/dev/persist";
+import { STUDIO_IMAGE_ID as SEED_ID, STUDIO_IMAGE_SVG } from "@/lib/page/fixture-media";
 
 type MediaRecord = {
   mime: string;
@@ -22,15 +23,6 @@ export type MemoryMediaSnapshot = { id: string; mime: string; bytesBase64: strin
 const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 const MAX_BYTES = 2_000_000;
 const MAX_UPLOADS = 24;
-const SEED_ID = "sample-studio";
-
-const STUDIO_SVG = [
-  '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">',
-  '<rect width="640" height="360" fill="#e4efe9"/>',
-  '<text x="320" y="180" text-anchor="middle" dominant-baseline="central" fill="#1a4738" font-family="sans-serif" font-size="64">Studio</text>',
-  "</svg>",
-].join("");
-
 const mediaHolder = globalThis as typeof globalThis & {
   __pageFirstMedia?: Map<string, MediaRecord>;
 };
@@ -38,7 +30,7 @@ const mediaHolder = globalThis as typeof globalThis & {
 function seedRecord(): MediaRecord {
   return {
     mime: "image/svg+xml",
-    bytes: new TextEncoder().encode(STUDIO_SVG),
+    bytes: new TextEncoder().encode(STUDIO_IMAGE_SVG),
   };
 }
 
