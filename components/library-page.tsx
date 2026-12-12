@@ -3,19 +3,24 @@ import { redirect } from "next/navigation";
 import { AppHeader } from "@/components/app-header";
 import { NewPageForm } from "@/components/new-page-form";
 import { OpenDocPicker } from "@/components/open-doc-picker";
+import { SignedOutLibrary } from "@/components/signed-out-library";
 import { SiteFooter } from "@/components/site-footer";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { pickerConfig } from "@/lib/google/config";
 import type { Library } from "@/lib/page/types";
+import { ServiceError } from "@/lib/service/context";
+import { EDITOR_SIGN_IN_REQUIRED, getEditorSession, safeReturnPath } from "@/lib/session";
 import { createPage, listPages } from "@/lib/store";
 import { auditAction } from "@/lib/audit-request";
 
 async function createPageAction(formData: FormData) {
   "use server";
+  const session = await getEditorSession();
+  if (!session) throw new ServiceError("unauthenticated", EDITOR_SIGN_IN_REQUIRED);
   const value = formData.get("title");
   const trimmed = typeof value === "string" ? value.trim() : "";
   const title = trimmed || "Untitled";
-  const created = await createPage(title);
+  const created = await createPage(title, session);
   await auditAction({ event: "page.create", outcome: "ok", fileId: created.page.fileId, resultRevisionId: created.page.revisionId });
   redirect(`/edit/${created.page.fileId}`);
 }
@@ -29,21 +34,26 @@ function messageOf(error: unknown): string {
 export async function LibraryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ google?: string | string[] }>;
+  searchParams: Promise<{ google?: string | string[]; return?: string | string[] }>;
 }) {
   const query = await searchParams;
   const google = Array.isArray(query.google) ? query.google[0] : query.google;
-  const googleUnconfigured = google === "unconfigured";
+  const session = await getEditorSession();
+  if (!session) {
+    const returnTo = safeReturnPath(Array.isArray(query.return) ? query.return[0] : query.return);
+    const loginHref = returnTo ? `/api/auth/google?${new URLSearchParams({ return: returnTo })}` : "/api/auth/google";
+    return <SignedOutLibrary loginHref={loginHref} googleError={google} />;
+  }
 
   let library: Library | undefined;
   let loadError: string | undefined;
   try {
-    library = await listPages();
+    library = await listPages(session);
   } catch (error) {
     loadError = messageOf(error);
   }
 
-  const showSampleNote = library?.sample === true || googleUnconfigured;
+  const showSampleNote = library?.sample === true;
 
   return (
     <>

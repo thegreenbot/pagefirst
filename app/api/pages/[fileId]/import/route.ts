@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { readTextCapped } from "@/lib/http/body";
-import { callerKey, checkRateLimit, requireGoogleWriter, tooManyRequests, withRateLimit } from "@/lib/guard";
+import { callerKey, checkRateLimit, editorSignInRequired, tooManyRequests, withRateLimit } from "@/lib/guard";
 import { isSafeId, type Op } from "@/lib/page/types";
 import { LIMITS, validateCommitRequest } from "@/lib/page/validate";
 import { importPage, ServiceError, type ImportResult } from "@/lib/service";
+import { getEditorSession } from "@/lib/session";
 import { sessionContext } from "@/lib/store";
 import { auditRequest } from "@/lib/audit-request";
 
@@ -20,12 +21,13 @@ const IMPORT_LIMIT = 20;
  * revision that was reviewed.
  */
 export async function POST(request: Request, context: { params: Promise<{ fileId: string }> }) {
+  const session = await getEditorSession();
+  if (!session) return editorSignInRequired();
   const { fileId } = await context.params;
   if (!isSafeId(fileId)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
-  const writer = await requireGoogleWriter();
-  if (!writer.ok) return NextResponse.json({ error: writer.error }, { status: 401 });
-  const limit = await checkRateLimit("import", callerKey(writer.token, request, writer.sub), IMPORT_LIMIT);
+  const ctx = await sessionContext(request, session);
+  const limit = await checkRateLimit("import", callerKey(ctx.googleToken, request, ctx.actor.sub), IMPORT_LIMIT);
   if (!limit.ok) {
     await auditRequest(request, { event: "request.denied", outcome: "denied", fileId, status: 429, errorCode: "rate_limited:import" });
     return tooManyRequests("Too many import requests. Wait a moment.", limit);
@@ -53,7 +55,7 @@ export async function POST(request: Request, context: { params: Promise<{ fileId
   }
 
   try {
-    const result = await importPage(await sessionContext(request), fileId, {
+    const result = await importPage(ctx, fileId, {
       dryRun,
       policy: dryRun && ops.length > 0 ? "manual" : "doc-wins",
       draftOps: dryRun ? ops : undefined,

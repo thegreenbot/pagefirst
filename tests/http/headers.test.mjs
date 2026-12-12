@@ -4,8 +4,9 @@ import { startApp } from "./server.mjs";
 
 describe("security headers", () => {
   let app;
+  const signedIn = { cookie: "pf_access=fake-token" };
   before(async () => {
-    app = await startApp({ google: false });
+    app = await startApp({ google: true });
   });
   after(async () => {
     await app?.stop();
@@ -17,9 +18,9 @@ describe("security headers", () => {
   }
 
   // `/` is the dogfooded marketing site (published CSP). Nonce CSP is on editor routes.
-  for (const path of ["/library", "/plan", "/edit/about"]) {
+  for (const path of ["/library", "/plan", "/edit/doc1"]) {
     test(`${path} sends a nonce CSP and every script carries the nonce`, async () => {
-      const res = await fetch(`${app.base}${path}`);
+      const res = await fetch(`${app.base}${path}`, { headers: signedIn });
       assert.equal(res.status, 200);
       const policy = res.headers.get("content-security-policy");
       assert.match(policy, /script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
@@ -61,12 +62,12 @@ describe("security headers", () => {
   });
 
   test("a published preview allows no script and cannot be framed", async () => {
-    const published = await fetch(`${app.base}/api/pages/about/publish`, {
+    const published = await fetch(`${app.base}/api/pages/doc1/publish`, {
       method: "POST",
-      headers: { "sec-fetch-site": "same-origin", "x-forwarded-for": "198.51.100.77" },
+      headers: { ...signedIn, "sec-fetch-site": "same-origin", "x-forwarded-for": "198.51.100.77" },
     });
     assert.equal(published.status, 200);
-    const res = await fetch(`${app.base}/published/about`);
+    const res = await fetch(`${app.base}/published/doc1`, { headers: signedIn });
     const policy = res.headers.get("content-security-policy");
     assert.match(policy, /default-src 'none'/);
     assert.match(policy, /script-src 'none'/);

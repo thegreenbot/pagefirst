@@ -15,7 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ google?: string | string[] }>;
+  searchParams: Promise<{ google?: string | string[]; return?: string | string[] }>;
 }) {
   if ((await requestSurface()) === "app") {
     const { LibraryPage } = await import("@/components/library-page");

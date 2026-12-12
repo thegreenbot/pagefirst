@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { callerKey, checkRateLimit, requireGoogleWriter, sameOrigin, tooManyRequests, withRateLimit } from "@/lib/guard";
-import { googleConfigured } from "@/lib/google/config";
+import { callerKey, checkRateLimit, editorSignInRequired, sameOrigin, tooManyRequests, withRateLimit } from "@/lib/guard";
 import { isSafeId } from "@/lib/page/types";
 import { publish, ServiceError, unpublishPage, type PublishResponse } from "@/lib/service";
+import { getEditorSession } from "@/lib/session";
 import { sessionContext } from "@/lib/store";
 import { auditRequest } from "@/lib/audit-request";
 
@@ -12,19 +12,16 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ fileId: string }> },
 ): Promise<NextResponse<PublishResponse | { error: string }>> {
+  const session = await getEditorSession();
+  if (!session) return editorSignInRequired();
   const { fileId } = await context.params;
   if (!isSafeId(fileId)) {
     return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   }
 
-  const writer = await requireGoogleWriter();
-  if (!writer.ok) {
-    return NextResponse.json({ error: writer.error }, { status: 401 });
-  }
-  if (!googleConfigured() && !sameOrigin(request)) {
-    return NextResponse.json({ error: "Sign in with Google to publish." }, { status: 401 });
-  }
-  const limit = await checkRateLimit("publish", callerKey(writer.token, request, writer.sub), 6);
+  if (session.kind === "sample" && !sameOrigin(request)) return editorSignInRequired();
+  const ctx = await sessionContext(request, session);
+  const limit = await checkRateLimit("publish", callerKey(ctx.googleToken, request, ctx.actor.sub), 6);
   if (!limit.ok) {
     await auditRequest(request, { event: "request.denied", outcome: "denied", fileId, status: 429, errorCode: "rate_limited:publish" });
     return tooManyRequests("Too many publish requests. Wait a minute.", limit);
@@ -42,7 +39,7 @@ export async function POST(
   }
 
   try {
-    const { response, audit } = await publish(await sessionContext(request), fileId, { public: wantsPublic });
+    const { response, audit } = await publish(ctx, fileId, { public: wantsPublic });
     await auditRequest(request, {
       event: "page.publish",
       outcome: audit.outcome,
@@ -68,15 +65,16 @@ export async function DELETE(
   request: Request,
   context: { params: Promise<{ fileId: string }> },
 ): Promise<NextResponse<{ ok: true; removed: boolean } | { error: string }>> {
+  const session = await getEditorSession();
+  if (!session) return editorSignInRequired();
   const { fileId } = await context.params;
   if (!isSafeId(fileId)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
-  const writer = await requireGoogleWriter();
-  if (!writer.ok) return NextResponse.json({ error: writer.error }, { status: 401 });
   if (!sameOrigin(request)) return NextResponse.json({ error: "Cross-site request refused." }, { status: 403 });
-  const limit = await checkRateLimit("publish", callerKey(writer.token, request, writer.sub), 6);
+  const ctx = await sessionContext(request, session);
+  const limit = await checkRateLimit("publish", callerKey(ctx.googleToken, request, ctx.actor.sub), 6);
   if (!limit.ok) return tooManyRequests("Too many requests. Wait a minute.", limit);
   try {
-    const result = await unpublishPage(await sessionContext(request), fileId);
+    const result = await unpublishPage(ctx, fileId);
     await auditRequest(request, { event: "page.unpublish", outcome: "ok", fileId, status: 200 });
     return withRateLimit(NextResponse.json(result), limit);
   } catch (error) {
