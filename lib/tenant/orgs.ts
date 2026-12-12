@@ -17,7 +17,7 @@ export type Organization = { id: string; name: string; plan: Plan; createdAt: st
  * Workspace domain. Only Workspace-managed accounts carry an `hd`, so a
  * personal account that merely uses the same email domain does not pass.
  */
-const DOMAIN_OK = "(o.enforced_domain IS NULL OR u.hd = o.enforced_domain)";
+export const DOMAIN_OK = "(o.enforced_domain IS NULL OR u.hd = o.enforced_domain)";
 
 const asRole = (value: string): Role => (ROLES as readonly string[]).includes(value) ? (value as Role) : "viewer";
 

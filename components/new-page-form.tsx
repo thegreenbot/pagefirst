@@ -1,12 +1,14 @@
 export function NewPageForm({
   action,
+  className = "mt-12",
 }: {
   action: (formData: FormData) => void | Promise<void>;
+  className?: string;
 }) {
   return (
     <form
       action={action}
-      className="mt-12 flex flex-col items-start gap-3 sm:flex-row sm:items-end"
+      className={`${className} flex flex-col items-start gap-3 sm:flex-row sm:items-end`}
     >
       <label className="block w-full max-w-md">
         <span className="text-xs font-medium uppercase tracking-[0.14em] text-ink-soft">
