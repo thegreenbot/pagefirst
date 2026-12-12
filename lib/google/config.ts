@@ -70,7 +70,7 @@ function apiKeyProblem(apiKey: string): PickerConfigRead | null {
       error: "GOOGLE_PICKER_API_KEY includes quotation marks. Set the raw browser API key with no quotes.",
     };
   }
-  if (apiKey.includes("apps.googleusercontent.com")) {
+  if (isGoogleOAuthClientHost(apiKey)) {
     return {
       ok: false,
       problem: "api_key_client_id",
@@ -85,6 +85,21 @@ function apiKeyProblem(apiKey: string): PickerConfigRead | null {
     };
   }
   return null;
+}
+
+/**
+ * OAuth client ids are hosts under apps.googleusercontent.com. The host is
+ * parsed so a lookalike string that only contains that name is not treated
+ * as a client id.
+ */
+function isGoogleOAuthClientHost(value: string): boolean {
+  let host: string;
+  try {
+    host = new URL(value.includes("://") ? value : `https://${value}`).hostname;
+  } catch {
+    return false;
+  }
+  return host === "apps.googleusercontent.com" || host.endsWith(".apps.googleusercontent.com");
 }
 
 function projectNumberProblem(appId: string): PickerConfigRead | null {

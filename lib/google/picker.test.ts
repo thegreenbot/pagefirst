@@ -98,6 +98,11 @@ describe("readPickerConfig", () => {
     assert.equal(client.ok, false);
     if (!client.ok) assert.equal(client.problem, "api_key_client_id");
 
+    usePickerEnv("https://evil.example/?q=apps.googleusercontent.com", PROJECT);
+    const lookalike = readPickerConfig();
+    assert.equal(lookalike.ok, false);
+    if (!lookalike.ok) assert.equal(lookalike.problem, "api_key_format");
+
     usePickerEnv("not-a-browser-key", PROJECT);
     const format = readPickerConfig();
     assert.equal(format.ok, false);
