@@ -55,7 +55,7 @@ Stop `dev:mock` (or unset `PAGEFIRST_DEV_MOCK`). Run `npm run dev` and set at le
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`
 
-Register the redirect URI `http://127.0.0.1:3847/api/auth/callback` on the OAuth client. Optional Picker support needs `GOOGLE_PICKER_API_KEY` and `GOOGLE_CLOUD_PROJECT_NUMBER`. Other production variables are listed under [Environment](#environment).
+Register the redirect URI `http://127.0.0.1:3847/api/auth/callback` on the OAuth client. Optional Picker support needs `GOOGLE_PICKER_API_KEY` and `GOOGLE_CLOUD_PROJECT_NUMBER`; the Cloud Console restrictions those values require are under [Google Picker](#google-picker). Other production variables are listed under [Environment](#environment).
 
 ### What local mock does not verify
 
@@ -81,7 +81,7 @@ npm run test:contract  # real Google Docs/Drive contract test (skips without TES
 
 The server reads these variables:
 
-- Sign-in asks for `drive.file` and identity only (no `documents` scope), so the app sees just its own files and Docs opened with the Google Picker. `GOOGLE_PICKER_API_KEY` (a browser API key restricted to the Picker API and this site) and `GOOGLE_CLOUD_PROJECT_NUMBER` turn on the "Open a Google Doc" button.
+- Sign-in asks for `drive.file` and identity only (no `documents` scope), so the app sees just its own files and Docs opened with the Google Picker. `GOOGLE_PICKER_API_KEY` and `GOOGLE_CLOUD_PROJECT_NUMBER` turn on the "Open a Google Doc" button. The key has to be a browser API key and the Cloud project has to allow this site; see [Google Picker](#google-picker).
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`
 - `CLOUDFLARE_ACCOUNT_ID`
@@ -109,6 +109,23 @@ The hosted site is one Vercel project with two hostnames. The proxy reads the re
 An editor path on the apex redirects (308) to the same path on the app host. A marketing path on the app host redirects to the apex. The app host's `/` is the library, so it stays. OAuth errors (`?google=`) land on that library. Session cookies stay host-only (`__Host-pf_session` on https) and are set on the app host. The marketing site does not read them. Other customer sites stay on `PUBLISH_DOMAIN` labels; `app` is reserved so a customer cannot claim `app.pagefirst.io`. Operator bootstrap: `publishMarketingSite()` in `lib/marketing/publish.ts` writes the marketing pages and `hosts/<marketing-host>` records when R2 is configured.
 
 Set them in the server environment. This repository does not include values for them.
+
+### Google Picker
+
+`GOOGLE_PICKER_API_KEY` and `GOOGLE_CLOUD_PROJECT_NUMBER` are read at runtime on the server (they are not `NEXT_PUBLIC_` variables) and sent to the signed-in browser when it opens the picker. The route rejects a missing, quoted, or non-key value before Google's iframe can show "The API developer key is invalid."
+
+In Google Cloud Console, on the project whose **project number** you set as `GOOGLE_CLOUD_PROJECT_NUMBER`:
+
+1. Enable **Google Picker API** (APIs & Services → Library).
+2. Create an API key (APIs & Services → Credentials → Create credentials → API key). Copy the key itself. It starts with `AIza`. Do not paste the OAuth client id (`….apps.googleusercontent.com`), and do not wrap the value in quotes in Vercel or `.env`.
+3. Edit that key. Under **API restrictions**, choose Restrict key and allow only **Google Picker API**. This browser key is not used for Drive calls; those use the person's OAuth token.
+4. Under **Application restrictions**, choose **Websites** and allow every origin that opens the picker:
+   - `https://app.pagefirst.io/*` — production editor
+   - `https://docs.google.com/*` — required. The picker runs in a `docs.google.com` iframe, and without this entry Google reports that the API developer key is invalid
+   - `http://127.0.0.1:3847/*` — local `npm run dev` (not `localhost`; Google treats them as different referrers)
+   - a preview host when you exercise the picker there, for example `https://*.vercel.app/*`
+
+`GOOGLE_CLOUD_PROJECT_NUMBER` is that project's numeric project number (the picker app id), not the project id string. The app sends `Referrer-Policy: strict-origin-when-cross-origin`, so Google receives the page origin on the cross-origin picker request. A website list that only allows `pagefirst.io` or an old preview host does not match `https://app.pagefirst.io`. The picker client also sets its origin to `window.location.origin` (no trailing slash) so the custom domain is the origin Google checks. Restriction edits can take a few minutes to apply. Leave the website and API restrictions in place; removing them is not the fix.
 
 Register the Google redirect URI as `APP_URL` plus `/api/auth/callback`. In production that is `https://app.pagefirst.io/api/auth/callback`. On the local dev server that is `http://127.0.0.1:3847/api/auth/callback`.
 

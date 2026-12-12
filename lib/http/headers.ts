@@ -7,6 +7,8 @@
 export const SECURITY_HEADERS: { key: string; value: string }[] = [
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
   { key: "X-Content-Type-Options", value: "nosniff" },
+  // Sends the page origin cross-origin. A website-restricted Picker key needs that
+  // origin; `no-referrer` makes the key look invalid (#332).
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Frame-Options", value: "DENY" },
   {

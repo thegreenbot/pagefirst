@@ -2,10 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { configureDocPicker, type PickerBuilderLike } from "@/lib/google/picker-builder";
 
 type PickerConfig = { apiKey: string; appId: string; accessToken: string };
-type PickerDoc = { id: string };
-type PickerResponse = { action: string; docs?: PickerDoc[] };
 
 // The slice of Google's Picker API used here; it has no published types.
 type GooglePicker = {
@@ -13,14 +12,7 @@ type GooglePicker = {
     Action: { PICKED: string };
     ViewId: { DOCUMENTS: string };
     DocsView: new (viewId: string) => { setMode(mode: unknown): unknown };
-    PickerBuilder: new () => {
-      addView(view: unknown): unknown;
-      setOAuthToken(token: string): unknown;
-      setDeveloperKey(key: string): unknown;
-      setAppId(id: string): unknown;
-      setCallback(callback: (response: PickerResponse) => void): unknown;
-      build(): { setVisible(visible: boolean): void };
-    };
+    PickerBuilder: new () => PickerBuilderLike;
   };
 };
 declare global {
@@ -65,16 +57,16 @@ export function OpenDocPicker() {
       await loadPicker();
       const { picker } = window.google!;
       const view = new picker.DocsView(picker.ViewId.DOCUMENTS);
-      const built = new picker.PickerBuilder();
-      built.addView(view);
-      built.setOAuthToken(config.accessToken);
-      built.setDeveloperKey(config.apiKey);
-      built.setAppId(config.appId);
-      built.setCallback((result) => {
-        if (result.action === picker.Action.PICKED && result.docs?.[0]) router.push(`/edit/${encodeURIComponent(result.docs[0].id)}`);
-        if (result.action !== "loaded") setState("idle");
-      });
-      built.build().setVisible(true);
+      configureDocPicker(new picker.PickerBuilder(), {
+        view,
+        accessToken: config.accessToken,
+        apiKey: config.apiKey,
+        appId: config.appId,
+        origin: window.location.origin,
+        pickedAction: picker.Action.PICKED,
+        onPicked: (fileId) => router.push(`/edit/${encodeURIComponent(fileId)}`),
+        onSettled: () => setState("idle"),
+      }).setVisible(true);
       setState("idle");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not open the Google Picker.");
