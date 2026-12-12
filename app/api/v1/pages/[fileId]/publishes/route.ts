@@ -17,7 +17,7 @@ export function POST(request: Request, context: { params: Promise<{ fileId: stri
     let importId: string | undefined;
     if (body.importId !== undefined) {
       if (typeof body.importId !== "string") throw new ServiceError("invalid", "importId must be text.");
-      const found = await getImport(body.importId);
+      const found = await getImport(body.importId, ctx.source.provider);
       if (!found || found.fileId !== fileId || found.actorSub !== ctx.actor.sub) throw new ServiceError("invalid", "importId does not match an import of this page by this account.");
       importId = found.id;
       Object.assign(note, { docAuthor: found.docAuthor, changeCount: found.changeCount });

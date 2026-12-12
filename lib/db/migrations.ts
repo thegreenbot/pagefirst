@@ -828,4 +828,39 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE previews ADD COLUMN owner_sub text;
     `,
   },
+  {
+    id: 39,
+    name: "content providers and sign-in identities",
+    sql: `
+      CREATE TABLE user_identities (
+        provider     text NOT NULL,
+        provider_sub text NOT NULL,
+        sub          text NOT NULL REFERENCES users(sub) ON DELETE CASCADE,
+        PRIMARY KEY (provider, provider_sub),
+        UNIQUE (sub, provider)
+      );
+      -- Google was the only sign-in provider. Preserve every existing Pagefirst key.
+      INSERT INTO user_identities (provider, provider_sub, sub)
+        SELECT 'google', sub, sub FROM users;
+      ALTER TABLE sessions ADD COLUMN provider text NOT NULL DEFAULT 'google';
+
+      ALTER TABLE site_pages ADD COLUMN provider text NOT NULL DEFAULT 'google';
+      ALTER TABLE site_pages
+        DROP CONSTRAINT site_pages_pkey,
+        ADD PRIMARY KEY (site_id, provider, file_id);
+
+      ALTER TABLE page_snapshots ADD COLUMN provider text NOT NULL DEFAULT 'google';
+      ALTER TABLE page_snapshots
+        DROP CONSTRAINT page_snapshots_file_id_revision_id_source_key,
+        ADD UNIQUE (provider, file_id, revision_id, source);
+      DROP INDEX page_snapshots_file_idx;
+      DROP INDEX page_snapshots_published_idx;
+      CREATE INDEX page_snapshots_file_idx ON page_snapshots (provider, file_id, id DESC);
+      CREATE INDEX page_snapshots_published_idx ON page_snapshots (provider, file_id, id DESC) WHERE source = 'publish';
+
+      ALTER TABLE page_imports ADD COLUMN provider text NOT NULL DEFAULT 'google';
+      DROP INDEX page_imports_file_idx;
+      CREATE INDEX page_imports_file_idx ON page_imports (provider, file_id, created_at DESC);
+    `,
+  },
 ];

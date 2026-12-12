@@ -1,3 +1,4 @@
+import type { AdoptReport } from "@/lib/content/provider";
 import { duplicateIds, namedRangeSpecs, parseDocument } from "@/lib/page/parse";
 import { isSafeId, type DocsDocument, type Page } from "@/lib/page/types";
 
@@ -17,17 +18,6 @@ import { isSafeId, type DocsDocument, type Page } from "@/lib/page/types";
  * Pure: it returns the Docs requests and a report, and a Doc that is already
  * fully tracked yields no requests, so a second import writes nothing.
  */
-
-export type AdoptReport = {
-  /** Named ranges created for nodes that had none (including re-created ones). */
-  adopted: number;
-  /** Ids a copy/paste had given to several nodes; the extra copies were given new ids. */
-  duplicated: { id: string; copies: number }[];
-  /** Named ranges that matched no node and were removed. */
-  orphans: string[];
-  /** Orphaned ids given back to the first untracked node their range covered. */
-  reanchored: string[];
-};
 
 const NODE = "pg/node/";
 const SECTION = "pg/section/";

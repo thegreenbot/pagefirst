@@ -1,3 +1,4 @@
+import { GOOGLE_PROVIDER, type ProviderId } from "@/lib/content/provider";
 import type { ChangedInDoc, PageSummary } from "@/lib/page/types";
 import { baseSnapshot, latestSnapshotTimes } from "@/lib/snapshots/store";
 
@@ -15,8 +16,8 @@ import { baseSnapshot, latestSnapshotTimes } from "@/lib/snapshots/store";
  * the base snapshot was taken. A Doc with no snapshot is left unmarked: Pagefirst
  * has no base to compare it with.
  */
-export async function annotateChanged(pages: PageSummary[]): Promise<PageSummary[]> {
-  const times = await latestSnapshotTimes(pages.map((page) => page.fileId));
+export async function annotateChanged(pages: PageSummary[], provider: ProviderId = GOOGLE_PROVIDER): Promise<PageSummary[]> {
+  const times = await latestSnapshotTimes(pages.map((page) => page.fileId), provider);
   return pages.map((page) => {
     const base = times.get(page.fileId);
     if (!base || !page.modifiedTime) return page;
@@ -33,8 +34,9 @@ export async function changedInDoc(
   fileId: string,
   currentRevisionId: string,
   meta: () => Promise<{ modifiedTime: string | null; modifiedBy: string | null }>,
+  provider: ProviderId = GOOGLE_PROVIDER,
 ): Promise<ChangedInDoc | null> {
-  const base = await baseSnapshot(fileId);
+  const base = await baseSnapshot(fileId, provider);
   if (!base || !currentRevisionId || base.revisionId === currentRevisionId) return null;
   let found: { modifiedTime: string | null; modifiedBy: string | null } = { modifiedTime: null, modifiedBy: null };
   try {

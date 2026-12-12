@@ -1,3 +1,4 @@
+import { GOOGLE_PROVIDER, type ProviderId } from "@/lib/content/provider";
 import { createHash, randomInt } from "node:crypto";
 import { databaseConfigured, query } from "@/lib/db/client";
 import { isReservedPublishLabel } from "@/lib/publish/reserved-hosts";
@@ -121,20 +122,20 @@ async function forgetPageFile(siteId: string, path: string): Promise<void> {
 }
 
 /** Removes a published page from the site's folder and its records. Returns whether it was live. */
-export async function unpublishFromSite(siteId: string, fileId: string): Promise<boolean> {
-  const [row] = await query<{ path: string }>("SELECT path FROM site_pages WHERE site_id = $1 AND file_id = $2", [siteId, fileId]);
+export async function unpublishFromSite(siteId: string, fileId: string, provider: ProviderId = GOOGLE_PROVIDER): Promise<boolean> {
+  const [row] = await query<{ path: string }>("SELECT path FROM site_pages WHERE site_id = $1 AND file_id = $2 AND provider = $3", [siteId, fileId, provider]);
   if (!row) return false;
   await forgetPageFile(siteId, row.path);
-  await query("DELETE FROM site_pages WHERE site_id = $1 AND file_id = $2", [siteId, fileId]);
+  await query("DELETE FROM site_pages WHERE site_id = $1 AND file_id = $2 AND provider = $3", [siteId, fileId, provider]);
   await purgeUrls([pageUrl(await siteHostname(siteId), row.path)]);
   return true;
 }
 
 /** When a page is republished at a new path, the old file must not stay public. Call before recording the new path. */
-export async function retireMovedPath(siteId: string, fileId: string, newPath: string): Promise<void> {
-  const [row] = await query<{ path: string }>("SELECT path FROM site_pages WHERE site_id = $1 AND file_id = $2", [siteId, fileId]);
+export async function retireMovedPath(siteId: string, fileId: string, newPath: string, provider: ProviderId = GOOGLE_PROVIDER): Promise<void> {
+  const [row] = await query<{ path: string }>("SELECT path FROM site_pages WHERE site_id = $1 AND file_id = $2 AND provider = $3", [siteId, fileId, provider]);
   if (!row || row.path === newPath) return;
-  const [other] = await query("SELECT 1 FROM site_pages WHERE site_id = $1 AND path = $2 AND file_id <> $3", [siteId, row.path, fileId]);
+  const [other] = await query("SELECT 1 FROM site_pages WHERE site_id = $1 AND path = $2 AND (file_id <> $3 OR provider <> $4)", [siteId, row.path, fileId, provider]);
   if (other) return;
   await forgetPageFile(siteId, row.path);
   await purgeUrls([pageUrl(await siteHostname(siteId), row.path)]);

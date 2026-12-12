@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { rateLimit, type RateLimitVerdict } from "@/lib/ratelimit";
-import { ServiceError, type GoogleClient, type ServiceContext } from "./context";
-import { upstreamStatus } from "./google";
+import type { GoogleClient } from "@/lib/google/content-provider";
+import { ServiceError, type ServiceContext } from "./context";
+import { upstreamStatus } from "./upstream";
 
 /**
  * A per-user budget in front of every Google call, plus backoff with jitter
@@ -45,7 +46,7 @@ export const DEFAULT_QUOTA: QuotaConfig = {
 /** Who Google counts the call against: the account, or a hash of the token when the sub is unknown. */
 export function quotaSubject(ctx: ServiceContext): string {
   if (ctx.actor.sub) return createHash("sha256").update(ctx.actor.sub).digest("hex").slice(0, 24);
-  return createHash("sha256").update(ctx.googleToken ?? "none").digest("hex").slice(0, 24);
+  return createHash("sha256").update(ctx.source.accessToken ?? "none").digest("hex").slice(0, 24);
 }
 
 async function acquire(kind: "read" | "write", subject: string, config: QuotaConfig): Promise<void> {

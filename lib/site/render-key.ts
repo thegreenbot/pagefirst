@@ -1,3 +1,4 @@
+import { GOOGLE_PROVIDER, type ProviderId } from "@/lib/content/provider";
 import { createHash } from "node:crypto";
 import { query } from "@/lib/db/client";
 import type { RenderContext } from "./theme-config";
@@ -32,11 +33,11 @@ export function renderKey(revisionId: string, context: RenderContext): string {
 }
 
 /** True when the page's latest public publish used this exact key. */
-export async function isCurrentRender(siteId: string, fileId: string, key: string): Promise<boolean> {
-  const rows = await query<{ render_key: string | null }>("SELECT render_key FROM site_pages WHERE site_id = $1 AND file_id = $2", [siteId, fileId]);
+export async function isCurrentRender(siteId: string, fileId: string, key: string, provider: ProviderId = GOOGLE_PROVIDER): Promise<boolean> {
+  const rows = await query<{ render_key: string | null }>("SELECT render_key FROM site_pages WHERE site_id = $1 AND file_id = $2 AND provider = $3", [siteId, fileId, provider]);
   return rows[0]?.render_key === key;
 }
 
-export async function recordRenderKey(siteId: string, fileId: string, key: string): Promise<void> {
-  await query("UPDATE site_pages SET render_key = $3 WHERE site_id = $1 AND file_id = $2", [siteId, fileId, key]);
+export async function recordRenderKey(siteId: string, fileId: string, key: string, provider: ProviderId = GOOGLE_PROVIDER): Promise<void> {
+  await query("UPDATE site_pages SET render_key = $3 WHERE site_id = $1 AND file_id = $2 AND provider = $4", [siteId, fileId, key, provider]);
 }
