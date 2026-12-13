@@ -21,7 +21,7 @@ export async function POST(
 
   if (session.kind === "sample" && !sameOrigin(request)) return editorSignInRequired();
   const ctx = await sessionContext(request, session);
-  const limit = await checkRateLimit("publish", callerKey(ctx.googleToken, request, ctx.actor.sub), 6);
+  const limit = await checkRateLimit("publish", callerKey(ctx.source.accessToken, request, ctx.actor.sub), 6);
   if (!limit.ok) {
     await auditRequest(request, { event: "request.denied", outcome: "denied", fileId, status: 429, errorCode: "rate_limited:publish" });
     return tooManyRequests("Too many publish requests. Wait a minute.", limit);
@@ -71,7 +71,7 @@ export async function DELETE(
   if (!isSafeId(fileId)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   if (!sameOrigin(request)) return NextResponse.json({ error: "Cross-site request refused." }, { status: 403 });
   const ctx = await sessionContext(request, session);
-  const limit = await checkRateLimit("publish", callerKey(ctx.googleToken, request, ctx.actor.sub), 6);
+  const limit = await checkRateLimit("publish", callerKey(ctx.source.accessToken, request, ctx.actor.sub), 6);
   if (!limit.ok) return tooManyRequests("Too many requests. Wait a minute.", limit);
   try {
     const result = await unpublishPage(ctx, fileId);

@@ -6,7 +6,7 @@ import { OpenDocPicker } from "@/components/open-doc-picker";
 import { SignedOutLibrary } from "@/components/signed-out-library";
 import { SiteFooter } from "@/components/site-footer";
 import { devMockEnabled } from "@/lib/dev/mode";
-import { pickerConfig } from "@/lib/google/config";
+import { pickerOffered } from "@/lib/google/config";
 import type { Library } from "@/lib/page/types";
 import { ServiceError } from "@/lib/service/context";
 import { EDITOR_SIGN_IN_REQUIRED, getEditorSession, safeReturnPath } from "@/lib/session";
@@ -116,7 +116,7 @@ export async function LibraryPage({
           ) : null}
 
           <NewPageForm action={createPageAction} />
-          {pickerConfig() && !showSampleNote ? <OpenDocPicker /> : null}
+          {pickerOffered() && !showSampleNote ? <OpenDocPicker /> : null}
         </section>
       </main>
       <SiteFooter />

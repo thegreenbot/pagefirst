@@ -163,7 +163,7 @@ describe("authorization server", { skip: url ? false : "set TEST_DATABASE_URL to
     assert.ok(auth.ok);
     if (!auth.ok) return;
     assert.equal(auth.ctx.actor.client, "mcp");
-    assert.equal(auth.ctx.googleToken, "ya29.owner");
+    assert.equal(auth.ctx.source.accessToken, "ya29.owner");
     assert.equal(auth.credential.kind, "oauth");
     const forbidden = (err: unknown) => err instanceof ServiceError && err.code === "forbidden";
     await assert.rejects(commit(auth.ctx, "doc1", "r", []), forbidden);

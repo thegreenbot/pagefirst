@@ -25,7 +25,7 @@ export async function POST(
   }
 
   const ctx = await sessionContext(undefined, session);
-  const limit = await checkRateLimit("commit", callerKey(ctx.googleToken, request, ctx.actor.sub), COMMIT_LIMIT);
+  const limit = await checkRateLimit("commit", callerKey(ctx.source.accessToken, request, ctx.actor.sub), COMMIT_LIMIT);
   if (!limit.ok) {
     await auditRequest(request, { event: "request.denied", outcome: "denied", fileId, status: 429, errorCode: "rate_limited:commit" });
     return tooManyRequests("Too many saves. Wait a moment and try again.", limit);

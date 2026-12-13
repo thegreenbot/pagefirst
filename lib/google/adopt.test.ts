@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test, { describe } from "node:test";
 import { duplicateIds, FIRST_SECTION_ID, parseDocument } from "@/lib/page/parse";
 import type { DocsDocument, Page } from "@/lib/page/types";
-import { adoptPage, type GoogleClient } from "@/lib/service";
+import { adoptPage } from "@/lib/service";
 import { planAdopt } from "./adopt";
+import type { GoogleClient } from "@/lib/google/content-provider";
+import { googleSource } from "@/lib/testing/source";
 
 type Range = { startIndex: number; endIndex: number };
 
@@ -130,7 +132,7 @@ describe("adoptPage", () => {
     };
     return { google, writes };
   }
-  const ctx = (google: GoogleClient) => ({ actor: { sub: "u", client: "api" as const }, googleToken: "tok", requestId: "r", google });
+  const ctx = (google: GoogleClient) => ({ actor: { sub: "u", client: "api" as const }, source: googleSource("tok", google), requestId: "r" });
 
   test("writes once, then a second import of the same Doc makes no writes", async () => {
     process.env.GOOGLE_CLIENT_ID = "id";

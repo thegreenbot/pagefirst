@@ -27,7 +27,7 @@ export async function POST(request: Request, context: { params: Promise<{ fileId
   if (!isSafeId(fileId)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
   const ctx = await sessionContext(request, session);
-  const limit = await checkRateLimit("import", callerKey(ctx.googleToken, request, ctx.actor.sub), IMPORT_LIMIT);
+  const limit = await checkRateLimit("import", callerKey(ctx.source.accessToken, request, ctx.actor.sub), IMPORT_LIMIT);
   if (!limit.ok) {
     await auditRequest(request, { event: "request.denied", outcome: "denied", fileId, status: 429, errorCode: "rate_limited:import" });
     return tooManyRequests("Too many import requests. Wait a moment.", limit);
