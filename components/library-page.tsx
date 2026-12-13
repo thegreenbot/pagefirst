@@ -1,15 +1,17 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AppHeader } from "@/components/app-header";
+import { Dashboard } from "@/components/dashboard/dashboard";
 import { NewPageForm } from "@/components/new-page-form";
 import { OpenDocPicker } from "@/components/open-doc-picker";
 import { SignedOutLibrary } from "@/components/signed-out-library";
 import { SiteFooter } from "@/components/site-footer";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { pickerOffered } from "@/lib/google/config";
+import { editorHomeHref } from "@/lib/http/request-surface";
 import type { Library } from "@/lib/page/types";
 import { ServiceError } from "@/lib/service/context";
-import { EDITOR_SIGN_IN_REQUIRED, getEditorSession, safeReturnPath } from "@/lib/session";
+import { EDITOR_SIGN_IN_REQUIRED, getEditorSession, safeReturnPath, serverSessionsEnabled } from "@/lib/session";
 import { createPage, listPages } from "@/lib/store";
 import { auditAction } from "@/lib/audit-request";
 
@@ -21,7 +23,7 @@ async function createPageAction(formData: FormData) {
   const trimmed = typeof value === "string" ? value.trim() : "";
   const title = trimmed || "Untitled";
   const created = await createPage(title, session);
-  await auditAction({ event: "page.create", outcome: "ok", fileId: created.page.fileId, resultRevisionId: created.page.revisionId });
+  await auditAction({ event: "page.create", outcome: "ok", fileId: created.page.fileId, resultRevisionId: created.page.revisionId, pagePath: created.page.path });
   redirect(`/edit/${created.page.fileId}`);
 }
 
@@ -34,7 +36,7 @@ function messageOf(error: unknown): string {
 export async function LibraryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ google?: string | string[]; return?: string | string[] }>;
+  searchParams: Promise<{ google?: string | string[]; return?: string | string[]; view?: string | string[] }>;
 }) {
   const query = await searchParams;
   const google = Array.isArray(query.google) ? query.google[0] : query.google;
@@ -43,6 +45,16 @@ export async function LibraryPage({
     const returnTo = safeReturnPath(Array.isArray(query.return) ? query.return[0] : query.return);
     const loginHref = returnTo ? `/api/auth/google?${new URLSearchParams({ return: returnTo })}` : "/api/auth/google";
     return <SignedOutLibrary loginHref={loginHref} googleError={google} />;
+  }
+  const sub = serverSessionsEnabled() && !devMockEnabled() ? session.sub : null;
+  if (sub && query.view !== "all") {
+    return (
+      <>
+        <AppHeader active="pages" />
+        <Dashboard sub={sub} createPageAction={createPageAction} showPicker={pickerOffered()} />
+        <SiteFooter />
+      </>
+    );
   }
 
   let library: Library | undefined;
@@ -60,6 +72,7 @@ export async function LibraryPage({
       <AppHeader active="pages" />
       <main className="mx-auto max-w-5xl px-5 pb-16">
         <section className="border-b border-rule py-14">
+          {sub ? <Link href={await editorHomeHref()} className="mb-4 inline-block text-sm text-green underline underline-offset-2">Back to dashboard</Link> : null}
           <h1 className="font-serif text-5xl tracking-tight text-ink">Pages</h1>
           <p className="mt-4 max-w-2xl text-lg leading-relaxed text-ink-soft">
             An author edits the preview. Commit writes the Google Doc. Publish uploads a static snapshot.

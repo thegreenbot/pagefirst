@@ -245,6 +245,7 @@ export function PageEditor({
   devMock = false,
   devSnapshot = null,
   homeHref = "/library",
+  initialSettingsOpen = false,
 }: {
   initial: Page;
   sample: boolean;
@@ -262,6 +263,7 @@ export function PageEditor({
   devSnapshot?: DevThemeSeed | null;
   /** Library URL for this host: `/` on the app host, `/library` on one origin. */
   homeHref?: string;
+  initialSettingsOpen?: boolean;
 }) {
   const [reviewing, setReviewing] = useState(false);
   const [showDrift, setShowDrift] = useState(Boolean(drift));
@@ -282,7 +284,7 @@ export function PageEditor({
   const [dragging, setDragging] = useState(false);
   const [reordering, setReordering] = useState(false);
   const [columnSheet, setColumnSheet] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(initialSettingsOpen);
   const [editingText, setEditingText] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [presentation, setPresentation] = useState<PagePresentation>(

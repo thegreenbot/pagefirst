@@ -863,4 +863,11 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX page_imports_file_idx ON page_imports (provider, file_id, created_at DESC);
     `,
   },
+  {
+    id: 40,
+    name: "dashboard layout preferences",
+    sql: `
+      ALTER TABLE users ADD COLUMN dashboard_layout jsonb;
+    `,
+  },
 ];
