@@ -19,6 +19,7 @@ import { sameMarks } from "@/lib/page/marks";
 import { insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
 import { applyOps } from "@/lib/page/ops";
 import { rebaseOps } from "@/lib/editor/rebase";
+import { STUDIO_IMAGE_ID, STUDIO_IMAGE_SVG } from "@/lib/page/fixture-media";
 import { ImportReview } from "./import-review";
 import {
   createId,
@@ -56,6 +57,8 @@ type EditorState = {
 type Snapshot = { draft: Page; pending: Op[] };
 
 const HISTORY_LIMIT = 100;
+const SANDBOX_MEDIA_LIMIT = 25 * 1024 * 1024;
+const INITIAL_PRESENTATION: PagePresentation = { template: "page", sectionStyles: {} };
 
 type Published = {
   previewPath: string;
@@ -246,6 +249,9 @@ export function PageEditor({
   devSnapshot = null,
   navigation,
   initialSettingsOpen = false,
+  mode = "workspace",
+  sandboxThemes = [],
+  sandboxSignedIn = false,
 }: {
   initial: Page;
   sample: boolean;
@@ -264,7 +270,11 @@ export function PageEditor({
   /** Authenticated app chrome, resolved on the server with the current request. */
   navigation: AppNavigation;
   initialSettingsOpen?: boolean;
+  mode?: "workspace" | "sandbox";
+  sandboxThemes?: ThemePackage[];
+  sandboxSignedIn?: boolean;
 }) {
+  const sandbox = mode === "sandbox";
   const [reviewing, setReviewing] = useState(false);
   const [showDrift, setShowDrift] = useState(Boolean(drift));
   const [model, setModel] = useState(() => createModel(initial));
@@ -287,8 +297,11 @@ export function PageEditor({
   const [settingsOpen, setSettingsOpen] = useState(initialSettingsOpen);
   const [editingText, setEditingText] = useState(false);
   const [announcement, setAnnouncement] = useState("");
+  const [sandboxTheme, setSandboxTheme] = useState(theme);
+  const [previewVersion, setPreviewVersion] = useState(0);
+  const sandboxImages = useRef(new Map<string, Blob>());
   const [presentation, setPresentation] = useState<PagePresentation>(
-    () => initialPresentation ?? { template: "page", sectionStyles: {} },
+    () => initialPresentation ?? INITIAL_PRESENTATION,
   );
 
   const [brand, setBrand] = useState(() => ({
@@ -300,13 +313,13 @@ export function PageEditor({
   const tokensRef = useRef(brand.tokens);
   tokensRef.current = brand.tokens;
   const brandSave = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hasSite = siteConfig !== null;
+  const hasSite = sandbox || siteConfig !== null;
 
   modelRef.current = model;
   const dirty = model.pending.length > 0;
   const { draft } = model;
-  const liveTheme = useDevThemeLive(devMock, devSnapshot, theme);
-  const previewTheme = liveTheme?.theme ?? theme;
+  const liveTheme = useDevThemeLive(!sandbox && devMock, devSnapshot, theme);
+  const previewTheme = sandbox ? sandboxTheme : liveTheme?.theme ?? theme;
   const fatalError = devMock && liveTheme && !liveTheme.theme ? liveTheme.error ?? "Theme failed to load" : null;
   const themeNote = devMock && liveTheme?.theme && liveTheme.error ? liveTheme.error : null;
   const devTemplate = devMock && liveTheme && Object.hasOwn(previewTheme.manifest.templates, liveTheme.template) ? liveTheme.template : null;
@@ -324,7 +337,7 @@ export function PageEditor({
   }, [draft, previewTheme, hasSite, presentation, brand.settings, fatalError, devTemplate]);
   const tokenStyle = useMemo(() => compileTokens(resolveTokens(previewTheme, brand.tokens)), [previewTheme, brand.tokens]);
   const inlineError = fatalError || (devMock ? rendered.error || null : null);
-  const themeSignal = devMock && liveTheme ? `${liveTheme.revision}:${inlineError ?? ""}:${themeNote ?? ""}` : undefined;
+  const themeSignal = sandbox ? sandboxTheme.manifest.name : devMock && liveTheme ? `${liveTheme.revision}:${inlineError ?? ""}:${themeNote ?? ""}` : undefined;
   const located = locate(draft, selectedId);
   const slots = useMemo(() => insertionSlots(draft.sections, rects), [draft.sections, rects]);
   const topNode = located ? (located.block ?? located.prose ?? null) : null;
@@ -388,6 +401,12 @@ export function PageEditor({
   /** Inserts at a boundary and moves the caret to the first thing the author can type in. */
   function insertAt(slot: InsertionSlot, kind: InsertKind) {
     if (!findSection(modelRef.current.draft, slot.sectionId)) return;
+    if (kind === "image") {
+      if (!sandbox) return;
+      const node: Prose = { kind: "prose", id: createId("p"), tag: "img", image: { driveFileId: STUDIO_IMAGE_ID, alt: "Studio" } };
+      if (edit({ op: "insertProse", sectionId: slot.sectionId, index: slot.index, node })) setSelectedId(node.id);
+      return;
+    }
     if (kind === "text") {
       const node = paragraphNode();
       if (edit({ op: "insertProse", sectionId: slot.sectionId, index: slot.index, node })) {
@@ -476,6 +495,7 @@ export function PageEditor({
 
   function changeBrand(next: { tokens: TokenValues; settings: Record<string, string | number | boolean> }) {
     setBrand(next);
+    if (sandbox) return;
     if (brandSave.current) clearTimeout(brandSave.current);
     brandSave.current = setTimeout(() => {
       void (async () => {
@@ -497,6 +517,7 @@ export function PageEditor({
   async function savePresentation(next: PagePresentation) {
     const previous = presentation;
     setPresentation(next);
+    if (sandbox) return;
     try {
       const response = await fetch(`/api/pages/${modelRef.current.draft.fileId}/presentation`, {
         method: "PUT",
@@ -517,6 +538,10 @@ export function PageEditor({
   }
 
   async function onCommit() {
+    if (sandbox) {
+      showWorkspaceMessage();
+      return;
+    }
     const current = modelRef.current;
     if (current.pending.length === 0 || committingRef.current) return;
     committingRef.current = true;
@@ -581,6 +606,7 @@ export function PageEditor({
   }
 
   async function onReload() {
+    if (sandbox) return;
     const fileId = modelRef.current.draft.fileId;
     try {
       const response = await fetch(`/api/pages/${fileId}`, { cache: "no-store" });
@@ -611,10 +637,14 @@ export function PageEditor({
   }
 
   useEffect(() => {
-    void loadUsage();
-  }, []);
+    if (!sandbox) void loadUsage();
+  }, [sandbox]);
 
   async function onPublish() {
+    if (sandbox) {
+      showWorkspaceMessage();
+      return;
+    }
     const current = modelRef.current;
     if (current.pending.length > 0 || publishingRef.current) return;
     publishingRef.current = true;
@@ -652,11 +682,62 @@ export function PageEditor({
   const cloudflare =
     published?.url && published.url.startsWith("https://") ? published.url : null;
 
+  function showWorkspaceMessage() {
+    setStatus(sandboxSignedIn ? "Open your workspace to save and publish a page." : "Sign in to save and publish a page in your workspace.");
+  }
+
+  function changeSandboxTheme(name: string) {
+    const next = sandboxThemes.find((option) => option.manifest.name === name);
+    if (!next) return;
+    setSandboxTheme(next);
+    if (!Object.hasOwn(next.manifest.templates, presentation.template)) {
+      setPresentation({ ...presentation, template: "page" });
+    }
+  }
+
+  function storeSandboxImage(file: File): string {
+    let used = 0;
+    for (const image of sandboxImages.current.values()) used += image.size;
+    if (used + file.size > SANDBOX_MEDIA_LIMIT) throw new Error("Sandbox image limit reached. Reset the sandbox to try more images.");
+    const id = createId("sandbox");
+    sandboxImages.current.set(id, file);
+    return id;
+  }
+
+  function resolveSandboxImage(src: string): Blob | null {
+    const id = src.slice("/api/media/".length);
+    if (id === STUDIO_IMAGE_ID) return new Blob([STUDIO_IMAGE_SVG], { type: "image/svg+xml" });
+    return sandboxImages.current.get(id) ?? null;
+  }
+
+  function resetSandbox() {
+    const next = createModel(initial);
+    modelRef.current = next;
+    setModel(next);
+    setSelectedId(null);
+    setRects([]);
+    setEditingText(false);
+    setNearKey(null);
+    setSandboxTheme(theme);
+    setPresentation(INITIAL_PRESENTATION);
+    setBrand({ tokens: {}, settings: {} });
+    sandboxImages.current.clear();
+    setPreviewVersion((version) => version + 1);
+    setStatus("Sandbox reset.");
+  }
+
   return (
     <div className="min-h-screen bg-paper text-ink">
       <AppHeaderView
         navigation={navigation}
-        context={(
+        context={sandbox ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+            <h1 className="font-semibold text-green">Sandbox</h1>
+            <p className="text-ink-soft">Edits are temporary and stay in this tab.</p>
+            {sandboxSignedIn ? null : <a href="/api/auth/google" className="underline underline-offset-2">Sign in to save and publish</a>}
+            <button type="button" className={buttonClass} onClick={resetSandbox}>Reset sandbox</button>
+          </div>
+        ) : (
           <div className="flex min-w-0 items-center gap-3 text-sm">
             <p className="min-w-0 truncate text-ink-soft" title={draft.path}>{draft.path}</p>
             {sample ? <span className="shrink-0 text-green">Sample</span> : null}
@@ -684,7 +765,7 @@ export function PageEditor({
         </div>
       </AppHeaderView>
 
-      {showDrift && drift && !reviewing ? (
+      {!sandbox && showDrift && drift && !reviewing ? (
         <p role="status" className="flex flex-wrap items-center gap-3 border-b border-rule bg-paper-2 px-5 py-2 text-sm text-ink">
           <span>
             Changed in Google Docs{drift.modifiedBy ? ` by ${drift.modifiedBy}` : ""}
@@ -697,7 +778,7 @@ export function PageEditor({
           )}
         </p>
       ) : null}
-      {reviewing ? (
+      {!sandbox && reviewing ? (
         <ImportReview
           fileId={draft.fileId}
           baseRevisionId={model.savedRevision}
@@ -714,6 +795,7 @@ export function PageEditor({
             </p>
           ) : (
             <PreviewFrame
+              key={previewVersion}
               html={rendered.html}
               tokensCss={tokenStyle}
               nonce={nonce}
@@ -732,9 +814,10 @@ export function PageEditor({
                 edit({ op: "setTag", nodeId: located.prose.id, tag });
               }}
               onEditingChange={setEditingText}
+              resolveLocalImage={sandbox ? resolveSandboxImage : undefined}
               overlay={
                 <>
-                  {dragging ? null : <InsertionLayer slots={slots} nearKey={nearKey} onInsert={insertAt} />}
+                  {dragging ? null : <InsertionLayer slots={slots} nearKey={nearKey} onInsert={insertAt} sandbox={sandbox} />}
                   {topNode?.kind === "block" && topNode.name === "columns" && topRect && !dragging ? (
                     <ColumnDividers block={topNode} rect={topRect} onSet={(options, merge) => setColumnOptions(topNode.id, options, merge)} />
                   ) : null}
@@ -744,6 +827,7 @@ export function PageEditor({
                       rect={imageRect}
                       onEdit={edit}
                       onReport={setStatus}
+                      storeLocalImage={sandbox ? storeSandboxImage : undefined}
                       onRemove={() => {
                         if (edit({ op: "removeNode", nodeId: imageNode.id })) {
                           setSelectedId(null);
@@ -815,7 +899,7 @@ export function PageEditor({
                 theme={previewTheme}
                 onEdit={edit}
                 onColumnOptions={(blockId, options, merge) => setColumnOptions(blockId, options, merge)}
-                presentation={siteConfig ? presentation : null}
+                presentation={hasSite ? presentation : null}
                 onPresentation={(next) => {
                   void savePresentation(next);
                 }}
@@ -827,17 +911,31 @@ export function PageEditor({
                   ))}
                 </ul>
               ) : null}
-              {hasSite && themes.length > 1 ? (
+              {sandbox && sandboxThemes.length > 1 ? (
+                <label className="mt-6 block text-sm text-ink">
+                  Theme
+                  <select
+                    className="mt-1 w-full border border-rule bg-paper px-2 py-1 text-sm text-ink"
+                    value={sandboxTheme.manifest.name}
+                    onChange={(event) => changeSandboxTheme(event.target.value)}
+                  >
+                    {sandboxThemes.map(({ manifest }) => (
+                      <option key={manifest.name} value={manifest.name}>{manifest.name.replace(/^@pagefirst\//, "")}</option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+              {!sandbox && hasSite && themes.length > 1 ? (
                 <ThemePicker current={theme.manifest.name} themes={themes} disabled={dirty} onStatus={setStatus} />
               ) : null}
               {hasSite ? <BrandPanel theme={previewTheme} brand={brand} onChange={changeBrand} /> : null}
-              {hasSite ? <DomainsPanel /> : null}
+              {!sandbox && hasSite ? <DomainsPanel /> : null}
               <MetadataEditor metadata={draft.metadata} onEdit={edit} />
             </div>
           </aside>
         </>
       ) : null}
-      <EditorChip quiet={editingText}>
+      <EditorChip quiet={editingText} rememberPosition={!sandbox}>
         {({ close, dock, setDock }) => (
           <EditorMenu
             close={close}
@@ -869,6 +967,7 @@ export function PageEditor({
             usage={usage ? <UsageMeter usage={usage} /> : null}
             snapshotHref={published?.previewPath ?? null}
             cloudflareHref={cloudflare}
+            sandbox={sandbox}
           />
         )}
       </EditorChip>

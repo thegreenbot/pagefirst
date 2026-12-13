@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextRequest } from "next/server";
+import { DevBanner } from "@/components/dev-banner";
 import { POST } from "@/app/api/dev/reset/route";
 import { GET as domainsGet } from "@/app/api/site/domains/route";
 import { GET as usageGet } from "@/app/api/site/usage/route";
-import { DevBanner } from "@/components/dev-banner";
 import { devMockDocs } from "@/lib/dev/docs";
 import { DEV_MOCK_ACCESS_TOKEN, DEV_MOCK_SITE_ID, DEV_MOCK_SUB } from "@/lib/dev/identity";
+import { devMockEnabled } from "@/lib/dev/mode";
 import { resetDevMock } from "@/lib/dev/reset";
 import { isSample } from "@/lib/service/pages";
 import type { ServiceContext } from "@/lib/service/context";
@@ -106,7 +107,8 @@ describe("server sessions when dev-mock is off", () => {
 
   test("the dev banner and the reset route are absent", async () => {
     delete process.env.PAGEFIRST_DEV_MOCK;
-    assert.equal(DevBanner(), null);
+    // The root layout renders the banner only when dev-mock is on.
+    assert.equal(devMockEnabled(), false);
     const response = await POST(new NextRequest("http://127.0.0.1:3847/api/dev/reset", { method: "POST" }));
     assert.equal(response.status, 404);
   });

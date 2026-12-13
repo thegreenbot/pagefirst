@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { GOOGLE_PROVIDER, type ProviderId } from "@/lib/content/provider";
-import { query, transaction } from "@/lib/db/client";
+import { query, readOnlyQuery, transaction } from "@/lib/db/client";
 import { open, seal } from "@/lib/crypto/secretbox";
 import { refreshAccessToken, revokeToken } from "@/lib/google/oauth";
 import { resolveProviderIdentity, type ProviderIdentity } from "./provider-identity";
@@ -100,21 +100,27 @@ export async function createSession(sub: string, userAgent: string | null, provi
   return id;
 }
 
-/** The session for this id, or null when unknown or past its idle or absolute timeout (it is then deleted). */
-export async function readSession(id: string): Promise<Session | null> {
-  const rows = await query<{ sub: string; provider: ProviderId; created_at: Date; last_seen_at: Date }>(
+/** Resolves a session. Read-only requests do not renew idle time or remove expired rows. */
+export async function readSession(id: string, { readOnly = false } = {}): Promise<Session | null> {
+  const read = readOnly ? readOnlyQuery : query;
+  const idHash = hashSessionId(id);
+  const rows = await read<{ sub: string; provider: ProviderId; created_at: Date; last_seen_at: Date }>(
     "SELECT sub, provider, created_at, last_seen_at FROM sessions WHERE id_hash = $1",
-    [hashSessionId(id)],
-  );
+    [idHash],
+  ).catch((error: unknown) => {
+    // A new deployment may receive an old cookie before `sessions` exists.
+    if (readOnly && error && typeof error === "object" && "code" in error && error.code === "42P01") return [];
+    throw error;
+  });
   const row = rows[0];
   if (!row) return null;
   const now = Date.now();
   if (now - row.created_at.getTime() > ABSOLUTE_TIMEOUT_MS || now - row.last_seen_at.getTime() > IDLE_TIMEOUT_MS) {
-    await deleteSession(id);
+    if (!readOnly) await deleteSession(id);
     return null;
   }
-  if (now - row.last_seen_at.getTime() > TOUCH_INTERVAL_MS) {
-    await query("UPDATE sessions SET last_seen_at = now() WHERE id_hash = $1", [hashSessionId(id)]);
+  if (!readOnly && now - row.last_seen_at.getTime() > TOUCH_INTERVAL_MS) {
+    await query("UPDATE sessions SET last_seen_at = now() WHERE id_hash = $1", [idHash]);
   }
   return { sub: row.sub, provider: row.provider, createdAt: row.created_at, lastSeenAt: row.last_seen_at };
 }

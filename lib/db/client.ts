@@ -86,6 +86,22 @@ export async function query<T extends QueryResultRow>(text: string, values: unkn
   return result.rows;
 }
 
+/** Reads existing data without running the automatic schema migrations. */
+export async function readOnlyQuery<T extends QueryResultRow>(text: string, values: unknown[] = []): Promise<T[]> {
+  const client = await pool().connect();
+  try {
+    await client.query("BEGIN READ ONLY");
+    const { rows } = await client.query<T>(text, values);
+    await client.query("COMMIT");
+    return rows;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 /** Runs `work` in one transaction on one connection. */
 export async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
   await migrate();

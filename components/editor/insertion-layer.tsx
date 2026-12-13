@@ -3,14 +3,20 @@
 import { useEffect, useRef, useState } from "react";
 import type { InsertionSlot } from "@/lib/editor/insertion-slots";
 
-export type InsertKind = "text" | "hero" | "columns" | "cards";
+export type InsertKind = "text" | "hero" | "columns" | "cards" | "image";
 
-export const insertChoices: { kind: InsertKind; label: string; icon: string }[] = [
+const workspaceChoices: { kind: InsertKind; label: string; icon: string }[] = [
   { kind: "text", label: "Text", icon: "T" },
   { kind: "hero", label: "Hero", icon: "▭" },
   { kind: "columns", label: "Columns", icon: "◫" },
   { kind: "cards", label: "Cards", icon: "☰" },
 ];
+
+const sandboxChoices: typeof workspaceChoices = [...workspaceChoices, { kind: "image", label: "Image", icon: "▧" }];
+
+export function insertChoices(sandbox = false) {
+  return sandbox ? sandboxChoices : workspaceChoices;
+}
 
 /**
  * Contextual block insertion (#226). A plus sits on every boundary between
@@ -24,11 +30,13 @@ export function InsertionLayer({
   slots,
   nearKey,
   onInsert,
+  sandbox,
 }: {
   slots: InsertionSlot[];
   /** The boundary the pointer is next to, if any. */
   nearKey: string | null;
   onInsert: (slot: InsertionSlot, kind: InsertKind) => void;
+  sandbox?: boolean;
 }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const triggers = useRef(new Map<string, HTMLButtonElement>());
@@ -111,7 +119,7 @@ export function InsertionLayer({
               } as React.CSSProperties
             }
           >
-            {insertChoices.map((choice) => (
+            {insertChoices(sandbox).map((choice) => (
               <button
                 key={choice.kind}
                 type="button"
