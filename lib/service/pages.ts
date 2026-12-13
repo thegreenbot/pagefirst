@@ -4,6 +4,7 @@ import { mediaOwnerKey } from "@/lib/media";
 import { databaseConfigured } from "@/lib/db/client";
 import { devMockDocs } from "@/lib/dev/docs";
 import { devMockEnabled } from "@/lib/dev/mode";
+import { sampleModeEnabled } from "@/lib/dev/sample-mode";
 import { annotateChanged, changedInDoc } from "./changes";
 import { snapshotPage } from "./snapshots";
 import { redact } from "@/lib/log";
@@ -21,7 +22,7 @@ import {
 } from "@/lib/page/types";
 import { cacheContentImages } from "@/lib/publish/doc-images";
 import { requireScope, ServiceError, type ServiceContext } from "./context";
-import { contentToken, providerConfigured, providerFor } from "./provider";
+import { contentToken, providerFor } from "./provider";
 import { messageOf, toServiceError } from "./upstream";
 
 const sampleHolder = globalThis as typeof globalThis & {
@@ -52,13 +53,8 @@ function toSummary(page: Page): PageSummary {
   return { fileId: page.fileId, path: page.path, title: pageTitle(page), revisionId: page.revisionId };
 }
 
-/**
- * Sample mode: no Google configured, or nobody signed in.
- * Dev-mock leaves it only once the mock client and its token are both attached (#263).
- */
 export function isSample(ctx: ServiceContext): boolean {
-  if (devMockEnabled() && ctx.source.adapter && ctx.source.accessToken) return false;
-  return !providerConfigured(ctx) || !ctx.source.accessToken;
+  return sampleModeEnabled() && !ctx.source.accessToken;
 }
 
 /**

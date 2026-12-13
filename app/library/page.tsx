@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export default function LibraryRoute({
   searchParams,
 }: {
-  searchParams: Promise<{ google?: string | string[] }>;
+  searchParams: Promise<{ google?: string | string[]; return?: string | string[] }>;
 }) {
   return <LibraryPage searchParams={searchParams} />;
 }

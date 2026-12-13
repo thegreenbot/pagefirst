@@ -46,7 +46,7 @@ Available only while `PAGEFIRST_DEV_MOCK` is on (otherwise `/dev` and `/api/dev/
 
 ### `npm run dev` vs `npm run dev:mock`
 
-`npm run dev` starts the same host and port **without** the mock flag. Without Google credentials you get sample mode: two in-memory sample pages and a “Connect Google” prompt. There is no seed library, no `/dev` panel, and no live theme reload from disk. Use `dev:mock` for editor and theme iteration; use plain `dev` (with Google env vars) when you need the real OAuth and Docs path.
+`npm run dev` starts the same host and port without the mock flag. Use `dev:mock` for editor and theme iteration, or plain `dev` with Google credentials to exercise real OAuth and Docs. The legacy in-memory sample pages are available only when explicitly enabled for local development or tests with `PAGEFIRST_DEV_SAMPLE=1` and Google OAuth is unconfigured.
 
 ### Switch to real Google
 
