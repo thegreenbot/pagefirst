@@ -19,8 +19,10 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function EditPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ fileId: string }>;
+  searchParams: Promise<{ settings?: string | string[] }>;
 }) {
   const { fileId } = await params;
   if (!isSafeId(fileId)) notFound();
@@ -47,6 +49,7 @@ export default async function EditPage({
     : null;
   const drift = payload.changedInDoc;
   const homeHref = await editorHomeHref();
+  const openSettings = Boolean(context.config) && (await searchParams).settings === "site";
   return (
     <>
       <PageEditor
@@ -69,6 +72,7 @@ export default async function EditPage({
         nonce={nonce}
         drift={drift ?? null}
         homeHref={homeHref}
+        initialSettingsOpen={openSettings}
       />
     </>
   );
