@@ -1,3 +1,4 @@
+import { GOOGLE_PROVIDER, type ProviderId } from "@/lib/content/provider";
 import { createHash } from "node:crypto";
 import { databaseConfigured, query } from "@/lib/db/client";
 import type { Page } from "@/lib/page/types";
@@ -69,6 +70,7 @@ function toSnapshot(row: Row): Snapshot {
 }
 
 export type NewSnapshot = {
+  provider?: ProviderId;
   page: Page;
   source: SnapshotSource;
   actorSub: string | null;
@@ -84,61 +86,61 @@ export type NewSnapshot = {
  */
 export async function recordSnapshot(input: NewSnapshot): Promise<boolean> {
   if (!databaseConfigured()) return false;
-  const { page } = input;
+  const { page, provider = GOOGLE_PROVIDER } = input;
   const hash = contentHash(page);
   const latest = await query<{ content_hash: string; revision_id: string }>(
-    "SELECT content_hash, revision_id FROM page_snapshots WHERE file_id = $1 AND source = $2 ORDER BY id DESC LIMIT 1",
-    [page.fileId, input.source],
+    "SELECT content_hash, revision_id FROM page_snapshots WHERE file_id = $1 AND source = $2 AND provider = $3 ORDER BY id DESC LIMIT 1",
+    [page.fileId, input.source, provider],
   );
   if (latest[0] && latest[0].content_hash === hash && latest[0].revision_id === page.revisionId) return false;
   const inserted = await query<{ id: string }>(
-    `INSERT INTO page_snapshots (file_id, revision_id, source, actor_sub, content_hash, doc_modified_time, modified_by, page, import_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-     ON CONFLICT (file_id, revision_id, source) DO NOTHING
+    `INSERT INTO page_snapshots (file_id, revision_id, source, actor_sub, content_hash, doc_modified_time, modified_by, page, import_id, provider)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+     ON CONFLICT (provider, file_id, revision_id, source) DO NOTHING
      RETURNING id`,
-    [page.fileId, page.revisionId, input.source, input.actorSub, hash, input.docModifiedTime ?? null, input.modifiedBy ?? null, JSON.stringify(page), input.importId ?? null],
+    [page.fileId, page.revisionId, input.source, input.actorSub, hash, input.docModifiedTime ?? null, input.modifiedBy ?? null, JSON.stringify(page), input.importId ?? null, provider],
   );
-  await pruneSnapshots(page.fileId);
+  await pruneSnapshots(page.fileId, provider);
   return inserted.length > 0;
 }
 
 /** Deletes all but the newest SNAPSHOTS_PER_DOC snapshots of a Doc, never its newest published one. */
-export async function pruneSnapshots(fileId: string): Promise<void> {
+export async function pruneSnapshots(fileId: string, provider: ProviderId = GOOGLE_PROVIDER): Promise<void> {
   await query(
     `DELETE FROM page_snapshots
-     WHERE file_id = $1
-       AND id NOT IN (SELECT id FROM page_snapshots WHERE file_id = $1 ORDER BY id DESC LIMIT $2)
-       AND id <> COALESCE((SELECT id FROM page_snapshots WHERE file_id = $1 AND source = 'publish' ORDER BY id DESC LIMIT 1), 0)`,
-    [fileId, SNAPSHOTS_PER_DOC],
+     WHERE file_id = $1 AND provider = $3
+       AND id NOT IN (SELECT id FROM page_snapshots WHERE file_id = $1 AND provider = $3 ORDER BY id DESC LIMIT $2)
+       AND id <> COALESCE((SELECT id FROM page_snapshots WHERE file_id = $1 AND provider = $3 AND source = 'publish' ORDER BY id DESC LIMIT 1), 0)`,
+    [fileId, SNAPSHOTS_PER_DOC, provider],
   );
 }
 
 /** The newest snapshot, optionally of one source. */
-export async function latestSnapshot(fileId: string, source?: SnapshotSource): Promise<Snapshot | null> {
+export async function latestSnapshot(fileId: string, source?: SnapshotSource, provider: ProviderId = GOOGLE_PROVIDER): Promise<Snapshot | null> {
   if (!databaseConfigured()) return null;
   const rows = source
-    ? await query<Row>(`SELECT ${COLUMNS} FROM page_snapshots WHERE file_id = $1 AND source = $2 ORDER BY id DESC LIMIT 1`, [fileId, source])
-    : await query<Row>(`SELECT ${COLUMNS} FROM page_snapshots WHERE file_id = $1 ORDER BY id DESC LIMIT 1`, [fileId]);
+    ? await query<Row>(`SELECT ${COLUMNS} FROM page_snapshots WHERE file_id = $1 AND source = $2 AND provider = $3 ORDER BY id DESC LIMIT 1`, [fileId, source, provider])
+    : await query<Row>(`SELECT ${COLUMNS} FROM page_snapshots WHERE file_id = $1 AND provider = $2 ORDER BY id DESC LIMIT 1`, [fileId, provider]);
   return rows[0] ? toSnapshot(rows[0]) : null;
 }
 
 /** What an import diffs against: the newest commit, publish or import snapshot. */
-export const baseSnapshot = (fileId: string) => latestSnapshot(fileId);
+export const baseSnapshot = (fileId: string, provider: ProviderId = GOOGLE_PROVIDER) => latestSnapshot(fileId, undefined, provider);
 
 /** What is live: the newest public publish. */
-export const lastPublishedSnapshot = (fileId: string) => latestSnapshot(fileId, "publish");
+export const lastPublishedSnapshot = (fileId: string, provider: ProviderId = GOOGLE_PROVIDER) => latestSnapshot(fileId, "publish", provider);
 
 /** The newest commit snapshot. */
-export const lastCommittedSnapshot = (fileId: string) => latestSnapshot(fileId, "commit");
+export const lastCommittedSnapshot = (fileId: string, provider: ProviderId = GOOGLE_PROVIDER) => latestSnapshot(fileId, "commit", provider);
 
 /** Newest snapshot per Doc, for a site-level check against Drive modified times (#30). */
-export async function latestSnapshotTimes(fileIds: readonly string[]): Promise<Map<string, { revisionId: string; docModifiedTime: string | null; createdAt: string }>> {
+export async function latestSnapshotTimes(fileIds: readonly string[], provider: ProviderId = GOOGLE_PROVIDER): Promise<Map<string, { revisionId: string; docModifiedTime: string | null; createdAt: string }>> {
   const out = new Map<string, { revisionId: string; docModifiedTime: string | null; createdAt: string }>();
   if (!databaseConfigured() || fileIds.length === 0) return out;
   const rows = await query<{ file_id: string; revision_id: string; doc_modified_time: Date | null; created_at: Date }>(
     `SELECT DISTINCT ON (file_id) file_id, revision_id, doc_modified_time, created_at
-     FROM page_snapshots WHERE file_id = ANY($1) ORDER BY file_id, id DESC`,
-    [[...fileIds]],
+     FROM page_snapshots WHERE file_id = ANY($1) AND provider = $2 ORDER BY file_id, id DESC`,
+    [[...fileIds], provider],
   );
   for (const row of rows) out.set(row.file_id, { revisionId: row.revision_id, docModifiedTime: row.doc_modified_time?.toISOString() ?? null, createdAt: row.created_at.toISOString() });
   return out;

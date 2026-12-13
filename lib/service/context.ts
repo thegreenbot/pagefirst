@@ -1,3 +1,4 @@
+import type { ContentProvider, ProviderId } from "@/lib/content/provider";
 import type { Page } from "@/lib/page/types";
 
 /**
@@ -10,41 +11,28 @@ export type Scope = (typeof SCOPES)[number];
 
 export type Client = "ui" | "api" | "mcp";
 
-/** The Google calls the service makes, so tests and other callers can supply their own. */
-export type GoogleClient = {
-  listDocuments(token: string, folderIds?: readonly string[]): Promise<{ id: string; name: string; modifiedTime?: string }[]>;
-  /** The folders a file sits directly in. Needed only to enforce a site-folder allow-list. */
-  parentsOf?(token: string, fileId: string): Promise<string[]>;
-  /** A Doc's Drive modified time and last editor. Best effort: callers tolerate a failure. */
-  driveMeta?(token: string, fileId: string): Promise<import("@/lib/google/docs").DriveMeta>;
-  fetchDocument(token: string, fileId: string): Promise<import("@/lib/page/types").DocsDocument>;
-  createDocument(token: string, title: string): Promise<import("@/lib/page/types").DocsDocument>;
-  batchUpdate(token: string, fileId: string, requests: object[]): Promise<unknown>;
-};
-
 /**
  * Everything a service call needs, passed explicitly. Nothing in lib/service
  * reads cookies or request headers: an adapter (route handler, API, MCP, job)
  * builds this and calls in.
  */
 export type ServiceContext = {
-  /** The Google account the call runs as, when known. */
+  /** The Pagefirst account the call runs as, when known. */
   actor: { sub: string | null; client: Client };
-  /** A Google access token for the actor, or null for sample mode. */
-  googleToken: string | null;
+  source: {
+    provider: ProviderId;
+    accessToken: string | null;
+    /** Direct parent ids allowed by the credential, in this provider's namespace. */
+    folderIds?: readonly string[];
+    /** Development and test override. */
+    adapter?: ContentProvider;
+  };
   requestId: string;
   /** An organization site the caller selected (X-Pagefirst-Site) and may publish to. Omitted means their own site. */
   siteId?: string;
   idempotencyKey?: string;
   /** Granted scopes. Omitted means a full browser session. */
   scopes?: ReadonlySet<Scope>;
-  /**
-   * Drive folder ids the credential may touch (API keys only). Omitted means
-   * any Doc the user can reach. Only Docs directly inside a listed folder match.
-   */
-  siteFolders?: readonly string[];
-  /** Replaces the real Google client, for tests. */
-  google?: GoogleClient;
 };
 
 export type ServiceErrorCode =

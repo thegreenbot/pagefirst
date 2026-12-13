@@ -62,20 +62,25 @@ export function FormatToolbar({
   const coarse = useCoarsePointer();
   const inset = useKeyboardInset(coarse);
   const [linking, setLinking] = useState(false);
+  // While the style <select> has focus the preview loses focus and reports no selection.
+  const [styling, setStyling] = useState(false);
   const [value, setValue] = useState("");
   const [invalid, setInvalid] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const kept = useRef<SelectionState | null>(null);
   if (selection) kept.current = selection;
   // While the link field has focus the page reports no selection; keep showing the last one.
-  const shown = selection ?? (linking ? kept.current : null);
+  const shown = selection ?? (linking || styling ? kept.current : null);
   const canStyle = Boolean(styleTag && onStyle && STYLE_OPTIONS.some((option) => option.tag === styleTag));
 
   useEffect(() => {
     if (linking) input.current?.focus();
   }, [linking]);
   useEffect(() => {
-    if (!shown) setLinking(false);
+    if (!shown) {
+      setLinking(false);
+      setStyling(false);
+    }
   }, [shown]);
   useEffect(() => {
     if (linkRequest <= 0 || !kept.current) return;
@@ -84,7 +89,7 @@ export function FormatToolbar({
     setLinking(true);
   }, [linkRequest]);
 
-  if (!shown || (!coarse && shown.collapsed && !linking && !shown.link)) return null;
+  if (!shown || (!coarse && shown.collapsed && !linking && !styling && !shown.link)) return null;
 
   function stop(event: React.SyntheticEvent) {
     // Keep focus and selection where they are, unless the press is on a field control.
@@ -170,7 +175,12 @@ export function FormatToolbar({
               aria-label="Paragraph style"
               value={styleTag!}
               className="h-9 max-w-[8.5rem] border border-rule bg-paper px-1 text-sm text-ink pointer-coarse:h-11"
-              onChange={(event) => onStyle?.(event.target.value as ProseTag)}
+              onFocus={() => setStyling(true)}
+              onBlur={() => setStyling(false)}
+              onChange={(event) => {
+                onStyle?.(event.target.value as ProseTag);
+                setStyling(false);
+              }}
             >
               {STYLE_OPTIONS.map((option) => (
                 <option key={option.tag} value={option.tag}>

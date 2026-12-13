@@ -7,11 +7,12 @@ import { publishToOwnSite, publishToSite } from "@/lib/publish/sites";
 import { addMember, createOrganization } from "@/lib/tenant/orgs";
 import { ServiceError, type ServiceContext } from "./context";
 import { applySiteHeader } from "./site-select";
+import { googleSource } from "@/lib/testing/source";
 
 const url = testDatabaseUrl();
 const realFetch = globalThis.fetch;
 
-const ctxFor = (sub: string | null): ServiceContext => ({ actor: { sub, client: "api" }, googleToken: "t", requestId: "r" });
+const ctxFor = (sub: string | null): ServiceContext => ({ actor: { sub, client: "api" }, source: googleSource("t"), requestId: "r" });
 const withHeader = (site?: string) => new Request("http://x/", { headers: site ? { "X-Pagefirst-Site": site } : {} });
 const code = (expected: string) => (error: unknown) => error instanceof ServiceError && error.code === expected;
 

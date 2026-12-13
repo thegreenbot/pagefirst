@@ -1,3 +1,4 @@
+import { GOOGLE_PROVIDER, type ProviderId } from "@/lib/content/provider";
 import { query, transaction } from "@/lib/db/client";
 import { gatingEnabled, type Plan } from "./plans";
 import { planForSite } from "./orgs";
@@ -73,7 +74,7 @@ export class PublishLimitError extends Error {
  * already live never counts as a new page. Returns a release function to call
  * when the publish fails after the reservation. Does nothing unless limits apply.
  */
-export async function reservePublish(siteId: string, fileId: string): Promise<() => Promise<void>> {
+export async function reservePublish(siteId: string, fileId: string, provider: ProviderId = GOOGLE_PROVIDER): Promise<() => Promise<void>> {
   if (!gatingEnabled()) return async () => undefined;
   const plan = await planForSite(siteId);
   const maxPerDay = limitFor(plan, "publishesPerDay");
@@ -89,7 +90,7 @@ export async function reservePublish(siteId: string, fileId: string): Promise<()
     if (maxPages !== null) {
       const pages = await client.query<{ n: string }>("SELECT count(*) AS n FROM site_pages WHERE site_id IN (SELECT id FROM sites WHERE org_id = $1)", [orgId]);
       if (Number(pages.rows[0]?.n ?? 0) >= maxPages) {
-        const already = await client.query("SELECT 1 FROM site_pages WHERE site_id = $1 AND file_id = $2", [siteId, fileId]);
+        const already = await client.query("SELECT 1 FROM site_pages WHERE site_id = $1 AND file_id = $2 AND provider = $3", [siteId, fileId, provider]);
         if (!already.rows[0]) throw new PublishLimitError("livePages", maxPages, plan);
       }
     }

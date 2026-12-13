@@ -7,6 +7,7 @@ import { fake, makeDoc } from "@/lib/testing/fake-doc";
 import type { ServiceContext } from "@/lib/service";
 import { runImportItem } from "./run";
 import type { JobItem, JobRow } from "./store";
+import { googleSource } from "@/lib/testing/source";
 
 const url = testDatabaseUrl();
 
@@ -27,7 +28,7 @@ describe("import jobs", { skip: url ? false : "set TEST_DATABASE_URL to run Post
     await closeDatabase();
   });
 
-  const ctx = (f: ReturnType<typeof fake>): ServiceContext => ({ actor: { sub: "u1", client: "api" }, googleToken: "tok", requestId: "r", google: f.google });
+  const ctx = (f: ReturnType<typeof fake>): ServiceContext => ({ actor: { sub: "u1", client: "api" }, source: googleSource("tok", f.google), requestId: "r" });
   type Ok = { status: string; code?: string; result?: { revisionId: string; importId: string; changeCount: number; changeKinds: Record<string, number>; docAuthor: string } };
 
   test("a dry run reports the change list and the reviewed revision, and writes nothing", async () => {
