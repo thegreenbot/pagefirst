@@ -60,10 +60,14 @@ describe("sandbox session reads", { skip: dbUrl ? false : "set TEST_DATABASE_URL
 
     const sessions = () => db.query("SELECT * FROM sessions ORDER BY id_hash").then(({ rows }) => rows);
     const before = await sessions();
+    // Signing in is audited; reading the sandbox must not add to that.
+    const auditCount = async () => (await db.query("SELECT count(*)::int AS count FROM audit_events")).rows[0].count;
+    const auditBefore = await auditCount();
     assert.doesNotMatch(await sandbox(idle), />Sign in to save and publish<\/a>/);
     assert.match(await sandbox(expired), />Sign in to save and publish<\/a>/);
     assert.deepEqual(await sessions(), before);
-    for (const table of ["previews", "sites", "site_pages", "page_snapshots", "page_imports", "audit_events"]) {
+    assert.equal(await auditCount(), auditBefore, "audit_events");
+    for (const table of ["previews", "sites", "site_pages", "page_snapshots", "page_imports"]) {
       const { rows } = await db.query(`SELECT count(*)::int AS count FROM ${table}`);
       assert.equal(rows[0].count, 0, table);
     }
