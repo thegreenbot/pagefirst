@@ -6,7 +6,7 @@ import { NewPageForm } from "@/components/new-page-form";
 import { OpenDocPicker } from "@/components/open-doc-picker";
 import { SiteFooter } from "@/components/site-footer";
 import { devMockEnabled } from "@/lib/dev/mode";
-import { pickerConfig } from "@/lib/google/config";
+import { pickerOffered } from "@/lib/google/config";
 import { editorHomeHref } from "@/lib/http/request-surface";
 import type { Library } from "@/lib/page/types";
 import { getSessionSub, serverSessionsEnabled } from "@/lib/session";
@@ -43,7 +43,7 @@ export async function LibraryPage({
     return (
       <>
         <AppHeader active="pages" />
-        <Dashboard sub={sub} createPageAction={createPageAction} showPicker={Boolean(pickerConfig())} />
+        <Dashboard sub={sub} createPageAction={createPageAction} showPicker={pickerOffered()} />
         <SiteFooter />
       </>
     );
@@ -121,7 +121,7 @@ export async function LibraryPage({
           ) : null}
 
           <NewPageForm action={createPageAction} />
-          {pickerConfig() && !showSampleNote ? <OpenDocPicker /> : null}
+          {pickerOffered() && !showSampleNote ? <OpenDocPicker /> : null}
         </section>
       </main>
       <SiteFooter />
