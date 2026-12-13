@@ -5,7 +5,7 @@ import { NewPageForm } from "@/components/new-page-form";
 import { OpenDocPicker } from "@/components/open-doc-picker";
 import { SiteFooter } from "@/components/site-footer";
 import { devMockEnabled } from "@/lib/dev/mode";
-import { pickerConfig } from "@/lib/google/config";
+import { pickerOffered } from "@/lib/google/config";
 import type { Library } from "@/lib/page/types";
 import { createPage, listPages } from "@/lib/store";
 import { auditAction } from "@/lib/audit-request";
@@ -106,7 +106,7 @@ export async function LibraryPage({
           ) : null}
 
           <NewPageForm action={createPageAction} />
-          {pickerConfig() && !showSampleNote ? <OpenDocPicker /> : null}
+          {pickerOffered() && !showSampleNote ? <OpenDocPicker /> : null}
         </section>
       </main>
       <SiteFooter />
