@@ -57,6 +57,27 @@ const SEEDS: Record<string, { mime: string; svg: string }> = {
   },
 };
 
+function labelled(width: number, height: number, fill: string, ink: string, label: string): { mime: string; svg: string } {
+  return {
+    mime: "image/svg+xml",
+    svg: [
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
+      `<rect width="${width}" height="${height}" fill="${fill}"/>`,
+      `<text x="${width / 2}" y="${height / 2}" text-anchor="middle" dominant-baseline="central" fill="${ink}" font-family="sans-serif" font-size="${Math.round(Math.min(width, height) / 6)}">${label}</text>`,
+      "</svg>",
+    ].join(""),
+  };
+}
+
+// Images the seed pages in lib/dev/seed reference, so a fresh --reset renders them instead of 404ing.
+Object.assign(SEEDS, {
+  "seed-hero": labelled(1200, 480, "#e4efe9", "#1a4738", "Hero"),
+  "seed-inline-a": labelled(640, 360, "#dfe8f2", "#1e3a5f", "Inline A"),
+  "seed-inline-b": labelled(640, 360, "#f3ebe0", "#5c3d1e", "Inline B"),
+  "seed-col-side": labelled(480, 360, "#ece4f2", "#40285c", "Side"),
+  "seed-image": labelled(640, 360, "#e4efe9", "#1a4738", "Image"),
+});
+
 export const DEV_MEDIA_SEED_IDS = Object.keys(SEEDS) as readonly string[];
 
 type Env = Readonly<Record<string, string | undefined>>;
