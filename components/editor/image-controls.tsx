@@ -5,7 +5,7 @@ import type { NodeRect } from "@/lib/editor/insertion-slots";
 import type { Op, Prose } from "@/lib/page/types";
 import { useCompactChrome, useKeyboardInset } from "@/components/editor/use-viewport";
 
-const ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml";
+const ACCEPT = "image/png,image/jpeg,image/gif,image/webp";
 
 const pill =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-rule bg-paper px-4 text-sm text-ink shadow-md pointer-coarse:min-h-11";
