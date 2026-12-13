@@ -80,25 +80,12 @@ export async function LibraryPage({
           {showSampleNote ? (
             <p className="mt-6 max-w-2xl text-sm leading-relaxed text-ink-soft">
               These are sample pages.{" "}
-              <a href="/api/auth/google" className="text-green underline underline-offset-2">
+              <a id="login" href="/api/auth/google" className="scroll-mt-24 text-green underline underline-offset-2">
                 Connect Google
               </a>{" "}
               to edit Docs you own.
             </p>
-          ) : devMockEnabled() ? null : (
-            <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2">
-              <form action="/api/auth/logout" method="post">
-                <button type="submit" className="text-sm text-green underline underline-offset-2">
-                  Sign out of Google
-                </button>
-              </form>
-              <form action="/api/auth/disconnect" method="post">
-                <button type="submit" className="text-sm text-ink-soft underline underline-offset-2">
-                  Sign out everywhere
-                </button>
-              </form>
-            </div>
-          )}
+          ) : null}
         </section>
 
         <section className="py-14">

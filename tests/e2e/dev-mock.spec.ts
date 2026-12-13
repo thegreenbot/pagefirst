@@ -139,3 +139,22 @@ test.describe("on a phone", () => {
     await expect(sheet).toBeHidden();
   });
 });
+
+test("the editor shares a keyboard-accessible app header on a narrow viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await openSeed(page, "default-about");
+  const nav = page.getByRole("navigation", { name: "App navigation" });
+  await expect(page.getByRole("banner").filter({ has: nav })).toHaveCount(1);
+  await expect(nav.getByRole("link", { name: "Sandbox" })).toHaveAttribute("href", "/sandbox");
+  await expect(nav.getByRole("link", { name: "Login" })).toHaveCount(0);
+
+  const account = nav.getByText("My Account", { exact: true });
+  const organizations = nav.getByRole("link", { name: "Organizations" });
+  await account.focus();
+  await account.press("Enter");
+  await expect(organizations).toBeVisible();
+  await organizations.focus();
+  await organizations.press("Escape");
+  await expect(organizations).toBeHidden();
+  await expect(account).toBeFocused();
+});
