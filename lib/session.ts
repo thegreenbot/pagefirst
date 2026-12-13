@@ -4,8 +4,11 @@ import { encryptionConfigured } from "@/lib/crypto/secretbox";
 import { databaseConfigured } from "@/lib/db/client";
 import { DEV_MOCK_ACCESS_TOKEN, DEV_MOCK_SUB } from "@/lib/dev/identity";
 import { devMockEnabled } from "@/lib/dev/mode";
+import { sampleModeEnabled } from "@/lib/dev/sample-mode";
 import { googleConfigured } from "@/lib/google/config";
 import { oauthOriginFromHeaders } from "@/lib/google/origin";
+import { fetchGoogleIdentity } from "@/lib/google/userinfo";
+import { isSafeId } from "@/lib/page/types";
 
 /** Legacy: the raw Google access token. Only used when server sessions are not configured. */
 const ACCESS_COOKIE = "pf_access";
@@ -60,6 +63,35 @@ export async function getSessionSub(): Promise<string | null> {
   const id = await getSessionId();
   if (!id) return null;
   return (await readSession(id))?.sub ?? null;
+}
+
+export type EditorSession =
+  | { kind: "session"; sub: string }
+  | { kind: "legacy"; sub: null; token: string }
+  | { kind: "sample"; sub: null };
+
+export const EDITOR_SIGN_IN_REQUIRED = "Sign in to Pagefirst to continue.";
+
+/** Authenticates the editor without fetching content or refreshing provider credentials. */
+export async function getEditorSession(): Promise<EditorSession | null> {
+  const sub = await getSessionSub();
+  if (sub) return { kind: "session", sub };
+  if (serverSessionsEnabled()) return null;
+  if (sampleModeEnabled()) return { kind: "sample", sub: null };
+  if (!googleConfigured()) return null;
+
+  // Instances without server sessions still support the legacy OAuth cookie.
+  // It is a session only after Google confirms that its token is valid.
+  const token = await getLegacyAccessToken();
+  if (!token || !await fetchGoogleIdentity(token)) return null;
+  return { kind: "legacy", sub: null, token };
+}
+
+export async function getEditorAccessToken(session: EditorSession): Promise<string | null> {
+  if (session.kind === "legacy") return session.token;
+  if (session.kind === "sample") return null;
+  if (devMockEnabled()) return DEV_MOCK_ACCESS_TOKEN;
+  return accessTokenFor(session.sub);
 }
 
 export async function getAccessToken(): Promise<string | null> {
@@ -126,11 +158,13 @@ export async function clearPkce(): Promise<void> {
 }
 
 const RETURN_COOKIE = "pf_return";
-/** Only the consent screen may be returned to after sign-in, never an arbitrary URL. */
+/** Allow only the OAuth consent screen and editor deep links after sign-in. */
 const RETURN_PATTERN = /^\/oauth\/authorize\?[A-Za-z0-9%&=._~:/+*!'(),-]{1,2000}$/;
 
 export function safeReturnPath(value: string | null | undefined): string | null {
-  return value && RETURN_PATTERN.test(value) ? value : null;
+  if (!value || /\s/.test(value)) return null;
+  if (value.startsWith("/edit/") && isSafeId(value.slice("/edit/".length))) return value;
+  return RETURN_PATTERN.test(value) ? value : null;
 }
 
 export async function setReturnTo(path: string): Promise<void> {

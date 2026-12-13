@@ -20,7 +20,7 @@ function upload(base, { bytes, type, headers }) {
 describe("publish and media in sample mode", () => {
   let app;
   before(async () => {
-    app = await startApp({ google: false });
+    app = await startApp({ sample: true });
   });
   after(async () => {
     await app?.stop();

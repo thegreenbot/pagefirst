@@ -7,7 +7,8 @@ import { renderPageHtml } from "@/lib/page/render";
 import { aboutFixture } from "@/lib/page/fixture";
 import { isMediaId } from "@/lib/page/types";
 import { planImages } from "./images";
-import { docImageReader } from "./doc-images";
+import { googleMediaReader } from "@/lib/google/content-provider";
+import { contentImageReader } from "./doc-images";
 
 const originalFetch = globalThis.fetch;
 
@@ -46,7 +47,7 @@ describe("Doc-embedded image resolve (#245)", () => {
 
     const fromDoc = await planImages(
       pageWith(inlineId),
-      docImageReader({ token: "tok", loadDoc: async () => doc }),
+      contentImageReader({ readSource: googleMediaReader("tok", async () => doc) }),
     );
     const fromStore = await planImages(pageWith(twin), async (id) => readMedia(id));
 
@@ -63,7 +64,7 @@ describe("Doc-embedded image resolve (#245)", () => {
   test("a missing contentUri still warns", async () => {
     const plan = await planImages(
       pageWith("kix.missing"),
-      docImageReader({ token: "tok", loadDoc: async () => ({}) }),
+      contentImageReader({ readSource: googleMediaReader("tok", async () => ({}) as DocsDocument) }),
     );
     assert.match(plan.warnings.join("\n"), /kix\.missing was not found/);
   });

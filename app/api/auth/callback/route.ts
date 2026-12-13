@@ -1,5 +1,6 @@
+import { GOOGLE_PROVIDER } from "@/lib/content/provider";
 import { NextResponse, type NextRequest } from "next/server";
-import { createSession, saveGrant } from "@/lib/auth/server-sessions";
+import { createSession, saveProviderGrant } from "@/lib/auth/server-sessions";
 import { editorEntryUrl, editorHomePath } from "@/lib/http/hosts";
 import { oauthOrigin } from "@/lib/google/origin";
 import { exchangeCode } from "@/lib/google/oauth";
@@ -26,11 +27,16 @@ export async function GET(request: NextRequest) {
       // Tokens stay on the server; the browser only gets an opaque session id.
       const identity = await fetchGoogleIdentity(grant.accessToken);
       if (!identity) return fail();
-      await saveGrant(identity.sub, identity.email, grant, identity.hd);
-      if (identity.email) await claimPendingMemberships(identity.sub, identity.email, identity.hd).catch(() => undefined);
-      const sessionId = await createSession(identity.sub, request.headers.get("user-agent"));
+      const sub = await saveProviderGrant({
+        provider: GOOGLE_PROVIDER,
+        subject: identity.sub,
+        email: identity.email,
+        verifiedHostedDomain: identity.hd,
+      }, grant);
+      if (identity.email) await claimPendingMemberships(sub, identity.email, identity.hd).catch(() => undefined);
+      const sessionId = await createSession(sub, request.headers.get("user-agent"), GOOGLE_PROVIDER);
       await setSessionCookie(sessionId);
-      await auditRequest(request, { event: "auth.sign_in", outcome: "ok", actorSub: identity.sub, status: 302 });
+      await auditRequest(request, { event: "auth.sign_in", outcome: "ok", actorSub: sub, status: 302 });
     } else {
       await setAccessToken(grant.accessToken);
       await auditRequest(request, { event: "auth.sign_in", outcome: "ok", actorSub: null, status: 302 });

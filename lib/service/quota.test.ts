@@ -1,8 +1,10 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { backoffMs, quotaSubject, withGoogleQuota, type QuotaConfig } from "./quota";
-import { ServiceError, type GoogleClient } from "./context";
+import { ServiceError } from "./context";
 import type { RateLimitVerdict } from "@/lib/ratelimit";
+import type { GoogleClient } from "@/lib/google/content-provider";
+import { googleSource } from "@/lib/testing/source";
 
 /** A fixed-window limiter on a virtual clock that only counts calls it lets through. */
 function virtualClock(window = 60_000) {
@@ -98,7 +100,7 @@ describe("Google quota", () => {
     assert.equal(backoffMs(1, 500, () => 1), 1000);
     assert.equal(backoffMs(3, 500, () => 1), 4000);
     assert.equal(backoffMs(2, 500, () => 0), 0);
-    const subject = quotaSubject({ actor: { sub: null, client: "api" }, googleToken: "tok-secret", requestId: "r" });
+    const subject = quotaSubject({ actor: { sub: null, client: "api" }, source: googleSource("tok-secret"), requestId: "r" });
     assert.doesNotMatch(subject, /tok-secret/);
   });
 });

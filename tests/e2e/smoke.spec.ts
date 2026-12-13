@@ -238,6 +238,21 @@ test("the formatting toolbar applies bold and a link to the selection", async ({
   await expect(toolbar).toBeHidden();
 });
 
+test("the paragraph style control stays open and changes the selected block", async ({ page }) => {
+  await page.goto("/edit/about");
+  const preview = page.frameLocator('iframe[title="Page preview"]');
+  const paragraph = preview.locator("p[data-pf-id]").first();
+  await paragraph.click();
+  await paragraph.press("Control+a");
+  const toolbar = page.getByRole("toolbar", { name: "Text formatting" });
+  const style = toolbar.getByLabel("Paragraph style");
+  await expect(style).toBeVisible();
+  await style.focus();
+  await expect(toolbar).toBeVisible();
+  await style.selectOption("h2");
+  await expect(preview.locator("h2[data-pf-id]").first()).toBeVisible();
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
 

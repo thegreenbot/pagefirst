@@ -3,10 +3,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test, { afterEach, beforeEach } from "node:test";
 import type { DocsDocument, Op } from "@/lib/page/types";
-import { commit, createPage, getPage, listPages, publish, resetSamplePages, ServiceError, SCOPES, type GoogleClient, type Scope, type ServiceContext } from "./index";
+import { commit, createPage, getPage, listPages, publish, resetSamplePages, ServiceError, SCOPES, type Scope, type ServiceContext } from "./index";
+import type { GoogleClient } from "@/lib/google/content-provider";
+import { googleSource } from "@/lib/testing/source";
 
 function ctx(overrides: Partial<ServiceContext> = {}): ServiceContext {
-  return { actor: { sub: null, client: "api" }, googleToken: null, requestId: "req-1", ...overrides };
+  return { actor: { sub: null, client: "api" }, source: googleSource(null), requestId: "req-1", ...overrides };
 }
 
 const only = (...scopes: Scope[]) => new Set<Scope>(scopes);
@@ -38,6 +40,9 @@ function fakeGoogle(overrides: Partial<GoogleClient> = {}): GoogleClient & { wri
 
 const savedId = process.env.GOOGLE_CLIENT_ID;
 const savedSecret = process.env.GOOGLE_CLIENT_SECRET;
+const savedSample = process.env.PAGEFIRST_DEV_SAMPLE;
+const savedNodeEnv = process.env.NODE_ENV;
+const env = process.env as Record<string, string | undefined>;
 beforeEach(() => {
   resetSamplePages();
   process.env.GOOGLE_CLIENT_ID = "id";
@@ -48,6 +53,10 @@ afterEach(() => {
   else process.env.GOOGLE_CLIENT_ID = savedId;
   if (savedSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET;
   else process.env.GOOGLE_CLIENT_SECRET = savedSecret;
+  if (savedSample === undefined) delete process.env.PAGEFIRST_DEV_SAMPLE;
+  else process.env.PAGEFIRST_DEV_SAMPLE = savedSample;
+  if (savedNodeEnv === undefined) delete env.NODE_ENV;
+  else env.NODE_ENV = savedNodeEnv;
 });
 
 const replace: Op[] = [{ op: "replaceText", nodeId: "abc", text: "Hi" }];
@@ -62,7 +71,7 @@ test("no module under lib/service imports next/*", () => {
 
 test("lists, reads and creates through the supplied Google client", async () => {
   const google = fakeGoogle();
-  const live = ctx({ googleToken: "tok", google });
+  const live = ctx({ source: googleSource("tok", google) });
   const library = await listPages(live);
   assert.equal(library.sample, false);
   assert.equal(library.pages[0]?.path, "hello-world");
@@ -73,15 +82,15 @@ test("lists, reads and creates through the supplied Google client", async () => 
 });
 
 test("a Google 404 reads as a missing page, a 403 as forbidden", async () => {
-  const missing = ctx({ googleToken: "tok", google: fakeGoogle({ fetchDocument: async () => { throw new Error("Docs read failed (404)"); } }) });
+  const missing = ctx({ source: googleSource("tok", fakeGoogle({ fetchDocument: async () => { throw new Error("Docs read failed (404)"); } })) });
   assert.equal(await getPage(missing, "gone"), null);
-  const denied = ctx({ googleToken: "tok", google: fakeGoogle({ fetchDocument: async () => { throw new Error("Docs read failed (403)"); } }) });
+  const denied = ctx({ source: googleSource("tok", fakeGoogle({ fetchDocument: async () => { throw new Error("Docs read failed (403)"); } })) });
   await assert.rejects(getPage(denied, "locked"), (err: unknown) => err instanceof ServiceError && err.code === "forbidden");
 });
 
 test("commit applies ops and refuses a stale revision with a typed conflict", async () => {
   const google = fakeGoogle();
-  const live = ctx({ googleToken: "tok", google });
+  const live = ctx({ source: googleSource("tok", google) });
   const ok = await commit(live, "doc1", "rev1", replace);
   assert.equal(ok.ok, true);
   assert.ok(google.writes.length > 0);
@@ -96,12 +105,12 @@ test("commit applies ops and refuses a stale revision with a typed conflict", as
 });
 
 test("a Google quota response becomes upstream_quota, other failures 502, tokens are redacted", async () => {
-  const quota = ctx({ googleToken: "tok", google: fakeGoogle({ batchUpdate: async () => { throw new Error("Docs write failed (429)"); } }) });
+  const quota = ctx({ source: googleSource("tok", fakeGoogle({ batchUpdate: async () => { throw new Error("Docs write failed (429)"); } })) });
   const limited = await commit(quota, "doc1", "rev1", replace);
   assert.equal(limited.ok, false);
   if (!limited.ok) assert.deepEqual([limited.status, limited.code], [429, "upstream_quota"]);
 
-  const broken = ctx({ googleToken: "tok-secret-123", google: fakeGoogle({ batchUpdate: async () => { throw new Error("boom tok-secret-123"); } }) });
+  const broken = ctx({ source: googleSource("tok-secret-123", fakeGoogle({ batchUpdate: async () => { throw new Error("boom tok-secret-123"); } })) });
   const failed = await commit(broken, "doc1", "rev1", replace);
   assert.equal(failed.ok, false);
   if (!failed.ok) {
@@ -110,7 +119,11 @@ test("a Google quota response becomes upstream_quota, other failures 502, tokens
   }
 });
 
-test("sample mode works with no token and no Google calls", async () => {
+test("explicit local sample mode works with no token and no Google calls", async () => {
+  delete process.env.GOOGLE_CLIENT_ID;
+  delete process.env.GOOGLE_CLIENT_SECRET;
+  process.env.PAGEFIRST_DEV_SAMPLE = "1";
+  env.NODE_ENV = "test";
   const library = await listPages(ctx());
   assert.equal(library.sample, true);
   const about = library.pages[0]!;
@@ -121,9 +134,20 @@ test("sample mode works with no token and no Google calls", async () => {
   assert.equal(stale.ok, false);
 });
 
+test("the production service rejects anonymous callers even with sample mode requested", async () => {
+  delete process.env.GOOGLE_CLIENT_ID;
+  delete process.env.GOOGLE_CLIENT_SECRET;
+  process.env.PAGEFIRST_DEV_SAMPLE = "1";
+  env.NODE_ENV = "production";
+  const isUnauthorized = (error: unknown) => error instanceof ServiceError && error.status === 401;
+  await assert.rejects(listPages(ctx()), isUnauthorized);
+  await assert.rejects(getPage(ctx(), "about"), isUnauthorized);
+  await assert.rejects(createPage(ctx(), "Notes"), isUnauthorized);
+});
+
 test("a read-only key cannot commit, create or publish publicly", async () => {
   const google = fakeGoogle();
-  const reader = ctx({ googleToken: "tok", google, scopes: only("pages:read") });
+  const reader = ctx({ source: googleSource("tok", google), scopes: only("pages:read") });
   assert.equal((await listPages(reader)).sample, false);
   const forbidden = (err: unknown) => err instanceof ServiceError && err.code === "forbidden" && err.status === 403;
   await assert.rejects(commit(reader, "doc1", "rev1", replace), forbidden);
@@ -133,7 +157,7 @@ test("a read-only key cannot commit, create or publish publicly", async () => {
 });
 
 test("publish scope is separate from commit scope", async () => {
-  const committer = ctx({ googleToken: "tok", google: fakeGoogle(), scopes: only("pages:read", "pages:commit") });
+  const committer = ctx({ source: googleSource("tok", fakeGoogle()), scopes: only("pages:read", "pages:commit") });
   await assert.rejects(publish(committer, "doc1", { public: true }), (err: unknown) => err instanceof ServiceError && err.code === "forbidden");
   const nothing = ctx({ scopes: new Set<Scope>() });
   await assert.rejects(listPages(nothing), (err: unknown) => err instanceof ServiceError && err.code === "forbidden");
@@ -141,7 +165,7 @@ test("publish scope is separate from commit scope", async () => {
 });
 
 test("publish refuses a stale revisionId", async () => {
-  const live = ctx({ googleToken: "tok", google: fakeGoogle() });
+  const live = ctx({ source: googleSource("tok", fakeGoogle() )});
   await assert.rejects(publish(live, "doc1", { revisionId: "older" }), (err: unknown) => err instanceof ServiceError && err.code === "conflict");
 });
 
@@ -152,11 +176,11 @@ test("a site-folder allow-list lists only those folders and hides other pages", 
       listedWith = folders;
       return [];
     },
-    parentsOf: async (_token, fileId) => (fileId === "inside" ? ["folderA"] : ["elsewhere"]),
+    parentsOf: async (_token, fileId) => (fileId === "inside" ? ["folderAfolderA"] : ["elsewhere"]),
   });
-  const keyed = ctx({ googleToken: "tok", google, siteFolders: ["folderA"], scopes: only("pages:read", "pages:commit") });
+  const keyed = ctx({ source: googleSource("tok", google, ["folderAfolderA"]), scopes: only("pages:read", "pages:commit") });
   await listPages(keyed);
-  assert.deepEqual(listedWith, ["folderA"]);
+  assert.deepEqual(listedWith, ["folderAfolderA"]);
   assert.ok(await getPage(keyed, "inside"));
   // Outside the folder looks exactly like a missing page.
   assert.equal(await getPage(keyed, "outside"), null);
@@ -169,7 +193,7 @@ test("a site-folder allow-list lists only those folders and hides other pages", 
 });
 
 test("a site-folder allow-list fails closed without a folder lookup, and cannot create pages", async () => {
-  const keyed = ctx({ googleToken: "tok", google: fakeGoogle(), siteFolders: ["folderA"] });
+  const keyed = ctx({ source: googleSource("tok", fakeGoogle(), ["folderAfolderA"]) });
   await assert.rejects(getPage(keyed, "doc1"), (err: unknown) => err instanceof ServiceError && err.code === "forbidden");
   await assert.rejects(createPage(keyed, "x"), (err: unknown) => err instanceof ServiceError && err.code === "forbidden");
   await assert.rejects(publish(keyed, "doc1"), (err: unknown) => err instanceof ServiceError && err.code === "forbidden");
