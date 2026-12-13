@@ -1,4 +1,5 @@
 import { accessTokenFor } from "@/lib/auth/server-sessions";
+import { GOOGLE_PROVIDER } from "@/lib/content/provider";
 import { applyOps } from "@/lib/page/ops";
 import { isSafeId } from "@/lib/page/types";
 import { validateCommitRequest } from "@/lib/page/validate";
@@ -23,10 +24,10 @@ type Outcome = { status: Exclude<ItemStatus, "pending" | "running">; code?: stri
 function contextFor(job: JobRow, item: JobItem, googleToken: string): ServiceContext {
   return {
     actor: { sub: job.sub, client: "api" },
-    googleToken,
+    source: { provider: GOOGLE_PROVIDER, accessToken: googleToken, ...(job.siteFolders ? { folderIds: job.siteFolders } : {}) },
     requestId: `${job.id}:${item.idx}`,
     scopes: new Set(job.scopes),
-    ...(job.siteFolders ? { siteFolders: job.siteFolders } : {}),
+
     ...(job.siteId ? { siteId: job.siteId } : {}),
   };
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { PageEditor } from "@/components/editor/page-editor";
-import { editorHomeHref } from "@/lib/http/request-surface";
+import { getAppNavigation } from "@/components/app-header";
 import { aboutFixture } from "@/lib/page/fixture";
 import { getLegacyAccessToken, getSessionSub, serverSessionsEnabled } from "@/lib/session";
 import { getBundledThemes, getDefaultTheme } from "@/lib/theme/package";
@@ -9,12 +9,12 @@ import { getBundledThemes, getDefaultTheme } from "@/lib/theme/package";
 export const metadata: Metadata = { title: "Sandbox | Pagefirst", robots: { index: false, follow: false } };
 
 export default async function SandboxPage() {
-  const [requestHeaders, homeHref, sessionSub] = await Promise.all([
+  const [requestHeaders, sessionSub] = await Promise.all([
     headers(),
-    editorHomeHref(),
     getSessionSub({ readOnly: true }),
   ]);
   const signedIn = Boolean(sessionSub || (!serverSessionsEnabled() && await getLegacyAccessToken()));
+  const navigation = await getAppNavigation({ sessionSub, signedIn });
 
   return (
     <PageEditor
@@ -27,7 +27,7 @@ export default async function SandboxPage() {
       siteConfig={null}
       presentation={null}
       nonce={requestHeaders.get("x-nonce") ?? ""}
-      homeHref={homeHref}
+      navigation={navigation}
     />
   );
 }

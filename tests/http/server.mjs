@@ -1,5 +1,5 @@
-// Starts the built app (`npm run build` first) with `next start` on a free
-// port, with the fake Google preloaded. Returns a base URL and a stop function.
+// Starts the built app (`npm run build` first) or explicit local sample mode on
+// a free port, with fake Google preloaded. Returns a base URL and a stop function.
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
@@ -19,12 +19,13 @@ function freePort() {
   });
 }
 
-/** @param {{ google?: boolean, env?: Record<string, string> }} options google: true sets OAuth credentials, so the app leaves sample mode; env overrides variables. */
-export async function startApp({ google = false, env: extraEnv = {} } = {}) {
+/** @param {{ google?: boolean, sample?: boolean, env?: Record<string, string> }} options google: true sets fake OAuth credentials; sample: true enables local sample mode. */
+export async function startApp({ google = false, sample = false, env: extraEnv = {} } = {}) {
   const port = await freePort();
   const env = {
     ...process.env,
-    NODE_ENV: "production",
+    NODE_ENV: sample ? "development" : "production",
+    PAGEFIRST_DEV_SAMPLE: sample ? "1" : "",
     NEXT_TELEMETRY_DISABLED: "1",
     NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import ${JSON.stringify(fake).slice(1, -1)}`.trim(),
     GOOGLE_CLIENT_ID: google ? "test-client-id" : "",
@@ -36,7 +37,7 @@ export async function startApp({ google = false, env: extraEnv = {} } = {}) {
   };
   const child = spawn(
     process.execPath,
-    [path.join(root, "node_modules/next/dist/bin/next"), "start", "-p", String(port), "-H", "127.0.0.1"],
+    [path.join(root, "node_modules/next/dist/bin/next"), sample ? "dev" : "start", "-p", String(port), "-H", "127.0.0.1"],
     { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] },
   );
   let output = "";
@@ -44,7 +45,7 @@ export async function startApp({ google = false, env: extraEnv = {} } = {}) {
   child.stderr.on("data", (chunk) => (output += chunk));
 
   const base = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + 30_000;
+  const deadline = Date.now() + (sample ? 90_000 : 30_000);
   for (;;) {
     if (child.exitCode !== null) throw new Error(`next start exited early:\n${output}`);
     try {

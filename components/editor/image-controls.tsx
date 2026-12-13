@@ -7,6 +7,7 @@ import { useCompactChrome, useKeyboardInset } from "@/components/editor/use-view
 
 const RASTER_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const MAX_LOCAL_IMAGE_BYTES = 5 * 1024 * 1024;
+const ACCEPT = "image/png,image/jpeg,image/gif,image/webp";
 
 const pill =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-rule bg-paper px-4 text-sm text-ink shadow-md pointer-coarse:min-h-11";
@@ -130,7 +131,7 @@ export function ImageControls({
     <input
       ref={fileInput}
       type="file"
-      accept={storeLocalImage ? RASTER_TYPES.join(",") : [...RASTER_TYPES, "image/svg+xml"].join(",")}
+      accept={ACCEPT}
       className="sr-only"
       tabIndex={-1}
       aria-hidden

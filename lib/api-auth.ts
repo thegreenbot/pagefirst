@@ -4,6 +4,7 @@ import { looksLikeApiKey, verifyApiKey } from "@/lib/auth/api-keys";
 import { looksLikeAccessToken, verifyAccessToken } from "@/lib/oauth/store";
 import { databaseConfigured } from "@/lib/db/client";
 import { encryptionConfigured } from "@/lib/crypto/secretbox";
+import { GOOGLE_PROVIDER } from "@/lib/content/provider";
 import type { Scope, ServiceContext } from "@/lib/service";
 
 /**
@@ -73,10 +74,9 @@ export async function authenticateBearer(request: Request): Promise<ApiAuth> {
     credential,
     ctx: {
       actor: { sub, client: isOAuth ? "mcp" : "api" },
-      googleToken,
+      source: { provider: GOOGLE_PROVIDER, accessToken: googleToken, ...(siteFolders ? { folderIds: siteFolders } : {}) },
       requestId: requestIdFrom(request),
       scopes: new Set(scopes),
-      ...(siteFolders ? { siteFolders } : {}),
     },
   };
 }

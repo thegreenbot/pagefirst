@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextRequest } from "next/server";
+import { DevBanner } from "@/components/dev-banner";
 import { POST } from "@/app/api/dev/reset/route";
 import { GET as domainsGet } from "@/app/api/site/domains/route";
 import { GET as usageGet } from "@/app/api/site/usage/route";
-import { DevBanner } from "@/components/dev-banner";
 import { devMockDocs } from "@/lib/dev/docs";
 import { DEV_MOCK_ACCESS_TOKEN, DEV_MOCK_SITE_ID, DEV_MOCK_SUB } from "@/lib/dev/identity";
+import { devMockEnabled } from "@/lib/dev/mode";
 import { resetDevMock } from "@/lib/dev/reset";
 import { isSample } from "@/lib/service/pages";
 import type { ServiceContext } from "@/lib/service/context";
@@ -17,8 +18,9 @@ import { requireSite } from "@/lib/site/request";
 import { applyChange, previewChange } from "@/lib/site/theme-preview";
 import { clearPackageCache, lockedPackage, readPresentation, readSiteTheme, renderContextFor, savePresentation, siteForOwner, updateSiteTheme } from "@/lib/site/theme-config";
 import { createPage, listPages, sessionContext } from "@/lib/store";
+import { googleSource } from "@/lib/testing/source";
 
-const KEYS = ["PAGEFIRST_DEV_MOCK", "NODE_ENV", "DATABASE_URL", "TOKEN_ENCRYPTION_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "PAGEFIRST_EDITION", "VERCEL", "VERCEL_ENV"] as const;
+const KEYS = ["PAGEFIRST_DEV_MOCK", "PAGEFIRST_DEV_SAMPLE", "NODE_ENV", "DATABASE_URL", "TOKEN_ENCRYPTION_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "PAGEFIRST_EDITION", "VERCEL", "VERCEL_ENV"] as const;
 const savedEnv = KEYS.map((key) => [key, process.env[key]] as const);
 const encryptionKey = Buffer.alloc(32, 7).toString("base64");
 
@@ -94,18 +96,19 @@ describe("server sessions when dev-mock is off", () => {
     await assert.rejects(getAccessToken(), /outside a request scope/);
   });
 
-  test("sample mode is unchanged when the flag is off, even with a token and no Google credentials", () => {
+  test("sample mode requires an explicit local flag even without Google credentials", () => {
     delete process.env.PAGEFIRST_DEV_MOCK;
+    delete process.env.PAGEFIRST_DEV_SAMPLE;
     delete process.env.GOOGLE_CLIENT_ID;
     delete process.env.GOOGLE_CLIENT_SECRET;
-    const ctx: ServiceContext = { actor: { sub: "x", client: "ui" }, googleToken: "tok", requestId: "r", google: devMockDocs().client() };
-    assert.equal(isSample(ctx), true);
-    assert.equal(isSample({ ...ctx, google: undefined }), true);
+    const ctx: ServiceContext = { actor: { sub: null, client: "ui" }, source: googleSource(null), requestId: "r" };
+    assert.equal(isSample(ctx), false);
   });
 
   test("the dev banner and the reset route are absent", async () => {
     delete process.env.PAGEFIRST_DEV_MOCK;
-    assert.equal(DevBanner(), null);
+    // The root layout renders the banner only when dev-mock is on.
+    assert.equal(devMockEnabled(), false);
     const response = await POST(new NextRequest("http://127.0.0.1:3847/api/dev/reset", { method: "POST" }));
     assert.equal(response.status, 404);
   });
@@ -149,7 +152,7 @@ describe("dev-mock sign-in", () => {
     enableMock();
     const ctx = await sessionContext();
     assert.equal(ctx.actor.sub, DEV_MOCK_SUB);
-    assert.equal(ctx.googleToken, DEV_MOCK_ACCESS_TOKEN);
+    assert.equal(ctx.source.accessToken, DEV_MOCK_ACCESS_TOKEN);
     assert.equal(isSample(ctx), false);
     const seeded = (await listPages()).pages.length;
     assert.ok(seeded >= 15, `expected the seed library, got ${seeded}`);

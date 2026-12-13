@@ -1,6 +1,6 @@
 import type { DocsDocument } from "@/lib/page/types";
 import type { DriveMeta } from "@/lib/google/docs";
-import type { GoogleClient } from "@/lib/service/context";
+import type { GoogleClient } from "@/lib/google/content-provider";
 
 /**
  * An in-memory Google Docs backend for local development (#262). It keeps a Doc as paragraphs and tables of

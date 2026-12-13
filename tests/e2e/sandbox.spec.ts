@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { chipClick } from "./helpers";
 
-const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nmSgAAAAASUVORK5CYII=", "base64");
+const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQcrf4DwACsQGZmbTi1QAAAABJRU5ErkJggg==", "base64");
 
 test("sandbox edits, images, theme and reset stay in the browser", async ({ page }, info) => {
   const signedIn = info.config.metadata.sandboxSignedIn === true;
@@ -29,7 +29,10 @@ test("sandbox edits, images, theme and reset stay in the browser", async ({ page
   await expect(images).toHaveCount(2);
   await expect(images.first()).toHaveJSProperty("naturalWidth", 640);
   await page.locator('input[type="file"]').setInputFiles({ name: "pixel.png", mimeType: "image/png", buffer: PIXEL });
-  await expect(preview.locator('img[data-pf-src^="/api/media/sandbox_"]')).toHaveJSProperty("naturalWidth", 1);
+  const uploaded = preview.locator('img[data-pf-src^="/api/media/sandbox_"]');
+  // Preview images are lazy, so an upload below the fold does not decode until it is in view.
+  await uploaded.scrollIntoViewIfNeeded();
+  await expect(uploaded).toHaveJSProperty("naturalWidth", 1);
 
   await chipClick(page, "Page settings");
   const inspector = page.getByRole("dialog", { name: "Inspector" });
