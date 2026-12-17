@@ -258,6 +258,11 @@ test("the paragraph style control stays open and changes the selected block", as
   await expect(toolbar).toBeVisible();
   await page.getByRole("menuitemradio", { name: "Heading 2" }).click();
   await expect(preview.locator("h2[data-pf-id]").first()).toBeVisible();
+
+  // The edit re-renders the preview, so select the heading again before using the keyboard.
+  const heading = preview.locator("h2[data-pf-id]").first();
+  await heading.click();
+  await heading.press("Control+a");
   await expect(toolbar.getByRole("button", { name: "Paragraph style: Heading 2" })).toBeVisible();
 
   // Keyboard: open with the arrow key, move, Enter applies, Escape closes.
@@ -266,7 +271,10 @@ test("the paragraph style control stays open and changes the selected block", as
   await expect(page.getByRole("menuitemradio", { name: "Heading 2" })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
-  await expect(preview.locator("h1[data-pf-id]").first()).toBeVisible();
+  const h1 = preview.locator("h1[data-pf-id]").first();
+  await expect(h1).toBeVisible();
+  await h1.click();
+  await h1.press("Control+a");
   await toolbar.getByRole("button", { name: /^Paragraph style/ }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu", { name: "Paragraph style" })).toBeHidden();
