@@ -17,6 +17,10 @@ test("sandbox edits, images, theme and reset stay in the browser", async ({ page
   await page.goto("/sandbox");
   await expect(page.getByRole("heading", { name: "Sandbox" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in to save and publish" })).toHaveCount(signedIn ? 0 : 1);
+  const appNav = page.getByRole("navigation", { name: "App navigation" });
+  await expect(appNav.getByRole("link", { name: "Sandbox" })).toHaveAttribute("aria-current", "page");
+  await expect(appNav.getByRole("link", { name: "Login" })).toHaveCount(signedIn ? 0 : 1);
+  await expect(page.getByRole("link", { name: "Back to my pages" })).toHaveCount(signedIn ? 1 : 0);
   const preview = page.frameLocator('iframe[title="Page preview"]');
   const title = preview.getByRole("textbox", { name: "h1 text" });
   await expect(title).toHaveText("About the studio");

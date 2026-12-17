@@ -758,7 +758,9 @@ export function PageEditor({
           <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-sm">
             <h1 className="font-semibold text-green">Sandbox</h1>
             <p className="text-ink-soft">Edits are temporary and stay in this tab.</p>
-            {sandboxSignedIn ? null : <a href="/api/auth/google" className="underline underline-offset-2">Sign in to save and publish</a>}
+            {sandboxSignedIn ? (
+              <Link href={navigation.homeHref} prefetch={false} className="underline underline-offset-2">Back to my pages</Link>
+            ) : <a href="/api/auth/google" className="underline underline-offset-2">Sign in to save and publish</a>}
             <button type="button" className={buttonClass} onClick={resetSandbox}>Reset sandbox</button>
           </div>
         ) : (
