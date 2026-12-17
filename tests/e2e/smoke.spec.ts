@@ -251,12 +251,25 @@ test("the paragraph style control stays open and changes the selected block", as
   await paragraph.click();
   await paragraph.press("Control+a");
   const toolbar = page.getByRole("toolbar", { name: "Text formatting" });
-  const style = toolbar.getByLabel("Paragraph style");
+  // Real pointer presses, not selectOption: the control must open and apply (#354).
+  const style = toolbar.getByRole("button", { name: /^Paragraph style/ });
   await expect(style).toBeVisible();
-  await style.focus();
+  await style.click();
   await expect(toolbar).toBeVisible();
-  await style.selectOption("h2");
+  await page.getByRole("menuitemradio", { name: "Heading 2" }).click();
   await expect(preview.locator("h2[data-pf-id]").first()).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Paragraph style: Heading 2" })).toBeVisible();
+
+  // Keyboard: open with the arrow key, move, Enter applies, Escape closes.
+  await toolbar.getByRole("button", { name: /^Paragraph style/ }).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitemradio", { name: "Heading 2" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(preview.locator("h1[data-pf-id]").first()).toBeVisible();
+  await toolbar.getByRole("button", { name: /^Paragraph style/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "Paragraph style" })).toBeHidden();
 });
 
 test.describe("on a phone", () => {
