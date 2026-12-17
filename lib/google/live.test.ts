@@ -517,3 +517,173 @@ test("setImage swaps the picture, and an alt-only change writes nothing", async 
   await commitOpsLive(google, "t", "d", withImage(), [{ op: "setImage", nodeId: "i", driveFileId: "m_zzzz9999", alt: "" }], options);
   assert.deepEqual(writes, ["deleteContentRange", "insertText"]);
 });
+
+const BLOCK_NAMES = ["hero", "columns", "cards"] as const;
+
+function imageBlock(name: string, driveFileId: string): Block {
+  return {
+    kind: "block",
+    id: "b",
+    name,
+    options: [],
+    rows: [
+      [
+        { id: "c1", children: [prose("t1", "Left"), { kind: "prose", id: "i1", tag: "img", image: { driveFileId, alt: "Studio" } }] },
+        { id: "c2", children: [{ kind: "prose", id: "i2", tag: "img", image: { driveFileId, alt: "" } }] },
+      ],
+    ],
+  };
+}
+
+test("fillBlockTable inserts a cell's pictures from the last, then names each one over its paragraph", () => {
+  const table: DocsStructuralElement = {
+    startIndex: 2,
+    endIndex: 14,
+    table: {
+      rows: [
+        { tableCells: [{ content: [para(5, "")] }, { content: [para(7, "")] }] },
+        { tableCells: [{ content: [para(10, "")] }, { content: [para(12, "")] }] },
+      ],
+    },
+  };
+  const block = imageBlock("columns", "m_abcd1234");
+  block.rows[0][0].children.push({ kind: "prose", id: "i3", tag: "img", image: { driveFileId: "m_wxyz9876", alt: "" } });
+  const requests = fillBlockTable(table, block, {
+    mediaBase: "https://pagefirst.io",
+    mediaQuery: (id) => `?t=tok-${id}`,
+  }) as Record<string, { uri?: string; location?: { index: number }; name?: string; range?: { startIndex: number; endIndex: number } }>[];
+  // Cell 2 (index 12) is written before cell 1 (index 10), and within cell 1 the later picture goes first.
+  const inserts = requests.filter((r) => r.insertInlineImage).map((r) => [r.insertInlineImage.uri, r.insertInlineImage.location!.index]);
+  assert.deepEqual(inserts, [
+    ["https://pagefirst.io/api/media/m_abcd1234?t=tok-m_abcd1234", 12],
+    ["https://pagefirst.io/api/media/m_wxyz9876?t=tok-m_wxyz9876", 16],
+    ["https://pagefirst.io/api/media/m_abcd1234?t=tok-m_abcd1234", 15],
+  ]);
+  const named = requests.filter((r) => r.createNamedRange && String(r.createNamedRange.name).startsWith("pg/node/i")).map((r) => [r.createNamedRange.name, r.createNamedRange.range!.startIndex, r.createNamedRange.range!.endIndex]);
+  assert.deepEqual(named, [
+    ["pg/node/i2", 12, 14],
+    ["pg/node/i1", 15, 17],
+    ["pg/node/i3", 17, 19],
+  ]);
+});
+
+for (const name of BLOCK_NAMES) {
+  test(`insertBlock puts a picture inside a ${name} block, fetched with the signed token`, async () => {
+    let doc = blankDoc();
+    const writes: Record<string, unknown>[][] = [];
+    const shared: string[] = [];
+    const google: DocsWriter = {
+      fetchDocument: async () => doc,
+      batchUpdate: async (_t, _f, requests) => {
+        writes.push(requests as Record<string, unknown>[]);
+        if ("insertTable" in requests[0]) {
+          doc = {
+            body: {
+              content: [
+                { startIndex: 0, endIndex: 1 },
+                {
+                  startIndex: 1,
+                  endIndex: 13,
+                  table: {
+                    rows: [
+                      { tableCells: [{ content: [para(4, "")] }, { content: [para(6, "")] }] },
+                      { tableCells: [{ content: [para(9, "")] }, { content: [para(11, "")] }] },
+                    ],
+                  },
+                },
+                para(13, ""),
+              ],
+            },
+          };
+        }
+        return {};
+      },
+    };
+    await commitOpsLive(
+      google,
+      "t",
+      "d",
+      blankDoc(),
+      [{ op: "insertBlock", sectionId: "s_start", index: 0, block: imageBlock(name, "m_abcd1234") }],
+      {
+        mediaBase: "https://pagefirst.io",
+        mediaQuery: (id) => `?t=${id}`,
+        withTempShare: async (id, run) => {
+          shared.push(id);
+          return run();
+        },
+      },
+    );
+    const uris = writes[1]!.filter((r) => r.insertInlineImage).map((r) => (r.insertInlineImage as { uri: string }).uri);
+    assert.deepEqual(uris, ["https://pagefirst.io/api/media/m_abcd1234?t=m_abcd1234", "https://pagefirst.io/api/media/m_abcd1234?t=m_abcd1234"]);
+    assert.equal(shared.length, 2);
+    assert.ok(writes[1]!.some((r) => "createNamedRange" in r && (r.createNamedRange as { name: string }).name === "pg/node/i1"));
+  });
+
+  test(`insertBlock refuses a ${name} picture Google cannot fetch before writing anything`, async () => {
+    const writes: unknown[] = [];
+    const google: DocsWriter = { fetchDocument: async () => blankDoc(), batchUpdate: async (_t, _f, r) => writes.push(r) };
+    await assert.rejects(
+      commitOpsLive(google, "t", "d", blankDoc(), [{ op: "insertBlock", sectionId: "s_start", index: 0, block: imageBlock(name, "kix.123") }], {
+        mediaBase: "https://pagefirst.io",
+      }),
+      /only insert images uploaded in Pagefirst/,
+    );
+    assert.equal(writes.length, 0);
+  });
+
+  test(`setImage replaces the picture inside a ${name} block, keeping its name and alt`, async () => {
+    const withBlock = (): DocsDocument => ({
+      body: {
+        content: [
+          { startIndex: 0, endIndex: 1 },
+          {
+            startIndex: 1,
+            endIndex: 40,
+            table: {
+              rows: [
+                { tableCells: [{ content: [para(3, name)] }] },
+                {
+                  tableCells: [
+                    {
+                      content: [
+                        {
+                          startIndex: 20,
+                          endIndex: 22,
+                          paragraph: { elements: [{ inlineObjectElement: { inlineObjectId: "kix.old" } }, { textRun: { content: "\n" } }] },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+          para(40, ""),
+        ],
+      },
+      namedRanges: {
+        "pg/node/b": { name: "pg/node/b", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 40 }] }] },
+        "pg/node/i": { name: "pg/node/i", namedRanges: [{ ranges: [{ startIndex: 20, endIndex: 22 }] }] },
+      },
+    });
+    const writes: Record<string, unknown>[][] = [];
+    const google: DocsWriter = { fetchDocument: async () => withBlock(), batchUpdate: async (_t, _f, r) => writes.push(r as Record<string, unknown>[]) };
+    const options = { mediaBase: "https://pagefirst.io", mediaQuery: (id: string) => `?t=${id}` };
+    await commitOpsLive(google, "t", "d", withBlock(), [{ op: "setImage", nodeId: "i", driveFileId: "m_zzzz9999", alt: "New" }], options);
+    assert.deepEqual(writes, [
+      [
+        { deleteContentRange: { range: { startIndex: 20, endIndex: 21 } } },
+        { insertInlineImage: { uri: "https://pagefirst.io/api/media/m_zzzz9999?t=m_zzzz9999", location: { index: 20 } } },
+        { createNamedRange: { name: "pg/node/i", range: { startIndex: 20, endIndex: 22 } } },
+      ],
+    ]);
+    // An unfetchable replacement is refused before the old picture is deleted.
+    writes.length = 0;
+    await assert.rejects(
+      commitOpsLive(google, "t", "d", withBlock(), [{ op: "setImage", nodeId: "i", driveFileId: "kix.new", alt: "" }], options),
+      /only insert images uploaded in Pagefirst/,
+    );
+    assert.equal(writes.length, 0);
+  });
+}
