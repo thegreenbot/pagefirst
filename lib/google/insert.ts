@@ -281,7 +281,11 @@ export function findInsertedTable(doc: DocsDocument, from: number): DocsStructur
 }
 
 /** Step two for a block: label, cell text, styles, names and the merged header, on the real indexes. */
-export function fillBlockTable(table: DocsStructuralElement, block: Block): object[] {
+export function fillBlockTable(
+  table: DocsStructuralElement,
+  block: Block,
+  options: { mediaBase?: string; mediaQuery?: (id: string) => string } = {},
+): object[] {
   const rows = table.table?.rows ?? [];
   const columns = Math.max(1, ...block.rows.map((row) => row.length));
   type Group = { index: number; requests: object[] };
@@ -304,14 +308,30 @@ export function fillBlockTable(table: DocsStructuralElement, block: Block): obje
       const plans = perChild.flatMap((entry) => entry.plans);
       if (plans.length === 0) return;
       const requests = fill(start, plans);
+      const pictures: { id: string; pos: number; uri: string }[] = [];
       let pos = start;
       for (const entry of perChild) {
-        requests.push(...nameRequests(entry.child.id, pos, entry.plans));
-        if (entry.child.tag !== "ul" && entry.child.tag !== "ol") {
-          requests.push(...markRequests(pos, entry.plans[0]!.text, entry.child.marks));
+        if (entry.child.tag === "img") {
+          // Named after the picture is in, once its final index is known.
+          const uri = resolveImageUri(options.mediaBase, entry.child.image?.driveFileId ?? "", { mediaQuery: options.mediaQuery });
+          pictures.push({ id: entry.child.id, pos, uri });
+        } else {
+          requests.push(...nameRequests(entry.child.id, pos, entry.plans));
+          if (entry.child.tag !== "ul" && entry.child.tag !== "ol") {
+            requests.push(...markRequests(pos, entry.plans[0]!.text, entry.child.marks));
+          }
         }
         pos += entry.plans.reduce((sum, plan) => sum + plan.text.length + 1, 0);
       }
+      // Each picture takes one index. Insert from the last so the earlier positions hold, then name
+      // each one over its picture and paragraph end, shifted by the pictures in front of it.
+      for (const picture of [...pictures].reverse()) {
+        requests.push({ insertInlineImage: { uri: picture.uri, location: { index: picture.pos } } });
+      }
+      pictures.forEach((picture, k) => {
+        const at = picture.pos + k;
+        requests.push({ createNamedRange: { name: `pg/node/${picture.id}`, range: { startIndex: at, endIndex: at + 2 } } });
+      });
       groups.push({ index: start, requests });
     });
   });
@@ -371,5 +391,24 @@ export function insertSectionRequests(doc: DocsDocument, op: Extract<Op, { op: "
     { insertText: { text: anchor.trail ? "---\n" : "\n---", location: { index: anchor.insertAt } } },
     ...styleRequests(target, plans, anchor.inherits),
     { createNamedRange: { name: `pg/section/${id}`, range: { startIndex: target, endIndex: target + 4 } } },
+  ];
+}
+
+/**
+ * Replaces the picture of a paragraph that sits in a block's cell (#358): the old picture goes,
+ * the new one takes its index, and the node's name is put back over the picture and the paragraph end.
+ */
+export function setBlockImageRequests(
+  doc: DocsDocument,
+  nodeId: string,
+  driveFileId: string,
+  options: { mediaBase?: string; mediaQuery?: (id: string) => string } = {},
+): object[] {
+  const uri = resolveImageUri(options.mediaBase, driveFileId, { doc, mediaQuery: options.mediaQuery });
+  const { start } = nodeBounds(doc, nodeId);
+  return [
+    { deleteContentRange: { range: { startIndex: start, endIndex: start + 1 } } },
+    { insertInlineImage: { uri, location: { index: start } } },
+    { createNamedRange: { name: `pg/node/${nodeId}`, range: { startIndex: start, endIndex: start + 2 } } },
   ];
 }
