@@ -163,7 +163,13 @@ const RETURN_PATTERN = /^\/oauth\/authorize\?[A-Za-z0-9%&=._~:/+*!'(),-]{1,2000}
 
 export function safeReturnPath(value: string | null | undefined): string | null {
   if (!value || /\s/.test(value)) return null;
-  if (value.startsWith("/edit/") && isSafeId(value.slice("/edit/".length))) return value;
+  if (value.startsWith("/edit/")) {
+    const queryIndex = value.indexOf("?");
+    const id = queryIndex === -1 ? value.slice("/edit/".length) : value.slice("/edit/".length, queryIndex);
+    const query = queryIndex === -1 ? "" : value.slice(queryIndex + 1);
+    if (!isSafeId(id) || (query !== "" && query !== "site=1")) return null;
+    return `/edit/${id}${query ? `?${query}` : ""}`;
+  }
   return RETURN_PATTERN.test(value) ? value : null;
 }
 

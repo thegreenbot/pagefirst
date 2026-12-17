@@ -64,7 +64,7 @@ export function OpenDocPicker() {
         appId: config.appId,
         origin: window.location.origin,
         pickedAction: picker.Action.PICKED,
-        onPicked: (fileId) => router.push(`/edit/${encodeURIComponent(fileId)}`),
+        onPicked: (fileId) => router.push(`/edit/${encodeURIComponent(fileId)}?site=1`),
         onSettled: () => setState("idle"),
       }).setVisible(true);
       setState("idle");

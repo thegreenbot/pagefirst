@@ -82,8 +82,14 @@ test("the preview renders after a client-side navigation, when the page nonce ha
   await page.goto("/library");
   // Opening a page from the list is a client-side navigation: the server renders
   // the editor with a new per-request nonce, but the browser enforces the first one.
-  await page.locator('a[href="/edit/about"]').click();
-  await expect(page).toHaveURL(/\/edit\/about$/);
+  await page.locator('a[href="/edit/about?site=1"]').click();
+  await expect(page).toHaveURL(/\/edit\/about\?site=1$/);
+  const pagesMenu = page.locator("summary").filter({ hasText: "Pages" });
+  await expect(pagesMenu).toBeVisible();
+  await pagesMenu.click();
+  await page.getByRole("navigation", { name: "Site pages" }).getByRole("link", { name: "Notes" }).click();
+  await expect(page).toHaveURL(/\/edit\/.+?\?site=1$/);
+  await expect(pagesMenu).toContainText("/notes");
   const preview = page.frameLocator('iframe[title="Page preview"]');
   // The first test renames this page, so wait for a heading and not for its text.
   await expect(preview.getByRole("textbox", { name: "h1 text" })).toBeVisible();

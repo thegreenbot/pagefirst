@@ -38,7 +38,7 @@ async function SitesWidget({ sub }: WidgetProps) {
             <ul className="mt-3 grid gap-1 text-sm">
               {site.pages.map((page) => (
                 <li key={page.fileId} className="break-words">
-                  <Link className={linkClass} href={`/edit/${encodeURIComponent(page.fileId)}`} prefetch={false}>{page.path === "index" ? "Home page" : `/${page.path}`}</Link>
+                  <Link className={linkClass} href={`/edit/${encodeURIComponent(page.fileId)}?site=1`} prefetch={false}>{page.path === "index" ? "Home page" : `/${page.path}`}</Link>
                 </li>
               ))}
             </ul>
@@ -59,7 +59,7 @@ async function RecentEditsWidget({ sub }: WidgetProps) {
     <ul className="mt-4 divide-y divide-rule">
       {edits.map((edit) => (
         <li key={edit.fileId} className="py-3 first:pt-0 last:pb-0">
-          <Link href={`/edit/${encodeURIComponent(edit.fileId)}`} prefetch={false} className={`${linkClass} break-words font-medium`}>{edit.title}</Link>
+          <Link href={`/edit/${encodeURIComponent(edit.fileId)}?site=1`} prefetch={false} className={`${linkClass} break-words font-medium`}>{edit.title}</Link>
           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-ink-soft">
             <span>{edit.status}</span>
             <time dateTime={edit.at}>Last edited {date.format(new Date(edit.at))}</time>

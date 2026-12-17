@@ -239,6 +239,7 @@ function locate(page: Page, id: string | null): Located | null {
 export function PageEditor({
   initial,
   sample,
+  sitePages,
   theme,
   nonce,
   siteConfig,
@@ -255,6 +256,8 @@ export function PageEditor({
 }: {
   initial: Page;
   sample: boolean;
+  /** Other pages in this site, shown in the header switcher when `?site=1`. */
+  sitePages?: { fileId: string; title: string }[];
   theme: ThemePackage;
   nonce: string;
   /** Null when there is no stored site (sample mode or no database). */
@@ -726,6 +729,10 @@ export function PageEditor({
     setStatus("Sandbox reset.");
   }
 
+  function confirmNavigation(event: { preventDefault(): void }) {
+    if (dirty && !window.confirm("Leave this page with uncommitted edits?")) event.preventDefault();
+  }
+
   return (
     <div className="min-h-screen bg-paper text-ink">
       <AppHeaderView
@@ -739,7 +746,24 @@ export function PageEditor({
           </div>
         ) : (
           <div className="flex min-w-0 items-center gap-3 text-sm">
-            <p className="min-w-0 truncate text-ink-soft" title={draft.path}>{draft.path}</p>
+            {sitePages && sitePages.length > 1 ? (
+              <details className="relative min-w-0">
+                <summary className="cursor-pointer truncate text-ink-soft hover:text-ink">
+                  {draft.path === "index" ? "/" : `/${draft.path}`}
+                  <span className="sr-only">. Open the page list</span>
+                  <span aria-hidden="true"> · Pages</span>
+                </summary>
+                <nav aria-label="Site pages" className="absolute left-0 z-20 mt-2 grid max-h-72 w-60 max-w-[72vw] overflow-auto rounded-md border border-rule bg-paper p-1 shadow-md">
+                  {sitePages.map(({ fileId, title }) => fileId === draft.fileId ? (
+                    <span key={fileId} aria-current="page" className="break-words rounded-sm bg-paper-2 px-3 py-2 text-sm font-medium">{title}</span>
+                  ) : (
+                    <Link key={fileId} href={`/edit/${encodeURIComponent(fileId)}?site=1`} onClick={confirmNavigation} className="break-words rounded-sm px-3 py-2 text-sm hover:bg-paper-2">{title}</Link>
+                  ))}
+                </nav>
+              </details>
+            ) : (
+              <p className="min-w-0 truncate text-ink-soft" title={draft.path}>{draft.path}</p>
+            )}
             {sample ? <span className="shrink-0 text-green">Sample</span> : null}
           </div>
         )}

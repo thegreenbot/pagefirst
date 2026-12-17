@@ -8,7 +8,7 @@ import { devMockEnabled } from "@/lib/dev/mode";
 import { DEV_TEMPLATE_COOKIE, DEV_THEME_COOKIE, devThemeSeed, resolveDevTheme } from "@/lib/dev/themes";
 import { isSafeId } from "@/lib/page/types";
 import { ServiceError } from "@/lib/service/context";
-import { getPage } from "@/lib/store";
+import { getPage, listPages } from "@/lib/store";
 import type { PagePayload } from "@/lib/page/types";
 import { availableThemes, renderContextFor, siteForOwner } from "@/lib/site/theme-config";
 import { editorHomeHref } from "@/lib/http/request-surface";
@@ -23,13 +23,14 @@ export default async function EditPage({
   searchParams,
 }: {
   params: Promise<{ fileId: string }>;
-  searchParams: Promise<{ settings?: string | string[] }>;
+  searchParams: Promise<{ settings?: string | string[]; site?: string | string[] }>;
 }) {
-  const { fileId } = await params;
+  const [{ fileId }, query] = await Promise.all([params, searchParams]);
+  const siteFlag = Array.isArray(query.site) ? query.site[0] : query.site;
   const session = await getEditorSession();
   const homeHref = await editorHomeHref();
   if (!session) {
-    const returnTo = safeReturnPath(`/edit/${fileId}`);
+    const returnTo = safeReturnPath(`/edit/${fileId}${siteFlag === "1" ? "?site=1" : ""}`);
     redirect(returnTo ? `${homeHref}?${new URLSearchParams({ return: returnTo })}` : homeHref);
   }
   if (!isSafeId(fileId)) notFound();
@@ -46,7 +47,10 @@ export default async function EditPage({
   const nonce = (await headers()).get("x-nonce") ?? "";
   // The site's locked theme and stored presentation (#56); sample pages use the default theme.
   const sub = session.sub;
-  const context = await renderContextFor(sub, fileId);
+  const [context, library] = await Promise.all([
+    renderContextFor(sub, fileId),
+    siteFlag === "1" ? listPages(session).catch(() => null) : Promise.resolve(null),
+  ]);
   const themes = context.config ? await availableThemes(sub ? await siteForOwner(sub) : undefined) : [];
   // Disk themes for the preview only (#266). Publish still uses the locked package.
   const devMock = devMockEnabled();
@@ -56,13 +60,15 @@ export default async function EditPage({
     : null;
   const drift = payload.changedInDoc;
   const navigation = await getAppNavigation({ sessionSub: sub, signedIn: !payload.sample });
-  const openSettings = Boolean(context.config) && (await searchParams).settings === "site";
+  const openSettings = Boolean(context.config) && query.settings === "site";
+  const sitePages = library?.sample === payload.sample ? library.pages.map(({ fileId: id, title }) => ({ fileId: id, title })) : undefined;
   return (
     <>
       <PageEditor
         key={payload.page.fileId}
         initial={payload.page}
         sample={payload.sample}
+        sitePages={sitePages}
         theme={devTheme?.theme ?? context.theme}
         devMock={devMock}
         devSnapshot={devTheme ? devThemeSeed(devTheme) : null}

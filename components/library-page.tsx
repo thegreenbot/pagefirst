@@ -24,7 +24,7 @@ async function createPageAction(formData: FormData) {
   const title = trimmed || "Untitled";
   const created = await createPage(title, session);
   await auditAction({ event: "page.create", outcome: "ok", fileId: created.page.fileId, resultRevisionId: created.page.revisionId, pagePath: created.page.path });
-  redirect(`/edit/${created.page.fileId}`);
+  redirect(`/edit/${created.page.fileId}?site=1`);
 }
 
 function messageOf(error: unknown): string {
@@ -101,7 +101,7 @@ export async function LibraryPage({
             <ul className="divide-y divide-rule border-y border-rule">
               {library.pages.map((page) => (
                 <li key={page.fileId}>
-                  <Link href={`/edit/${page.fileId}`} className="block py-4 text-ink">
+                  <Link href={`/edit/${page.fileId}?site=1`} className="block py-4 text-ink">
                     <span className="block font-serif text-2xl tracking-tight">{page.title}</span>
                     <span className="mt-1 block text-sm text-ink-soft">
                       {page.path}
