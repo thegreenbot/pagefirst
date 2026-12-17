@@ -15,6 +15,7 @@
     "test:http": "node --test --test-concurrency=1 tests/http/*.test.mjs",
     "test:e2e": "playwright test",
     "test:e2e:mock": "playwright test -c playwright.dev-mock.config.ts",
+    "test:e2e:signed-in": "playwright test -c playwright.signed-in.config.ts",
     "budgets": "tsx scripts/theme-budgets.ts",
     "themes:check": "tsx scripts/themes-sync.ts --check",
     "themes:sync": "tsx scripts/themes-sync.ts",

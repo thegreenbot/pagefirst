@@ -152,6 +152,10 @@ jobs:
       - run: npm run test:e2e
         env:
           CI: "true"
+      # Signed-in app on Postgres with fake Google (#343); reuses the build above.
+      - run: npm run test:e2e:signed-in
+        env:
+          CI: "true"
       # Dev-mock editor Playwright (#269): next dev + UI checks. Path- or
       # label-gated (`e2e-mock`); off the default PR path so it stays cheap.
       # Same `integration` job — not a new required check name.
@@ -177,5 +181,6 @@ jobs:
           path: |
             playwright-report/
             playwright-report-mock/
+            playwright-report-signed-in/
             test-results/
           retention-days: 7
