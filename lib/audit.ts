@@ -29,6 +29,7 @@ export type AuditEventName =
   | "registry.submit"
   | "admin.theme_publisher"
   | "admin.theme_review"
+  | "admin.marketing_owner"
   | "admin.site_block"
   | "admin.site_unblock"
   | "site.throttled"
