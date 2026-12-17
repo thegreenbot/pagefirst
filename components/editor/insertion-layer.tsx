@@ -10,12 +10,12 @@ const workspaceChoices: { kind: InsertKind; label: string; icon: string }[] = [
   { kind: "hero", label: "Hero", icon: "▭" },
   { kind: "columns", label: "Columns", icon: "◫" },
   { kind: "cards", label: "Cards", icon: "☰" },
+  { kind: "image", label: "Image", icon: "▧" },
 ];
 
-const sandboxChoices: typeof workspaceChoices = [...workspaceChoices, { kind: "image", label: "Image", icon: "▧" }];
-
-export function insertChoices(sandbox = false) {
-  return sandbox ? sandboxChoices : workspaceChoices;
+/** Image is offered in the workspace and the sandbox alike (#353). */
+export function insertChoices() {
+  return workspaceChoices;
 }
 
 /**
@@ -30,13 +30,11 @@ export function InsertionLayer({
   slots,
   nearKey,
   onInsert,
-  sandbox,
 }: {
   slots: InsertionSlot[];
   /** The boundary the pointer is next to, if any. */
   nearKey: string | null;
   onInsert: (slot: InsertionSlot, kind: InsertKind) => void;
-  sandbox?: boolean;
 }) {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const triggers = useRef(new Map<string, HTMLButtonElement>());
@@ -119,7 +117,7 @@ export function InsertionLayer({
               } as React.CSSProperties
             }
           >
-            {insertChoices(sandbox).map((choice) => (
+            {insertChoices().map((choice) => (
               <button
                 key={choice.kind}
                 type="button"

@@ -11,7 +11,7 @@ import { EditorMenu } from "@/components/editor/editor-menu";
 import { ReorderSheet } from "@/components/editor/reorder-sheet";
 import { duplicateNode, moveTarget, nodeLabel, nodeSnippet } from "@/lib/editor/reorder";
 import { InsertionLayer, type InsertKind } from "@/components/editor/insertion-layer";
-import { ImageControls } from "@/components/editor/image-controls";
+import { ImageControls, pickImageFile, uploadWorkspaceImage } from "@/components/editor/image-controls";
 import { PreviewFrame } from "@/components/editor/preview-frame";
 import { useCompactChrome } from "@/components/editor/use-viewport";
 import { useDevThemeLive } from "@/components/dev-theme-live";
@@ -405,9 +405,26 @@ export function PageEditor({
   function insertAt(slot: InsertionSlot, kind: InsertKind) {
     if (!findSection(modelRef.current.draft, slot.sectionId)) return;
     if (kind === "image") {
-      if (!sandbox) return;
-      const node: Prose = { kind: "prose", id: createId("p"), tag: "img", image: { driveFileId: STUDIO_IMAGE_ID, alt: "Studio" } };
-      if (edit({ op: "insertProse", sectionId: slot.sectionId, index: slot.index, node })) setSelectedId(node.id);
+      const place = (driveFileId: string, alt: string) => {
+        if (!findSection(modelRef.current.draft, slot.sectionId)) return;
+        const node: Prose = { kind: "prose", id: createId("p"), tag: "img", image: { driveFileId, alt } };
+        if (edit({ op: "insertProse", sectionId: slot.sectionId, index: slot.index, node })) setSelectedId(node.id);
+      };
+      if (sandbox) {
+        place(STUDIO_IMAGE_ID, "Studio");
+        return;
+      }
+      // Workspace: choose a file, upload it, then insert the block (#353).
+      pickImageFile((file) => {
+        setStatus("Uploading image…");
+        void uploadWorkspaceImage(file).then(
+          (id) => {
+            setStatus("");
+            place(id, "");
+          },
+          (error: unknown) => setStatus(messageOf(error)),
+        );
+      });
       return;
     }
     if (kind === "text") {
@@ -841,7 +858,7 @@ export function PageEditor({
               resolveLocalImage={sandbox ? resolveSandboxImage : undefined}
               overlay={
                 <>
-                  {dragging ? null : <InsertionLayer slots={slots} nearKey={nearKey} onInsert={insertAt} sandbox={sandbox} />}
+                  {dragging ? null : <InsertionLayer slots={slots} nearKey={nearKey} onInsert={insertAt} />}
                   {topNode?.kind === "block" && topNode.name === "columns" && topRect && !dragging ? (
                     <ColumnDividers block={topNode} rect={topRect} onSet={(options, merge) => setColumnOptions(topNode.id, options, merge)} />
                   ) : null}

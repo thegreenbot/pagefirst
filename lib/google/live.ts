@@ -114,6 +114,8 @@ function steps(ops: Op[]): Op[][] {
 
 export type CommitLiveOptions = {
   mediaBase?: string;
+  /** Appends a short-lived signed query to uploaded-media URLs so Google can fetch them (#353). */
+  mediaQuery?: (mediaId: string) => string;
   /**
    * Wraps each image insert the way a temporary public Drive share will (#20).
    * Dev-mock supplies a simulation that never calls Google (#265).
@@ -144,7 +146,7 @@ export async function commitOpsLive(
       throw new Error("Live commit does not support inserting images inside a block");
     }
     if (op.op === "insertProse" && op.node.tag === "img") {
-      resolveImageUri(options.mediaBase, op.node.image?.driveFileId ?? "", { doc: start });
+      resolveImageUri(options.mediaBase, op.node.image?.driveFileId ?? "", { doc: start, mediaQuery: options.mediaQuery });
     }
   }
   let doc = start;
@@ -169,7 +171,7 @@ export async function commitOpsLive(
     const write = (requests: object[]) => (requests.length > 0 ? google.batchUpdate(token, fileId, requests) : Promise.resolve());
     const insert = async (
       insertOp: Extract<Op, { op: "insertProse" | "insertBlock" }>,
-      insertOptions: { mediaBase?: string; imageUri?: string } = options,
+      insertOptions: { mediaBase?: string; imageUri?: string; mediaQuery?: (id: string) => string } = options,
     ) => {
       if (insertOp.op === "insertProse") {
         const requests = await attempt((d) => insertProseRequests(d, insertOp, insertOptions));
@@ -202,7 +204,7 @@ export async function commitOpsLive(
       const node = found.node;
       if (found.inBlock || node.kind !== "prose") throw new Error("Live commit can only replace a picture that sits on the page, not in a block");
       if (node.tag === "img" && node.image?.driveFileId === op.driveFileId) continue;
-      imageUri(options.mediaBase, op.driveFileId); // refuse before the old picture is removed
+      imageUri(options.mediaBase, op.driveFileId, options.mediaQuery); // refuse before the old picture is removed
       const place = await attempt((d) => locateTopLevel(d, op.nodeId));
       await write(await attempt((d) => removeRequests(d, op.nodeId)));
       doc = await google.fetchDocument(token, fileId);
@@ -226,7 +228,7 @@ export async function commitOpsLive(
       // Capture the fetchable URI before delete: Docs drops the old object, and a reinsert needs a URL.
       let movedImageUri: string | undefined;
       if (node.kind === "prose" && node.tag === "img") {
-        movedImageUri = resolveImageUri(options.mediaBase, node.image?.driveFileId ?? "", { doc });
+        movedImageUri = resolveImageUri(options.mediaBase, node.image?.driveFileId ?? "", { doc, mediaQuery: options.mediaQuery });
       }
       await write(await attempt((d) => removeRequests(d, op.nodeId)));
       doc = await google.fetchDocument(token, fileId);

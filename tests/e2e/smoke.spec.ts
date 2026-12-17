@@ -211,7 +211,7 @@ test("contextual insertion: plus between blocks opens a menu, Escape restores fo
   await plus.focus();
   await plus.press("Enter");
   const menu = page.getByRole("menu", { name: "Insert a block" });
-  await expect(menu.getByRole("menuitem")).toHaveText([/Text$/, /Hero$/, /Columns$/, /Cards$/]);
+  await expect(menu.getByRole("menuitem")).toHaveText([/Text$/, /Hero$/, /Columns$/, /Cards$/, /Image$/]);
   await expect(menu.getByRole("menuitem", { name: "Text" })).toBeFocused();
 
   // Dismissing changes nothing and returns focus to the trigger.
@@ -223,6 +223,20 @@ test("contextual insertion: plus between blocks opens a menu, Escape restores fo
   await plus.press("Enter");
   await page.getByRole("menuitem", { name: "Columns" }).click();
   await expectChip(page, "Commit", true);
+});
+
+test("the Image choice uploads a picture and inserts an image block (#353)", async ({ page }) => {
+  await page.goto("/edit/about");
+  await expectChip(page, "Commit", false);
+  const plus = page.getByRole("button", { name: /^Add at the end of section 1/ });
+  await plus.focus();
+  await plus.press("Enter");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("menuitem", { name: "Image" }).click();
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  await (await chooser).setFiles({ name: "dot.png", mimeType: "image/png", buffer: png });
+  await expectChip(page, "Commit", true);
+  await expect(page.frameLocator('iframe[title="Page preview"]').locator('img[data-pf-src^="/api/media/m_"]').last()).toBeVisible();
 });
 
 test("the formatting toolbar applies bold and a link to the selection", async ({ page }) => {
