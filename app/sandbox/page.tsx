@@ -14,7 +14,7 @@ export default async function SandboxPage() {
     getSessionSub({ readOnly: true }),
   ]);
   const signedIn = Boolean(sessionSub || (!serverSessionsEnabled() && await getLegacyAccessToken()));
-  const navigation = await getAppNavigation({ sessionSub, signedIn });
+  const navigation = await getAppNavigation({ active: "sandbox", sessionSub, signedIn });
 
   return (
     <PageEditor
