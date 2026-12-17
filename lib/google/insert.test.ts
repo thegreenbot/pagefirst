@@ -126,3 +126,8 @@ test("resolveImageUri prefers an explicit URI, then m_* media, then the Doc cont
   assert.throws(() => resolveImageUri("https://app", "kix.missing", { doc: {} }), /uploaded in Pagefirst/);
   assert.throws(() => resolveImageUri(undefined, "kix.missing"), /APP_URL is not set/);
 });
+
+test("resolveImageUri signs an uploaded media URL when a signer is given", () => {
+  const uri = resolveImageUri("https://app/", "m_abcd1234", { signMedia: (id) => `tok-${id}` });
+  assert.equal(uri, "https://app/api/media/m_abcd1234?mt=tok-m_abcd1234");
+});

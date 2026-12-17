@@ -402,10 +402,40 @@ export function PageEditor({
   }
 
   /** Inserts at a boundary and moves the caret to the first thing the author can type in. */
+  const pendingImageSlot = useRef<InsertionSlot | null>(null);
+  const imagePicker = useRef<HTMLInputElement>(null);
+
+  async function uploadInsertedImage(file: File) {
+    const slot = pendingImageSlot.current;
+    pendingImageSlot.current = null;
+    if (!slot || !findSection(modelRef.current.draft, slot.sectionId)) return;
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch("/api/media", { method: "POST", body });
+      const data: unknown = await response.json().catch(() => null);
+      const record = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
+      const id = typeof record.driveFileId === "string" ? record.driveFileId : "";
+      if (!response.ok || !id) {
+        setStatus(typeof record.error === "string" && record.error ? record.error : `Image upload failed (${response.status}). Choose a PNG, JPEG, GIF, or WebP up to 2 MB.`);
+        return;
+      }
+      const node: Prose = { kind: "prose", id: createId("p"), tag: "img", image: { driveFileId: id, alt: "" } };
+      if (edit({ op: "insertProse", sectionId: slot.sectionId, index: slot.index, node })) setSelectedId(node.id);
+    } catch (error) {
+      setStatus(messageOf(error));
+    }
+  }
+
   function insertAt(slot: InsertionSlot, kind: InsertKind) {
     if (!findSection(modelRef.current.draft, slot.sectionId)) return;
     if (kind === "image") {
-      if (!sandbox) return;
+      if (!sandbox) {
+        // Uploaded first: a node with no stored image would render nothing and fail on commit.
+        pendingImageSlot.current = slot;
+        imagePicker.current?.click();
+        return;
+      }
       const node: Prose = { kind: "prose", id: createId("p"), tag: "img", image: { driveFileId: STUDIO_IMAGE_ID, alt: "Studio" } };
       if (edit({ op: "insertProse", sectionId: slot.sectionId, index: slot.index, node })) setSelectedId(node.id);
       return;
@@ -841,6 +871,23 @@ export function PageEditor({
               resolveLocalImage={sandbox ? resolveSandboxImage : undefined}
               overlay={
                 <>
+                  {sandbox ? null : (
+                  <input
+                    ref={imagePicker}
+                    type="file"
+                    accept="image/png,image/jpeg,image/gif,image/webp"
+                    className="sr-only"
+                    tabIndex={-1}
+                    aria-hidden
+                    data-testid="insert-image-input"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (file) void uploadInsertedImage(file);
+                      else pendingImageSlot.current = null;
+                    }}
+                  />
+                  )}
                   {dragging ? null : <InsertionLayer slots={slots} nearKey={nearKey} onInsert={insertAt} sandbox={sandbox} />}
                   {topNode?.kind === "block" && topNode.name === "columns" && topRect && !dragging ? (
                     <ColumnDividers block={topNode} rect={topRect} onSet={(options, merge) => setColumnOptions(topNode.id, options, merge)} />

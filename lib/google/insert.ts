@@ -180,10 +180,11 @@ function nameRequests(nodeId: string, start: number, plans: ParagraphPlan[]): ob
  */
 const MEDIA_ID = /^m_[a-z0-9]{8}$/;
 
-export function imageUri(mediaBase: string | undefined, driveFileId: string): string {
+export function imageUri(mediaBase: string | undefined, driveFileId: string, signMedia?: (id: string) => string): string {
   if (!mediaBase) throw new Error("Live commit cannot insert images: APP_URL is not set, so Google cannot fetch them");
   if (!MEDIA_ID.test(driveFileId)) throw new Error("Live commit can only insert images uploaded in Pagefirst");
-  return `${mediaBase.replace(/\/+$/, "")}/api/media/${driveFileId}`;
+  const url = `${mediaBase.replace(/\/+$/, "")}/api/media/${driveFileId}`;
+  return signMedia ? `${url}?mt=${encodeURIComponent(signMedia(driveFileId))}` : url;
 }
 
 /** Short-lived content URI for a picture already in the Doc, when the Docs response includes it. */
@@ -199,10 +200,10 @@ export function contentUriOf(doc: DocsDocument | undefined, objectId: string): s
 export function resolveImageUri(
   mediaBase: string | undefined,
   driveFileId: string,
-  options: { doc?: DocsDocument; imageUri?: string } = {},
+  options: { doc?: DocsDocument; imageUri?: string; signMedia?: (id: string) => string } = {},
 ): string {
   if (options.imageUri) return options.imageUri;
-  if (MEDIA_ID.test(driveFileId)) return imageUri(mediaBase, driveFileId);
+  if (MEDIA_ID.test(driveFileId)) return imageUri(mediaBase, driveFileId, options.signMedia);
   const fromDoc = contentUriOf(options.doc, driveFileId);
   if (fromDoc) return fromDoc;
   if (!mediaBase) throw new Error("Live commit cannot insert images: APP_URL is not set, so Google cannot fetch them");
@@ -212,11 +213,11 @@ export function resolveImageUri(
 export function insertProseRequests(
   doc: DocsDocument,
   op: Extract<Op, { op: "insertProse" }>,
-  options: { mediaBase?: string; imageUri?: string } = {},
+  options: { mediaBase?: string; imageUri?: string; signMedia?: (id: string) => string } = {},
 ): object[] {
   const picture =
     op.node.tag === "img"
-      ? resolveImageUri(options.mediaBase, op.node.image?.driveFileId ?? "", { doc, imageUri: options.imageUri })
+      ? resolveImageUri(options.mediaBase, op.node.image?.driveFileId ?? "", { doc, imageUri: options.imageUri, signMedia: options.signMedia })
       : null;
   const plans = paragraphsOf(op.node);
   const at = insertionIndex(doc, op.sectionId, op.index);

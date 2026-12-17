@@ -68,6 +68,30 @@ test("insert block, then undo and redo", async ({ page }) => {
   await expectChip(page, "Commit", true);
 });
 
+test("insert an image from the plus menu and render it", async ({ page }) => {
+  const preview = await openSeed(page, "default-about");
+  const imagesAtStart = await preview.locator("img").count();
+  const plus = page.getByRole("button", { name: /^Add at the end of section 1/ });
+  await plus.focus();
+  await plus.press("Enter");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("menuitem", { name: "Image" }).click();
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  await (await chooser).setFiles({ name: "dot.png", mimeType: "image/png", buffer: png });
+  await expect(preview.locator("img")).toHaveCount(imagesAtStart + 1);
+  await expectChip(page, "Commit", true);
+});
+
+test("seeded images load after a reset", async ({ page }) => {
+  const preview = await openSeed(page, "seed-images");
+  const images = preview.locator("img");
+  await expect(images.first()).toBeVisible();
+  await expect.poll(async () => images.evaluateAll((all) => all.every((img) => (img as HTMLImageElement).naturalWidth > 0))).toBe(true);
+});
+
 test("reorder a block with the grip and undo", async ({ page }) => {
   const preview = await openSeed(page, "default-about");
   await preview.locator("h1[data-pf-id]").first().click();

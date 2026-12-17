@@ -114,6 +114,8 @@ function steps(ops: Op[]): Op[][] {
 
 export type CommitLiveOptions = {
   mediaBase?: string;
+  /** Signs the fetch URL of an uploaded image so Google can read it without a session (#353). */
+  signMedia?: (mediaId: string) => string;
   /**
    * Wraps each image insert the way a temporary public Drive share will (#20).
    * Dev-mock supplies a simulation that never calls Google (#265).
@@ -144,7 +146,7 @@ export async function commitOpsLive(
       throw new Error("Live commit does not support inserting images inside a block");
     }
     if (op.op === "insertProse" && op.node.tag === "img") {
-      resolveImageUri(options.mediaBase, op.node.image?.driveFileId ?? "", { doc: start });
+      resolveImageUri(options.mediaBase, op.node.image?.driveFileId ?? "", { doc: start, signMedia: options.signMedia });
     }
   }
   let doc = start;
@@ -169,7 +171,7 @@ export async function commitOpsLive(
     const write = (requests: object[]) => (requests.length > 0 ? google.batchUpdate(token, fileId, requests) : Promise.resolve());
     const insert = async (
       insertOp: Extract<Op, { op: "insertProse" | "insertBlock" }>,
-      insertOptions: { mediaBase?: string; imageUri?: string } = options,
+      insertOptions: { mediaBase?: string; imageUri?: string; signMedia?: (id: string) => string } = options,
     ) => {
       if (insertOp.op === "insertProse") {
         const requests = await attempt((d) => insertProseRequests(d, insertOp, insertOptions));
@@ -226,7 +228,10 @@ export async function commitOpsLive(
       // Capture the fetchable URI before delete: Docs drops the old object, and a reinsert needs a URL.
       let movedImageUri: string | undefined;
       if (node.kind === "prose" && node.tag === "img") {
-        movedImageUri = resolveImageUri(options.mediaBase, node.image?.driveFileId ?? "", { doc });
+        const movedId = node.image?.driveFileId ?? "";
+        const uri = resolveImageUri(options.mediaBase, movedId, { doc });
+        // An uploaded image is signed again at insert time: a token captured now could expire first.
+        if (!/^m_[a-z0-9]{8}$/.test(movedId)) movedImageUri = uri;
       }
       await write(await attempt((d) => removeRequests(d, op.nodeId)));
       doc = await google.fetchDocument(token, fileId);

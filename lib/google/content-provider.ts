@@ -1,3 +1,5 @@
+import { signMediaToken } from "@/lib/media-token";
+import { mediaOwnerKey } from "@/lib/media";
 import type { AdoptResult, ContentProvider, MediaReader } from "@/lib/content/provider";
 import { slugify } from "@/lib/content/slug";
 import { mockMediaBase, withSimulatedTempShare } from "@/lib/dev/media";
@@ -78,6 +80,8 @@ export function googleContentProvider(google: GoogleClient): ContentProvider {
       const mock = devMockEnabled();
       await commitOpsLive(google, token, fileId, doc, ops, {
         mediaBase: process.env.APP_URL?.trim() || (mock ? mockMediaBase() : undefined),
+        // Google fetches uploads without a session cookie, so hand it a 60-second signed URL (#353).
+        signMedia: mock || !request.sub ? undefined : (mediaId) => signMediaToken(mediaId, mediaOwnerKey(request.sub!)),
         withTempShare: mock
           ? (driveFileId, run) => withSimulatedTempShare(driveFileId, run, { actorSub: request.sub, requestId: request.requestId })
           : undefined,

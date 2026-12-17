@@ -10,12 +10,12 @@ const workspaceChoices: { kind: InsertKind; label: string; icon: string }[] = [
   { kind: "hero", label: "Hero", icon: "▭" },
   { kind: "columns", label: "Columns", icon: "◫" },
   { kind: "cards", label: "Cards", icon: "☰" },
+  { kind: "image", label: "Image", icon: "▧" },
 ];
 
-const sandboxChoices: typeof workspaceChoices = [...workspaceChoices, { kind: "image", label: "Image", icon: "▧" }];
-
-export function insertChoices(sandbox = false) {
-  return sandbox ? sandboxChoices : workspaceChoices;
+/** Every editor offers Image: the sandbox keeps the file locally, the workspace uploads it. */
+export function insertChoices(_sandbox = false) { // eslint-disable-line @typescript-eslint/no-unused-vars
+  return workspaceChoices;
 }
 
 /**
