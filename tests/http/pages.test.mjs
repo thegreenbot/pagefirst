@@ -10,10 +10,49 @@ async function postJson(base, path, body, headers = {}) {
   });
 }
 
+describe("editor access on a production build", () => {
+  let app;
+  before(async () => {
+    app = await startApp({ env: { PAGEFIRST_DEV_SAMPLE: "1" } });
+  });
+  after(async () => {
+    await app?.stop();
+  });
+
+  test("an anonymous editor request goes to sign-in with a safe return link", async () => {
+    for (const fileId of ["about", "notes", "doc1"]) {
+      const response = await fetch(`${app.base}/edit/${fileId}`, { redirect: "manual" });
+      const location = new URL(response.headers.get("location"), app.base);
+      assert.equal(response.status, 307);
+      assert.equal(location.pathname, "/library");
+      assert.equal(location.searchParams.get("return"), `/edit/${fileId}`);
+      const landing = await fetch(location);
+      const html = await landing.text();
+      assert.ok(html.includes('id="login"'));
+      assert.ok(!html.includes('name="title"'));
+      assert.ok(!html.includes('title="Page preview"'));
+    }
+  });
+
+  test("unauthenticated page reads and writes return 401 with sample mode disabled", async () => {
+    const headers = { "content-type": "application/json", "sec-fetch-site": "same-origin" };
+    for (const [method, path] of [
+      ["GET", "/api/pages"], ["GET", "/api/pages/about"], ["GET", "/api/pages/other"],
+      ["POST", "/api/pages/about/commit"], ["POST", "/api/pages/about/import"],
+      ["POST", "/api/pages/about/publish"], ["DELETE", "/api/pages/about/publish"],
+      ["PUT", "/api/pages/about/presentation"],
+    ]) {
+      const response = await fetch(`${app.base}${path}`, { method, headers, ...(method === "GET" ? {} : { body: "{}" }) });
+      assert.equal(response.status, 401, `${method} ${path}`);
+      assert.deepEqual(await response.json(), { error: "Sign in to Pagefirst to continue." });
+    }
+  });
+});
+
 describe("page routes in sample mode", () => {
   let app;
   before(async () => {
-    app = await startApp({ google: false });
+    app = await startApp({ sample: true });
   });
   after(async () => {
     await app?.stop();
@@ -188,7 +227,7 @@ describe("page routes signed in to Google", () => {
 
   test("an expired or forged session cannot list Docs", async () => {
     const res = await fetch(`${app.base}/api/pages`, { headers: { cookie: "pf_access=forged" } });
-    assert.equal(res.status, 500);
+    assert.equal(res.status, 401);
     assert.doesNotMatch(await res.text(), /forged/);
   });
 

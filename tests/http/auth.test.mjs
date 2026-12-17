@@ -11,8 +11,10 @@ describe("Google OAuth routes", () => {
     await app?.stop();
   });
 
-  async function beginSignIn() {
-    const res = await fetch(`${app.base}/api/auth/google`, { redirect: "manual" });
+  async function beginSignIn(returnTo) {
+    const url = new URL("/api/auth/google", app.base);
+    if (returnTo) url.searchParams.set("return", returnTo);
+    const res = await fetch(url, { redirect: "manual" });
     assert.equal(res.status, 307);
     const location = new URL(res.headers.get("location"));
     const jar = cookiesFrom(res);
@@ -55,32 +57,48 @@ describe("Google OAuth routes", () => {
     assert.match(raw, /SameSite=lax/i);
   });
 
-  test("sign-in opens the dashboard and account, and logging out restores the public homepage", async () => {
-    const { location, jar } = await beginSignIn();
-    const callback = await fetch(`${app.base}/api/auth/callback?code=good&state=${location.searchParams.get("state")}`, {
+  test("returns to the requested editor document after sign-in", async () => {
+    const editor = await fetch(`${app.base}/edit/doc1`, { redirect: "manual" });
+    assert.equal(editor.status, 307);
+    const landing = await fetch(new URL(editor.headers.get("location"), app.base));
+    const login = new URL(`/api/auth/google?${new URLSearchParams({ return: "/edit/doc1" })}`, app.base);
+    assert.match(await landing.text(), new RegExp(`href="${login.pathname}\\${login.search}"`));
+
+    const { jar } = await beginSignIn("/edit/doc1");
+    const res = await fetch(`${app.base}/api/auth/callback?code=good&state=${encodeURIComponent(jar.pf_state)}`, {
       redirect: "manual",
       headers: { cookie: cookieHeader(jar) },
     });
-    const cookie = cookieHeader(cookiesFrom(callback));
-    const dashboard = await fetch(callback.headers.get("location"), { headers: { cookie } });
-    const html = await dashboard.text();
-    assert.match(html, /<h1>Your workspace<\/h1>/);
-    assert.match(html, /href="\/edit\/doc1\?site=1"/);
-    assert.match(html, /href="\/account"/);
+    assert.equal(res.headers.get("location"), `${app.base}/edit/doc1`);
+    assert.equal(cookiesFrom(res).pf_return, "");
+  });
 
-    const account = await fetch(`${app.base}/account`, { headers: { cookie } });
-    assert.match(await account.text(), /author@example\.com/);
+  test("ignores return destinations outside the permitted app routes", async () => {
+    for (const destination of ["https://example.com/", "//example.com/", "/edit/../library", "/edit/doc1/extra", "/edit/doc1\n"]) {
+      const { jar } = await beginSignIn(destination);
+      assert.equal(jar.pf_return, undefined);
+    }
+  });
 
-    const logout = await fetch(`${app.base}/api/auth/logout`, {
+  test("a create-page form stops working when the author's session ends", async () => {
+    const response = await fetch(`${app.base}/library`, { headers: { cookie: "pf_access=fake-token" } });
+    assert.equal(response.status, 200);
+    const signedInHtml = await response.text();
+    const form = [...signedInHtml.matchAll(/<form\b[^>]*>.*?<\/form>/gs)].find(([markup]) => markup.includes('name="title"'))?.[0];
+    const actionField = form?.match(/name="(\$ACTION_ID_[\w]+)"/)?.[1];
+    assert.ok(actionField, "the signed-in create-page action is registered");
+
+    const body = new FormData();
+    body.set(actionField, "");
+    body.set("title", "New page");
+    const submitted = await fetch(`${app.base}/library`, {
       method: "POST",
+      headers: { origin: app.base },
+      body,
       redirect: "manual",
-      headers: { cookie, origin: app.base },
     });
-    assert.equal(cookiesFrom(logout).pf_access, "");
-    const home = await fetch(logout.headers.get("location"));
-    assert.match(await home.text(), /Log in with Google/);
-    const signedOutAccount = await fetch(`${app.base}/account`, { redirect: "manual" });
-    assert.equal(signedOutAccount.headers.get("location"), "/library");
+    assert.ok(submitted.status >= 400, `signed-out form submission returned ${submitted.status}`);
+    assert.equal(submitted.headers.get("location"), null);
   });
 
   test("callback with a state that does not match is refused", async () => {
@@ -152,7 +170,7 @@ describe("Google OAuth routes without credentials", () => {
     await app?.stop();
   });
 
-  test("sign-in sends the user back to sample mode", async () => {
+  test("sign-in reports that Google is unavailable", async () => {
     const res = await fetch(`${app.base}/api/auth/google`, { redirect: "manual" });
     assert.equal(new URL(res.headers.get("location")).search, "?google=unconfigured");
     assert.equal(cookiesFrom(res).pf_state, undefined);

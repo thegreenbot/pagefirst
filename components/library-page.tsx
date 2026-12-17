@@ -1,59 +1,125 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { WorkspaceHeader } from "@/components/workspace-header";
-import { HomeDashboard } from "@/components/home-dashboard";
-import { HomeLanding } from "@/components/home-landing";
+import { AppHeader } from "@/components/app-header";
+import { Dashboard } from "@/components/dashboard/dashboard";
+import { NewPageForm } from "@/components/new-page-form";
 import { OpenDocPicker } from "@/components/open-doc-picker";
-import { auditAction } from "@/lib/audit-request";
-import { dashboardSite, dashboardStorageKey } from "@/lib/dashboard";
-import { pickerConfig } from "@/lib/google/config";
+import { SignedOutLibrary } from "@/components/signed-out-library";
+import { SiteFooter } from "@/components/site-footer";
+import { devMockEnabled } from "@/lib/dev/mode";
+import { pickerOffered } from "@/lib/google/config";
 import { editorHomeHref } from "@/lib/http/request-surface";
 import type { Library } from "@/lib/page/types";
-import { createPage, isSampleContext, listPages } from "@/lib/service";
-import { sessionContext } from "@/lib/store";
+import { ServiceError } from "@/lib/service/context";
+import { EDITOR_SIGN_IN_REQUIRED, getEditorSession, safeReturnPath, serverSessionsEnabled } from "@/lib/session";
+import { createPage, listPages } from "@/lib/store";
+import { auditAction } from "@/lib/audit-request";
 
-async function createPageAction(sample: boolean, formData: FormData) {
+async function createPageAction(formData: FormData) {
   "use server";
-  const context = await sessionContext();
-  if (isSampleContext(context) !== sample) redirect(await editorHomeHref());
+  const session = await getEditorSession();
+  if (!session) throw new ServiceError("unauthenticated", EDITOR_SIGN_IN_REQUIRED);
   const value = formData.get("title");
-  const title = (typeof value === "string" ? value.trim() : "") || "Untitled";
-  const created = await createPage(context, title);
-  await auditAction({ event: "page.create", outcome: "ok", fileId: created.page.fileId, resultRevisionId: created.page.revisionId });
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  const title = trimmed || "Untitled";
+  const created = await createPage(title, session);
+  await auditAction({ event: "page.create", outcome: "ok", fileId: created.page.fileId, resultRevisionId: created.page.revisionId, pagePath: created.page.path });
   redirect(`/edit/${created.page.fileId}?site=1`);
 }
 
+function messageOf(error: unknown): string {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return message || "Could not load pages.";
+}
+
+/** The signed-in page library. On the app host this is `/`. On one origin it is `/library`. */
 export async function LibraryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ google?: string | string[]; demo?: string }>;
+  searchParams: Promise<{ google?: string | string[]; return?: string | string[]; view?: string | string[] }>;
 }) {
-  const [query, context, homeHref] = await Promise.all([searchParams, sessionContext(), editorHomeHref()]);
-  const sample = isSampleContext(context);
-  if (sample && query.demo !== "1") {
-    const google = Array.isArray(query.google) ? query.google[0] : query.google;
-    return <HomeLanding google={google} homeHref={homeHref} />;
+  const query = await searchParams;
+  const google = Array.isArray(query.google) ? query.google[0] : query.google;
+  const session = await getEditorSession();
+  if (!session) {
+    const returnTo = safeReturnPath(Array.isArray(query.return) ? query.return[0] : query.return);
+    const loginHref = returnTo ? `/api/auth/google?${new URLSearchParams({ return: returnTo })}` : "/api/auth/google";
+    return <SignedOutLibrary loginHref={loginHref} googleError={google} />;
+  }
+  const sub = serverSessionsEnabled() && !devMockEnabled() ? session.sub : null;
+  if (sub && query.view !== "all") {
+    return (
+      <>
+        <AppHeader active="pages" />
+        <Dashboard sub={sub} createPageAction={createPageAction} showPicker={pickerOffered()} />
+        <SiteFooter />
+      </>
+    );
   }
 
-  const [libraryResult, siteResult] = await Promise.allSettled([
-    listPages(context),
-    sample ? null : dashboardSite(context.actor.sub),
-  ]);
-  const library: Library | undefined = libraryResult.status === "fulfilled" ? libraryResult.value : undefined;
-  const site = siteResult.status === "fulfilled" ? siteResult.value : null;
+  let library: Library | undefined;
+  let loadError: string | undefined;
+  try {
+    library = await listPages(session);
+  } catch (error) {
+    loadError = messageOf(error);
+  }
+
+  const showSampleNote = library?.sample === true;
 
   return (
     <>
-      <WorkspaceHeader homeHref={homeHref} mode={sample ? "sample" : "dashboard"} />
-      <HomeDashboard
-        pages={library?.pages ?? []}
-        site={site}
-        sample={sample}
-        storageKey={dashboardStorageKey(sample, context.actor.sub)}
-        loadError={libraryResult.status === "rejected" ? "Could not load your pages. Refresh to try again." : null}
-        siteError={siteResult.status === "rejected"}
-        createPage={createPageAction.bind(null, sample)}
-        picker={!sample && pickerConfig() ? <OpenDocPicker /> : null}
-      />
+      <AppHeader active="pages" />
+      <main className="mx-auto max-w-5xl px-5 pb-16">
+        <section className="border-b border-rule py-14">
+          {sub ? <Link href={await editorHomeHref()} className="mb-4 inline-block text-sm text-green underline underline-offset-2">Back to dashboard</Link> : null}
+          <h1 className="font-serif text-5xl tracking-tight text-ink">Pages</h1>
+          <p className="mt-4 max-w-2xl text-lg leading-relaxed text-ink-soft">
+            An author edits the preview. Commit writes the Google Doc. Publish uploads a static snapshot.
+          </p>
+          {showSampleNote ? (
+            <p className="mt-6 max-w-2xl text-sm leading-relaxed text-ink-soft">
+              These are sample pages.{" "}
+              <a id="login" href="/api/auth/google" className="scroll-mt-24 text-green underline underline-offset-2">
+                Connect Google
+              </a>{" "}
+              to edit Docs you own.
+            </p>
+          ) : null}
+        </section>
+
+        <section className="py-14">
+          {loadError ? (
+            <p role="alert" className="mb-8 border border-rule bg-paper-2 px-4 py-3 text-sm text-ink">
+              {loadError}
+            </p>
+          ) : null}
+
+          {library && library.pages.length === 0 ? <p className="text-ink-soft">No pages yet.</p> : null}
+
+          {library && library.pages.length > 0 ? (
+            <ul className="divide-y divide-rule border-y border-rule">
+              {library.pages.map((page) => (
+                <li key={page.fileId}>
+                  <Link href={`/edit/${page.fileId}?site=1`} className="block py-4 text-ink">
+                    <span className="block font-serif text-2xl tracking-tight">{page.title}</span>
+                    <span className="mt-1 block text-sm text-ink-soft">
+                      {page.path}
+                      {page.changed ? (
+                        <span className="ml-3 border border-rule bg-paper-2 px-2 py-0.5 text-xs text-ink">Changed in Google Doc</span>
+                      ) : null}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          <NewPageForm action={createPageAction} />
+          {pickerOffered() && !showSampleNote ? <OpenDocPicker /> : null}
+        </section>
+      </main>
+      <SiteFooter />
     </>
   );
 }

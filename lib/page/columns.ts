@@ -144,6 +144,11 @@ export function moveInOrder(order: readonly number[], from: number, to: number):
 export function columnsLayoutCss(optionLists: readonly (readonly string[])[]): string {
   const seen = new Set<string>();
   let css = "";
+  // Equal columns write no width token, so they would take their layout only from the theme's
+  // block CSS. A site locked to an older theme package may not have that rule: state it here.
+  if (optionLists.some((options) => !options.some((option) => option.startsWith("cols-")))) {
+    css += `@media(min-width:${STACK_BREAKPOINT}){.columns:not([class*="cols-"]){display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}}`;
+  }
   for (const options of optionLists) {
     for (const option of options) {
       if (seen.has(option) || !TOKEN.test(option)) continue;

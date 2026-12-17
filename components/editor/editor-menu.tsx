@@ -31,6 +31,7 @@ export type EditorMenuProps = {
   snapshotHref: string | null;
   cloudflareHref: string | null;
   onPageSettings: () => void;
+  sandbox?: boolean;
 };
 
 /** The content of the Editor chip's menu (#230): page-level actions; block and column controls stay on the canvas. */
@@ -52,7 +53,7 @@ export function EditorMenu(props: EditorMenuProps) {
         onSelect={() => setInserting((value) => !value)}
       />
       {inserting
-        ? insertChoices.map((choice) => (
+        ? insertChoices(props.sandbox).map((choice) => (
             <div key={choice.kind} className="pl-4">
               <ChipItem
                 label={choice.label}
@@ -71,8 +72,13 @@ export function EditorMenu(props: EditorMenuProps) {
       <ChipItem label="Undo" disabled={!props.canUndo} onSelect={props.onUndo} />
       <ChipItem label="Redo" disabled={!props.canRedo} onSelect={props.onRedo} />
       <hr className="my-1 border-rule" />
-      <ChipItem label="Commit" hint={props.dirty ? "Save your edits to the Google Doc" : "No changes to commit"} disabled={!props.dirty || props.committing} onSelect={run(props.onCommit)} />
-      {props.snapshotHref ? (
+      <ChipItem
+        label="Commit"
+        hint={props.sandbox ? "Available in your workspace" : props.dirty ? "Save your edits to the Google Doc" : "No changes to commit"}
+        disabled={!props.sandbox && (!props.dirty || props.committing)}
+        onSelect={run(props.onCommit)}
+      />
+      {props.sandbox ? null : props.snapshotHref ? (
         <a role="menuitem" href={props.snapshotHref} className="grid gap-0.5 rounded px-3 py-2 text-sm hover:bg-rule focus:bg-rule focus:outline-none pointer-coarse:py-3">
           <span>Preview</span>
           <span className="text-xs text-ink-soft">Open the last published snapshot</span>
@@ -82,16 +88,18 @@ export function EditorMenu(props: EditorMenuProps) {
       )}
       <ChipItem
         label="Publish"
-        hint={props.dirty ? "Commit this draft, then publish" : "Publish the committed page"}
-        disabled={props.dirty || props.publishing}
+        hint={props.sandbox ? "Available in your workspace" : props.dirty ? "Commit this draft, then publish" : "Publish the committed page"}
+        disabled={!props.sandbox && (props.dirty || props.publishing)}
         onSelect={run(props.onPublish)}
       />
-      <label className="flex items-start gap-2 px-3 py-1 text-xs leading-snug text-ink-soft">
-        <input type="checkbox" className="mt-0.5" checked={props.publicCopy} onChange={(event) => props.onPublicCopy(event.target.checked)} />
-        Public copy. Anyone with the Cloudflare link can read it.
-      </label>
-      {props.usage}
-      {props.cloudflareHref ? (
+      {props.sandbox ? null : (
+        <label className="flex items-start gap-2 px-3 py-1 text-xs leading-snug text-ink-soft">
+          <input type="checkbox" className="mt-0.5" checked={props.publicCopy} onChange={(event) => props.onPublicCopy(event.target.checked)} />
+          Public copy. Anyone with the Cloudflare link can read it.
+        </label>
+      )}
+      {props.sandbox ? null : props.usage}
+      {!props.sandbox && props.cloudflareHref ? (
         <a role="menuitem" href={props.cloudflareHref} className="rounded px-3 py-2 text-sm text-green underline underline-offset-2 hover:bg-rule focus:bg-rule focus:outline-none">
           Open on Cloudflare
         </a>

@@ -1,6 +1,4 @@
 import { createHash, randomInt } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { databaseConfigured, query } from "@/lib/db/client";
 import {
   cacheDevMedia,
@@ -13,6 +11,7 @@ import {
 } from "@/lib/dev/media";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { devPersistEnabled, ensureDevPersistLoaded, noteDevPersistWrite } from "@/lib/dev/persist";
+import { STUDIO_IMAGE_ID as SEED_ID, STUDIO_IMAGE_SVG } from "@/lib/page/fixture-media";
 
 type MediaRecord = {
   mime: string;
@@ -24,16 +23,14 @@ export type MemoryMediaSnapshot = { id: string; mime: string; bytesBase64: strin
 const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 const MAX_BYTES = 2_000_000;
 const MAX_UPLOADS = 24;
-const SEED_ID = "sample-studio";
-
 const mediaHolder = globalThis as typeof globalThis & {
   __pageFirstMedia?: Map<string, MediaRecord>;
 };
 
 function seedRecord(): MediaRecord {
   return {
-    mime: "image/webp",
-    bytes: readFileSync(join(process.cwd(), "public/brand/studio-editor.webp")),
+    mime: "image/svg+xml",
+    bytes: new TextEncoder().encode(STUDIO_IMAGE_SVG),
   };
 }
 

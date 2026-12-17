@@ -1,16 +1,19 @@
 import { NextResponse } from "next/server";
+import { editorSignInRequired } from "@/lib/guard";
+import { ServiceError } from "@/lib/service/context";
+import { getEditorSession } from "@/lib/session";
 import { listPages } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const session = await getEditorSession();
+  if (!session) return editorSignInRequired();
   try {
-    const library = await listPages();
+    const library = await listPages(session);
     return NextResponse.json(library);
   } catch (error) {
-    const message =
-      (error instanceof Error ? error.message : typeof error === "string" ? error : "") ||
-      "Could not list pages.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    if (error instanceof ServiceError) return NextResponse.json({ error: error.message }, { status: error.status });
+    throw error;
   }
 }

@@ -2,7 +2,7 @@ import type { PublishResult } from "@/lib/page/types";
 import { renderPageHtml } from "@/lib/page/render";
 import { encodeMissing, planImages, recordSiteRenditions, siteHasRenditions } from "@/lib/publish/images";
 import { mediaOwnerKey } from "@/lib/media";
-import { docImageReader } from "@/lib/publish/doc-images";
+import { contentImageReader } from "@/lib/publish/doc-images";
 import { readPreviewAsset, savePreview, savePreviewAssets } from "@/lib/publish/preview";
 import { publishToSite, retireMovedPath, siteHostname, sitePublishingEnabled, unpublishFromSite } from "@/lib/publish/sites";
 import { isCurrentRender, recordRenderKey, renderKey } from "@/lib/site/render-key";
@@ -12,7 +12,8 @@ import { databaseConfigured } from "@/lib/db/client";
 import { recordSitePage } from "@/lib/site/theme-preview";
 import { reservePublish, PublishLimitError } from "@/lib/tenant/limits";
 import { requireScope, ServiceError, type ServiceContext } from "./context";
-import { getPage, googleFor } from "./pages";
+import { getPage } from "./pages";
+import { providerFor } from "./provider";
 import { snapshotPage } from "./snapshots";
 
 export type PublishResponse = PublishResult & { warning?: string; unchanged?: boolean };
@@ -46,6 +47,7 @@ export type PublishOutcome = { response: PublishResponse; audit: PublishAudit };
  * `forbidden` when the credential lacks the scope.
  */
 export async function publish(ctx: ServiceContext, fileId: string, options: PublishOptions = {}): Promise<PublishOutcome> {
+  const { accessToken, provider: sourceProvider } = ctx.source;
   const wantsPublic = options.public === true;
   // A preview only reads; a public copy is its own scope, never implied by commit.
   requireScope(ctx, wantsPublic ? "pages:publish" : "pages:read");
@@ -65,25 +67,21 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
   const renderContext = await renderContextFor(payload.sample ? null : ctx.actor.sub, fileId, ctx.siteId);
   const key = renderKey(payload.page.revisionId, renderContext);
   // Same revision, theme and site config as the last public publish: nothing to render or upload (#67).
-  if (wantsPublic && ctx.googleToken && ctx.actor.sub && !payload.sample && sitePublishingEnabled()) {
+  if (wantsPublic && accessToken && ctx.actor.sub && !payload.sample && sitePublishingEnabled()) {
     const siteId = ctx.siteId ?? (await siteForOwner(ctx.actor.sub));
-    if (await isCurrentRender(siteId, fileId, key)) {
+    if (await isCurrentRender(siteId, fileId, key, sourceProvider)) {
       const path = payload.page.path.replace(/^\/+/, "");
       const response: PublishResponse = { ok: true, sample: false, previewPath: `/published/${fileId}`, url: `https://${await siteHostname(siteId)}/${path === "index" ? "" : path}`, unchanged: true };
       return { response, audit: { outcome: "ok", errorCode: "public:unchanged", siteId, resultRevisionId: payload.page.revisionId, pagePath: payload.page.path } };
     }
   }
-  // Image renditions (#61 / #245): media store first, then Docs inline-object contentUri.
-  const google = ctx.googleToken && !payload.sample ? googleFor(ctx) : null;
+  // Image renditions (#61 / #245): media store first, then the source document.
+  const provider = accessToken && !payload.sample ? providerFor(ctx) : null;
   const imagePlan = await planImages(
     payload.page,
-    docImageReader({
-      token: ctx.googleToken,
+    contentImageReader({
       ownerKey: ctx.actor.sub ? mediaOwnerKey(ctx.actor.sub) : "local",
-      loadDoc: async () => {
-        if (!google || !ctx.googleToken) return {};
-        return google.fetchDocument(ctx.googleToken, fileId);
-      },
+      readSource: accessToken ? provider?.readMedia?.(accessToken, fileId) : undefined,
     }),
   );
   const { html, csp, assets, preloads, warnings } = renderPageHtml(payload.page, "publish", renderContext, imagePlan.images);
@@ -113,30 +111,30 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
 
   if (!wantsPublic) return audit("ok", "preview");
 
-  if (!ctx.googleToken) {
+  if (!accessToken) {
     response.warning = "Sign in with Google before publishing a public copy.";
     return audit("denied", "public:signed_out");
   }
 
   if (sitePublishingEnabled()) {
     // Each account publishes to its own site (#94), so no allow-list is needed.
-    if (!ctx.actor.sub || payload.sample) {
+    if (!ctx.actor.sub || payload.sample || !provider) {
       response.warning = "Sign in with Google before publishing a public copy.";
       return audit("denied", "public:no_account");
     }
     let release: () => Promise<void> = async () => undefined;
     try {
       const siteId = ctx.siteId ?? (await siteForOwner(ctx.actor.sub));
-      release = await reservePublish(siteId, fileId);
+      release = await reservePublish(siteId, fileId, sourceProvider);
       const uploaded = await siteHasRenditions(siteId, imagePlan.planned.map((image) => image.hash));
       const siteImages = await encodeMissing(imagePlan.planned, (image) => uploaded.has(image.hash));
       const published = await publishToSite(siteId, payload.page.path, { html, csp, preloads, assets: [...assets, ...siteImages.assets] });
       await recordSiteRenditions(published.siteId, siteImages.encoded);
       // Theme change previews sample these pages, and applying one republishes them (#66).
-      await retireMovedPath(published.siteId, fileId, payload.page.path);
-      await recordSitePage(published.siteId, { fileId, path: payload.page.path, revisionId: payload.page.revisionId });
-      await recordRenderKey(published.siteId, fileId, key);
-      await snapshotPage(ctx, googleFor(ctx), payload.page, "publish", { importId: options.importId });
+      await retireMovedPath(published.siteId, fileId, payload.page.path, sourceProvider);
+      await recordSitePage(published.siteId, { fileId, path: payload.page.path, revisionId: payload.page.revisionId, provider: sourceProvider });
+      await recordRenderKey(published.siteId, fileId, key, sourceProvider);
+      await snapshotPage(ctx, provider, payload.page, "publish", { importId: options.importId });
       response.url = published.url;
       return audit("ok", "public", published.siteId);
     } catch (error) {
@@ -161,5 +159,5 @@ export async function unpublishPage(ctx: ServiceContext, fileId: string): Promis
   requireScope(ctx, "pages:publish");
   if (!ctx.actor.sub || !sitePublishingEnabled()) throw new ServiceError("unsupported", "Public publishing isn't set up on this instance.");
   const siteId = ctx.siteId ?? (await siteForOwner(ctx.actor.sub));
-  return { ok: true, removed: await unpublishFromSite(siteId, fileId) };
+  return { ok: true, removed: await unpublishFromSite(siteId, fileId, ctx.source.provider) };
 }

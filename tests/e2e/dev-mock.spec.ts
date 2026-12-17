@@ -21,11 +21,10 @@ test("dev-mock signs in implicitly and lists the seed library", async ({ page })
   // On one origin (local / preview) the library is `/library`; `/` is marketing (#301).
   await page.goto("/library");
   await expect(page.getByRole("status").filter({ hasText: "Local mock" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Your workspace" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Sample workspace" })).toHaveCount(0);
-  const pages = page.getByRole("region", { name: "All pages" });
-  await expect(pages.locator('a[href="/edit/default-about?site=1"]')).toBeVisible();
-  await expect(pages.locator('a[href="/edit/seed-columns-layout?site=1"]')).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Pages" })).toBeVisible();
+  await expect(page.getByText("These are sample pages.")).toHaveCount(0);
+  await expect(page.locator('a[href="/edit/default-about?site=1"]')).toBeVisible();
+  await expect(page.locator('a[href="/edit/seed-columns-layout?site=1"]')).toBeVisible();
   await expect(page.getByRole("link", { name: "Dev panel" })).toBeVisible();
 });
 
@@ -139,4 +138,23 @@ test.describe("on a phone", () => {
     await sheet.getByRole("button", { name: "Done" }).tap();
     await expect(sheet).toBeHidden();
   });
+});
+
+test("the editor shares a keyboard-accessible app header on a narrow viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await openSeed(page, "default-about");
+  const nav = page.getByRole("navigation", { name: "App navigation" });
+  await expect(page.getByRole("banner").filter({ has: nav })).toHaveCount(1);
+  await expect(nav.getByRole("link", { name: "Sandbox" })).toHaveAttribute("href", "/sandbox");
+  await expect(nav.getByRole("link", { name: "Login" })).toHaveCount(0);
+
+  const account = nav.getByText("My Account", { exact: true });
+  const organizations = nav.getByRole("link", { name: "Organizations" });
+  await account.focus();
+  await account.press("Enter");
+  await expect(organizations).toBeVisible();
+  await organizations.focus();
+  await organizations.press("Escape");
+  await expect(organizations).toBeHidden();
+  await expect(account).toBeFocused();
 });

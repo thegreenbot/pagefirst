@@ -5,7 +5,9 @@ import type { NodeRect } from "@/lib/editor/insertion-slots";
 import type { Op, Prose } from "@/lib/page/types";
 import { useCompactChrome, useKeyboardInset } from "@/components/editor/use-viewport";
 
-const ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml";
+const RASTER_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const MAX_LOCAL_IMAGE_BYTES = 5 * 1024 * 1024;
+const ACCEPT = "image/png,image/jpeg,image/gif,image/webp";
 
 const pill =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-rule bg-paper px-4 text-sm text-ink shadow-md pointer-coarse:min-h-11";
@@ -49,12 +51,14 @@ export function ImageControls({
   onEdit,
   onReport,
   onRemove,
+  storeLocalImage,
 }: {
   node: Prose;
   rect: NodeRect;
   onEdit: (op: Op) => boolean;
   onReport: (message: string) => void;
   onRemove: () => void;
+  storeLocalImage?: (file: File) => string;
 }) {
   const compact = useCompactChrome();
   const [open, setOpen] = useState(false);
@@ -84,6 +88,12 @@ export function ImageControls({
   async function upload(file: File) {
     setUploading(true);
     try {
+      if (storeLocalImage) {
+        if (!RASTER_TYPES.includes(file.type)) throw new Error("Choose a PNG, JPEG, GIF, or WebP image.");
+        if (file.size === 0 || file.size > MAX_LOCAL_IMAGE_BYTES) throw new Error("Choose an image up to 5 MB.");
+        onEdit({ op: "setImage", nodeId: node.id, driveFileId: storeLocalImage(file), alt });
+        return;
+      }
       const body = new FormData();
       body.append("file", file);
       const response = await fetch("/api/media", { method: "POST", body });

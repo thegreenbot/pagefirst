@@ -84,7 +84,9 @@ describe("server-side sessions", { skip: dbUrl ? false : "set TEST_DATABASE_URL 
     assert.equal(out.status, 303);
     assert.equal(cookiesFrom(out).pf_session, "");
     const replay = await fetch(`${app.base}/api/pages`, { headers: { cookie } });
-    assert.equal((await replay.json()).sample, true, "the replayed cookie is signed out");
+    assert.equal(replay.status, 401, "the replayed cookie is signed out");
+    const legacy = await fetch(`${app.base}/api/pages`, { headers: { cookie: `${cookie}; pf_access=fake-token` } });
+    assert.equal(legacy.status, 401, "a revoked server session cannot fall back to a legacy cookie");
     assert.equal((await fetch(`${app.base}/api/auth/sessions`, { headers: { cookie } })).status, 401);
   });
 

@@ -1,3 +1,4 @@
+import { googleSource } from "@/lib/testing/source";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -122,9 +123,8 @@ describe("dev-mock media store (#265)", () => {
     const mock = new MockDocs();
     const ctx: ServiceContext = {
       actor: { sub: "dev-mock", client: "ui" },
-      googleToken: "dev-mock-access-token",
+      source: googleSource("dev-mock-access-token", mock.client()),
       requestId: "r-media",
-      google: mock.client(),
     };
     const created = await createPage(ctx, "Photos");
     assert.equal(created.sample, false);

@@ -1,5 +1,5 @@
 import type { DocsDocument } from "@/lib/page/types";
-import type { GoogleClient } from "@/lib/service";
+import type { GoogleClient } from "@/lib/google/content-provider";
 
 /** A Google Doc held in memory, with the named-range and edit operations the import tests need. Test support only. */
 type Range = { startIndex: number; endIndex: number };

@@ -1,4 +1,5 @@
 import { createId } from "./types";
+import { STUDIO_IMAGE_ID } from "./fixture-media";
 import type { Page, Prose, Block } from "./types";
 
 function prose(
@@ -30,7 +31,7 @@ export function aboutFixture(): Page {
       [
         {
           id: createId("c"),
-          children: [prose("img", undefined, { driveFileId: "sample-studio", alt: "Studio" })],
+          children: [prose("img", undefined, { driveFileId: STUDIO_IMAGE_ID, alt: "Studio" })],
         },
       ],
     ],
