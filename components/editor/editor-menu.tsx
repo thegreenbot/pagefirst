@@ -53,7 +53,7 @@ export function EditorMenu(props: EditorMenuProps) {
         onSelect={() => setInserting((value) => !value)}
       />
       {inserting
-        ? insertChoices(props.sandbox).map((choice) => (
+        ? insertChoices().map((choice) => (
             <div key={choice.kind} className="pl-4">
               <ChipItem
                 label={choice.label}

@@ -4,11 +4,12 @@ import { isMediaId } from "@/lib/page/types";
 import { databaseConfigured } from "@/lib/db/client";
 import { googleConfigured } from "@/lib/google/config";
 import { getSessionSub } from "@/lib/session";
+import { verifyMediaToken } from "@/lib/media-token";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
@@ -19,9 +20,15 @@ export async function GET(
   // Hosted media belongs to an account: only its owner, signed in, can read it.
   let viewer: string | undefined;
   if (databaseConfigured() && googleConfigured()) {
-    const sub = await getSessionSub();
-    if (!sub) return NextResponse.json({ error: "Media not found" }, { status: 404 });
-    viewer = mediaOwnerKey(sub);
+    // Google fetches live-commit images without a cookie: a short-lived signed token stands in.
+    const tokenOwner = verifyMediaToken(id, new URL(request.url).searchParams);
+    if (tokenOwner) {
+      viewer = tokenOwner;
+    } else {
+      const sub = await getSessionSub();
+      if (!sub) return NextResponse.json({ error: "Media not found" }, { status: 404 });
+      viewer = mediaOwnerKey(sub);
+    }
   }
   const media = await readMedia(id, viewer);
   if (!media) {

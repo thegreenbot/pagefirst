@@ -1,6 +1,9 @@
 import type { AdoptResult, ContentProvider, MediaReader } from "@/lib/content/provider";
+import { mediaOwnerKey } from "@/lib/media";
+import { signMediaQuery } from "@/lib/media-token";
 import { slugify } from "@/lib/content/slug";
 import { mockMediaBase, withSimulatedTempShare } from "@/lib/dev/media";
+import { databaseConfigured } from "@/lib/db/client";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { planAdopt } from "@/lib/google/adopt";
 import { batchUpdate, createDocument, driveMeta, fetchDocument, listDocuments, parentsOf, type DriveMeta } from "@/lib/google/docs";
@@ -78,6 +81,8 @@ export function googleContentProvider(google: GoogleClient): ContentProvider {
       const mock = devMockEnabled();
       await commitOpsLive(google, token, fileId, doc, ops, {
         mediaBase: process.env.APP_URL?.trim() || (mock ? mockMediaBase() : undefined),
+        // Hosted media is owner-only; Google gets a one-minute signed URL (#353).
+        mediaQuery: !mock && databaseConfigured() && request.sub ? (id) => signMediaQuery(id, mediaOwnerKey(request.sub!)) : undefined,
         withTempShare: mock
           ? (driveFileId, run) => withSimulatedTempShare(driveFileId, run, { actorSub: request.sub, requestId: request.requestId })
           : undefined,

@@ -126,3 +126,12 @@ test("resolveImageUri prefers an explicit URI, then m_* media, then the Doc cont
   assert.throws(() => resolveImageUri("https://app", "kix.missing", { doc: {} }), /uploaded in Pagefirst/);
   assert.throws(() => resolveImageUri(undefined, "kix.missing"), /APP_URL is not set/);
 });
+
+test("resolveImageUri appends a signed query to uploaded media URLs only", () => {
+  const mediaQuery = (id: string) => `?t=${id}`;
+  assert.equal(
+    resolveImageUri("https://app.example/", "m_abcd1234", { mediaQuery }),
+    "https://app.example/api/media/m_abcd1234?t=m_abcd1234",
+  );
+  assert.equal(resolveImageUri("https://app.example", "m_abcd1234"), "https://app.example/api/media/m_abcd1234");
+});
