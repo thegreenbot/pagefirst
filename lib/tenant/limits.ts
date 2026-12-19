@@ -80,7 +80,7 @@ export async function reservePublish(siteId: string, fileId: string, provider: P
   const maxPerDay = limitFor(plan, "publishesPerDay");
   const maxPages = limitFor(plan, "livePages");
   const id = await transaction(async (client) => {
-    const org = await client.query<{ org_id: string }>("SELECT org_id FROM sites WHERE id = $1", [siteId]);
+    const org = await client.query<{ org_id: string | null }>("SELECT org_id FROM sites WHERE id = $1", [siteId]);
     const orgId = org.rows[0]?.org_id ?? siteId;
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`publish:${orgId}`]);
     if (maxPerDay !== null) {

@@ -870,4 +870,30 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE users ADD COLUMN dashboard_layout jsonb;
     `,
   },
+  {
+    id: 41,
+    name: "admin site ownership and block state",
+    sql: `
+      ALTER TABLE sites
+        ALTER COLUMN owner_sub DROP NOT NULL,
+        ALTER COLUMN org_id DROP NOT NULL,
+        ADD COLUMN blocked_at timestamptz,
+        ADD COLUMN blocked_reason text,
+        ADD COLUMN blocked_by text;
+
+      UPDATE sites s
+         SET blocked_at = b.at,
+             blocked_reason = NULLIF(regexp_replace(COALESCE(b.page_path, ''), '^reason:', ''), ''),
+             blocked_by = b.actor_sub
+        FROM (
+          SELECT DISTINCT ON (site_id) site_id, event, at, page_path, actor_sub
+            FROM audit_events
+           WHERE site_id IS NOT NULL
+             AND outcome = 'ok'
+             AND event IN ('admin.site_block', 'admin.site_unblock')
+           ORDER BY site_id, at DESC, id DESC
+        ) b
+       WHERE s.id = b.site_id AND b.event = 'admin.site_block';
+    `,
+  },
 ];

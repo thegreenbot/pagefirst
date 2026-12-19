@@ -262,8 +262,8 @@ export async function reverifyDomains(deps: DomainDeps = defaultDeps(), limit = 
   let changed = 0;
   let failed = 0;
   for (const domain of domains) {
-    const [site] = await query<{ owner_sub: string }>("SELECT owner_sub FROM sites WHERE id = $1", [domain.siteId]);
-    if (!site) continue;
+    const [site] = await query<{ owner_sub: string | null }>("SELECT owner_sub FROM sites WHERE id = $1", [domain.siteId]);
+    if (!site?.owner_sub) continue;
     const actor: Actor = { ownerSub: site.owner_sub, siteId: domain.siteId };
     try {
       // Plan changes: an active domain on a plan without the feature serves through a grace period, then stops.
@@ -307,10 +307,11 @@ export async function disableHostname(hostname: string, reason: string, deps: Do
   const rows = await query<{ id: string }>("SELECT id FROM site_domains WHERE status <> 'removed' AND (hostname = $1 OR hostname LIKE '%.' || $1)", [checked.hostname]);
   let disabled = 0;
   for (const { id } of rows) {
-    const [row] = await query<{ site_id: string; owner_sub: string }>("SELECT d.site_id, s.owner_sub FROM site_domains d JOIN sites s ON s.id = d.site_id WHERE d.id = $1", [id]);
-    const domain = row ? await getDomain(row.owner_sub, row.site_id, id) : null;
+    const [row] = await query<{ site_id: string; owner_sub: string | null }>("SELECT d.site_id, s.owner_sub FROM site_domains d JOIN sites s ON s.id = d.site_id WHERE d.id = $1", [id]);
+    if (!row?.owner_sub) continue;
+    const domain = await getDomain(row.owner_sub, row.site_id, id);
     if (!domain) continue;
-    await deactivate({ ownerSub: row!.owner_sub, siteId: row!.site_id }, domain, "error", "This domain can't be used.", deps);
+    await deactivate({ ownerSub: row.owner_sub, siteId: row.site_id }, domain, "error", "This domain can't be used.", deps);
     // Serving has stopped; a provider failure here is left for the sweeper.
     if (deps.provider && domain.providerRef) await deps.provider.remove(domain.providerRef).catch(() => undefined);
     disabled += 1;

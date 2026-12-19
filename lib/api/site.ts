@@ -37,7 +37,7 @@ export function domainError(error: unknown): never {
 /** The calling credential's site as a domain-service actor. Changing domains is an admin act on organization sites. */
 export async function domainActor(ctx: ServiceContext, scope: "pages:read" | "pages:publish", needsAdmin = false) {
   const siteId = await ownSite(ctx, scope, needsAdmin);
-  const [row] = await query<{ owner_sub: string }>("SELECT owner_sub FROM sites WHERE id = $1", [siteId]);
-  if (!row) throw new ServiceError("not_found", "Site not found.");
+  const [row] = await query<{ owner_sub: string | null }>("SELECT owner_sub FROM sites WHERE id = $1", [siteId]);
+  if (!row?.owner_sub) throw new ServiceError("not_found", "Site not found.");
   return { ownerSub: row.owner_sub, siteId, requestId: ctx.requestId };
 }
