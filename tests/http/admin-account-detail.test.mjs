@@ -209,9 +209,9 @@ describe("admin account detail HTTP (#388)", () => {
         assert.match(html, /detail@example\.com/);
         assert.match(html, /acme\.example/);
         assert.match(html, /href="\/admin\/accounts"/);
-        assert.match(html, /https:\/\/dashboard\.stripe\.com\/test\/customers\/cus_detail_1/);
+        assert.ok(html.includes('href="https://dashboard.stripe.com/test/customers/cus_detail_1"'));
         assert.match(html, /href="\/admin\/sites\/site-detail-1"/);
-        assert.match(html, /detail\.example\.com/);
+        assert.ok(html.includes("detail.example.com"));
         assert.match(html, /2 \/ 250/);
         assert.match(html, /2 \/ 500/);
 
