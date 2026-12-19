@@ -77,7 +77,18 @@ describe("marketing site dashboard visibility (#391)", { skip: dbUrl ? false : "
     assert.equal(library.status, 200);
     const libraryHtml = await library.text();
     assert.ok(libraryHtml.includes("pagefirst.io (marketing)"), "expected marketing site label on /library");
-    assert.ok(libraryHtml.includes("https://pagefirst.io/"), "expected live site URL on /library");
+    const liveHrefs = [...libraryHtml.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(
+      liveHrefs.some((href) => {
+        try {
+          const parsed = new URL(href);
+          return parsed.origin === "https://pagefirst.io" && parsed.pathname === "/";
+        } catch {
+          return false;
+        }
+      }),
+      "expected live site URL https://pagefirst.io/ on /library",
+    );
     assert.ok(libraryHtml.includes("/edit/docMkt001?site=1"), "expected editor link on /library");
 
     const editor = await fetch(`${app.base}/edit/docMkt001?site=1`, { headers: { cookie } });
