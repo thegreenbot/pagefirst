@@ -1,0 +1,9 @@
+# Fake test fixtures from 3cfd3340 and f2612dfd
+f2612dfdfaa2c115559389eff9ecb08a1061b282:lib/google/config.test.ts:generic-api-key:6
+f2612dfdfaa2c115559389eff9ecb08a1061b282:lib/google/open-doc-picker.test.ts:generic-api-key:5
+f2612dfdfaa2c115559389eff9ecb08a1061b282:lib/google/picker-route.test.ts:generic-api-key:6
+3cfd33402c1a8a961e749a8a36373a433368aca5:lib/log.test.ts:gcp-api-key:26
+3cfd33402c1a8a961e749a8a36373a433368aca5:lib/google/picker-route.test.ts:gcp-api-key:6
+f2612dfdfaa2c115559389eff9ecb08a1061b282:lib/google/picker-route.test.ts:generic-api-key:8
+3cfd33402c1a8a961e749a8a36373a433368aca5:lib/google/config.test.ts:gcp-api-key:5
+3cfd33402c1a8a961e749a8a36373a433368aca5:lib/google/open-doc-picker.test.ts:gcp-api-key:5
