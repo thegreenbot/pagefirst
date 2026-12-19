@@ -56,8 +56,8 @@ export function AccountMenu({ active, admin, showLogout }: Pick<AppNavigation, "
           </Link>
         ))}
         {admin ? (
-          <Link href="/admin/themes" prefetch={false} aria-current={active === "admin" ? "page" : undefined} className={item} onClick={close}>
-            Admin
+          <Link href="/admin" prefetch={false} aria-current={active === "admin" ? "page" : undefined} className={item} onClick={close}>
+            System admin
           </Link>
         ) : null}
         {showLogout ? (
