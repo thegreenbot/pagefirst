@@ -19,13 +19,14 @@ export async function bindMarketingSite(ownerSub: string): Promise<MarketingOwne
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`site:${ownerSub}`]);
     await client.query("INSERT INTO users (sub) VALUES ($1) ON CONFLICT (sub) DO NOTHING", [ownerSub]);
     const orgId = await ensurePersonalOrg(client, ownerSub);
-    const existing = await client.query<{ owner_sub: string }>("SELECT owner_sub FROM sites WHERE id = $1 FOR UPDATE", [MARKETING_SITE_ID]);
+    const existing = await client.query<{ owner_sub: string | null }>("SELECT owner_sub FROM sites WHERE id = $1 FOR UPDATE", [MARKETING_SITE_ID]);
+    const exists = existing.rows.length > 0;
     const previous = existing.rows[0]?.owner_sub ?? null;
-    if (previous === null) {
+    if (!exists) {
       await client.query("INSERT INTO sites (id, owner_sub, org_id) VALUES ($1, $2, $3)", [MARKETING_SITE_ID, ownerSub, orgId]);
     } else if (previous !== ownerSub) {
       await client.query("UPDATE sites SET owner_sub = $2, org_id = $3 WHERE id = $1", [MARKETING_SITE_ID, ownerSub, orgId]);
     }
-    return { siteId: MARKETING_SITE_ID, ownerSub, created: previous === null, previousOwnerSub: previous };
+    return { siteId: MARKETING_SITE_ID, ownerSub, created: !exists, previousOwnerSub: previous };
   });
 }
