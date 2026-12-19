@@ -26,7 +26,7 @@ const BEACON_ROUTES = [/^\/api\/vitals$/];
 const FORM_ROUTES = [/^\/api\/oauth\/(token|revoke)$/];
 
 /** Routes whose body, when there is one, must be JSON. */
-const JSON_ROUTES = [/^\/api\/billing\/(checkout|portal)$/, /^\/api\/orgs\/[^/]+\/(scim-tokens|domain|theme-policy|themes|theme-rollouts)$/, /^\/api\/orgs\/[^/]+\/theme-rollouts\/[^/]+$/, /^\/api\/pages\/[^/]+\/commit$/, /^\/api\/pages\/[^/]+\/publish$/, /^\/api\/keys$/, /^\/api\/dashboard\/layout$/, /^\/api\/admin\/theme-(publishers|submissions)(\/[^/]+)?$/, ...TOKEN_ROUTES];
+const JSON_ROUTES = [/^\/api\/billing\/(checkout|portal)$/, /^\/api\/orgs\/[^/]+\/(scim-tokens|domain|theme-policy|themes|theme-rollouts)$/, /^\/api\/orgs\/[^/]+\/theme-rollouts\/[^/]+$/, /^\/api\/pages\/[^/]+\/commit$/, /^\/api\/pages\/[^/]+\/publish$/, /^\/api\/keys$/, /^\/api\/dashboard\/layout$/, /^\/api\/admin\//, ...TOKEN_ROUTES];
 
 function configuredOrigin(): string | null {
   const value = process.env.APP_URL?.trim();
@@ -69,7 +69,11 @@ export function isJsonRoute(pathname: string): boolean {
 function hasBody(request: Request): boolean {
   const length = request.headers.get("content-length");
   if (length !== null) return length.trim() !== "0";
-  return request.body !== null || request.headers.has("transfer-encoding");
+  if (request.headers.has("transfer-encoding")) return true;
+  // Next.js attaches a clonableBody stream to every non-GET/HEAD request in proxy(),
+  // even bodyless DELETE/POST requests. Without Content-Length or Transfer-Encoding,
+  // treat the stream as a body only when a Content-Type header is present.
+  return request.body !== null && request.headers.has("content-type");
 }
 
 export function isJsonContentType(value: string | null): boolean {
