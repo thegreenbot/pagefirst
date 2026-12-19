@@ -30,6 +30,7 @@ export type AuditEventName =
   | "admin.theme_publisher"
   | "admin.theme_review"
   | "admin.marketing_owner"
+  | "admin.accounts.list"
   | "admin.site_block"
   | "admin.site_unblock"
   | "site.throttled"
