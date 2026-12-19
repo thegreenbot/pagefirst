@@ -211,7 +211,11 @@ describe("admin account detail HTTP (#388)", () => {
         assert.match(html, /href="\/admin\/accounts"/);
         assert.ok(html.includes('href="https://dashboard.stripe.com/test/customers/cus_detail_1"'));
         assert.match(html, /href="\/admin\/sites\/site-detail-1"/);
-        assert.ok(html.includes("detail.example.com"));
+        const renderedHostnames = [...html.matchAll(/<span class="text-ink">([^<]*)<\/span>/g)].map((match) => match[1]);
+        assert.ok(
+          renderedHostnames.some((hostname) => hostname === "detail.example.com"),
+          "expected custom domain hostname on the account detail page",
+        );
         assert.match(html, /2 \/ 250/);
         assert.match(html, /2 \/ 500/);
 
