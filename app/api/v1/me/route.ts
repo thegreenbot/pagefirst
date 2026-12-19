@@ -16,7 +16,7 @@ export async function GET(request: Request) {
     NextResponse.json({
       credential: auth.credential,
       scopes: [...(auth.ctx.scopes ?? [])],
-      siteFolders: auth.ctx.siteFolders ?? null,
+      siteFolders: auth.ctx.source.folderIds ?? null,
     }),
     limit,
   );

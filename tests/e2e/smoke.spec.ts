@@ -82,8 +82,14 @@ test("the preview renders after a client-side navigation, when the page nonce ha
   await page.goto("/library");
   // Opening a page from the list is a client-side navigation: the server renders
   // the editor with a new per-request nonce, but the browser enforces the first one.
-  await page.locator('a[href="/edit/about"]').click();
-  await expect(page).toHaveURL(/\/edit\/about$/);
+  await page.locator('a[href="/edit/about?site=1"]').click();
+  await expect(page).toHaveURL(/\/edit\/about\?site=1$/);
+  const pagesMenu = page.locator("summary").filter({ hasText: "Pages" });
+  await expect(pagesMenu).toBeVisible();
+  await pagesMenu.click();
+  await page.getByRole("navigation", { name: "Site pages" }).getByRole("link", { name: "Notes" }).click();
+  await expect(page).toHaveURL(/\/edit\/.+?\?site=1$/);
+  await expect(pagesMenu).toContainText("/notes");
   const preview = page.frameLocator('iframe[title="Page preview"]');
   // The first test renames this page, so wait for a heading and not for its text.
   await expect(preview.getByRole("textbox", { name: "h1 text" })).toBeVisible();
@@ -205,7 +211,7 @@ test("contextual insertion: plus between blocks opens a menu, Escape restores fo
   await plus.focus();
   await plus.press("Enter");
   const menu = page.getByRole("menu", { name: "Insert a block" });
-  await expect(menu.getByRole("menuitem")).toHaveText([/Text$/, /Hero$/, /Columns$/, /Cards$/]);
+  await expect(menu.getByRole("menuitem")).toHaveText([/Text$/, /Hero$/, /Columns$/, /Cards$/, /Image$/]);
   await expect(menu.getByRole("menuitem", { name: "Text" })).toBeFocused();
 
   // Dismissing changes nothing and returns focus to the trigger.
@@ -217,6 +223,20 @@ test("contextual insertion: plus between blocks opens a menu, Escape restores fo
   await plus.press("Enter");
   await page.getByRole("menuitem", { name: "Columns" }).click();
   await expectChip(page, "Commit", true);
+});
+
+test("the Image choice uploads a picture and inserts an image block (#353)", async ({ page }) => {
+  await page.goto("/edit/about");
+  await expectChip(page, "Commit", false);
+  const plus = page.getByRole("button", { name: /^Add at the end of section 1/ });
+  await plus.focus();
+  await plus.press("Enter");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("menuitem", { name: "Image" }).click();
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  await (await chooser).setFiles({ name: "dot.png", mimeType: "image/png", buffer: png });
+  await expectChip(page, "Commit", true);
+  await expect(page.frameLocator('iframe[title="Page preview"]').locator('img[data-pf-src^="/api/media/m_"]').last()).toBeVisible();
 });
 
 test("the formatting toolbar applies bold and a link to the selection", async ({ page }) => {
@@ -236,6 +256,42 @@ test("the formatting toolbar applies bold and a link to the selection", async ({
   await paragraph.evaluate((element) => (element as HTMLElement).blur());
   await expect(preview.locator('p[data-pf-id] a[href="https://example.com"] strong, p[data-pf-id] strong a[href="https://example.com"]').first()).toBeVisible();
   await expect(toolbar).toBeHidden();
+});
+
+test("the paragraph style control stays open and changes the selected block", async ({ page }) => {
+  await page.goto("/edit/about");
+  const preview = page.frameLocator('iframe[title="Page preview"]');
+  const paragraph = preview.locator("p[data-pf-id]").first();
+  await paragraph.click();
+  await paragraph.press("Control+a");
+  const toolbar = page.getByRole("toolbar", { name: "Text formatting" });
+  // Real pointer presses, not selectOption: the control must open and apply (#354).
+  const style = toolbar.getByRole("button", { name: /^Paragraph style/ });
+  await expect(style).toBeVisible();
+  await style.click();
+  await expect(toolbar).toBeVisible();
+  await page.getByRole("menuitemradio", { name: "Heading 2" }).click();
+  await expect(preview.locator("h2[data-pf-id]").first()).toBeVisible();
+
+  // The edit re-renders the preview, so select the heading again before using the keyboard.
+  const heading = preview.locator("h2[data-pf-id]").first();
+  await heading.click();
+  await heading.press("Control+a");
+  await expect(toolbar.getByRole("button", { name: "Paragraph style: Heading 2" })).toBeVisible();
+
+  // Keyboard: open with the arrow key, move, Enter applies, Escape closes.
+  await toolbar.getByRole("button", { name: /^Paragraph style/ }).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitemradio", { name: "Heading 2" })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  const h1 = preview.locator("h1[data-pf-id]").first();
+  await expect(h1).toBeVisible();
+  await h1.click();
+  await h1.press("Control+a");
+  await toolbar.getByRole("button", { name: /^Paragraph style/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "Paragraph style" })).toBeHidden();
 });
 
 test.describe("on a phone", () => {

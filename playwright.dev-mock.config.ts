@@ -9,7 +9,8 @@ const PORT = Number(process.env.PF_E2E_MOCK_PORT || 3850);
  */
 export default defineConfig({
   testDir: "tests/e2e",
-  testMatch: /dev-mock\.spec\.ts/,
+  testMatch: /(?:dev-mock|sandbox)\.spec\.ts/,
+  metadata: { sandboxSignedIn: true },
   timeout: 45_000,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never", outputFolder: "playwright-report-mock" }]] : "list",

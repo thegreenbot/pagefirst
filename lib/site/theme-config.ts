@@ -179,15 +179,15 @@ function newSiteId(): string {
   return `site_${randomBytes(9).toString("base64url")}`;
 }
 
-/** The owner's site, created on first use. One site per owner until multi-site lands. */
+/** The owner's site, created on first use. One site per owner until multi-site lands. The marketing site (#355) wins for its owner. */
 export async function siteForOwner(sub: string): Promise<string> {
   if (devMockMemory()) return memorySiteId(sub);
-  const existing = await query<{ id: string }>("SELECT id FROM sites WHERE owner_sub = $1 ORDER BY created_at, id LIMIT 1", [sub]);
+  const existing = await query<{ id: string }>("SELECT id FROM sites WHERE owner_sub = $1 ORDER BY (id = 'site_pagefirst') DESC, created_at, id LIMIT 1", [sub]);
   if (existing[0]) return existing[0].id;
   return transaction(async (client) => {
     // Serialise first-site creation per owner so two tabs do not make two sites.
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`site:${sub}`]);
-    const again = await client.query<{ id: string }>("SELECT id FROM sites WHERE owner_sub = $1 ORDER BY created_at, id LIMIT 1", [sub]);
+    const again = await client.query<{ id: string }>("SELECT id FROM sites WHERE owner_sub = $1 ORDER BY (id = 'site_pagefirst') DESC, created_at, id LIMIT 1", [sub]);
     if (again.rows[0]) return again.rows[0].id;
     const id = newSiteId();
     await client.query("INSERT INTO users (sub) VALUES ($1) ON CONFLICT (sub) DO NOTHING", [sub]);

@@ -1,6 +1,6 @@
 {
   "name": "page-first",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "private": true,
   "license": "Apache-2.0",
   "scripts": {
@@ -15,6 +15,7 @@
     "test:http": "node --test --test-concurrency=1 tests/http/*.test.mjs",
     "test:e2e": "playwright test",
     "test:e2e:mock": "playwright test -c playwright.dev-mock.config.ts",
+    "test:e2e:signed-in": "playwright test -c playwright.signed-in.config.ts",
     "budgets": "tsx scripts/theme-budgets.ts",
     "themes:check": "tsx scripts/themes-sync.ts --check",
     "themes:sync": "tsx scripts/themes-sync.ts",
@@ -33,7 +34,7 @@
     "sharp": "0.35.5"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^22",
     "@types/pg": "^8.23.1",
@@ -42,7 +43,7 @@
     "ajv": "8.20.0",
     "eslint": "^10",
     "eslint-config-next": "^16.5.0",
-    "lighthouse": "13.7.0",
+    "lighthouse": "13.8.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5"

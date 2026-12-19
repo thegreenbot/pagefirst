@@ -1,9 +1,6 @@
-import { batchUpdate, createDocument, driveMeta, fetchDocument, listDocuments, parentsOf } from "@/lib/google/docs";
-import { ServiceError, type GoogleClient } from "./context";
+import { ServiceError } from "./context";
 
 const DEFAULT_RETRY_AFTER = 30;
-
-export const realGoogle: GoogleClient = { listDocuments, fetchDocument, createDocument, batchUpdate, parentsOf, driveMeta };
 
 /** Reads the status out of the Docs wrapper's "... failed (404)" message, once, here. */
 export function upstreamStatus(err: unknown): number | null {
@@ -15,7 +12,7 @@ export function messageOf(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
-/** Turns a Google failure into a typed error. */
+/** Turns a provider failure into a typed error. */
 export function toServiceError(err: unknown, fallback: string, redactToken: (text: string) => string): ServiceError {
   if (err instanceof ServiceError) return err;
   const message = redactToken(messageOf(err, fallback));

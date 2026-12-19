@@ -3,14 +3,20 @@
 import { useEffect, useRef, useState } from "react";
 import type { InsertionSlot } from "@/lib/editor/insertion-slots";
 
-export type InsertKind = "text" | "hero" | "columns" | "cards";
+export type InsertKind = "text" | "hero" | "columns" | "cards" | "image";
 
-export const insertChoices: { kind: InsertKind; label: string; icon: string }[] = [
+const workspaceChoices: { kind: InsertKind; label: string; icon: string }[] = [
   { kind: "text", label: "Text", icon: "T" },
   { kind: "hero", label: "Hero", icon: "▭" },
   { kind: "columns", label: "Columns", icon: "◫" },
   { kind: "cards", label: "Cards", icon: "☰" },
+  { kind: "image", label: "Image", icon: "▧" },
 ];
+
+/** Image is offered in the workspace and the sandbox alike (#353). */
+export function insertChoices() {
+  return workspaceChoices;
+}
 
 /**
  * Contextual block insertion (#226). A plus sits on every boundary between
@@ -111,7 +117,7 @@ export function InsertionLayer({
               } as React.CSSProperties
             }
           >
-            {insertChoices.map((choice) => (
+            {insertChoices().map((choice) => (
               <button
                 key={choice.kind}
                 type="button"

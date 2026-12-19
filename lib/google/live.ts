@@ -8,6 +8,7 @@ import {
   insertProseRequests,
   insertSectionRequests,
   resolveImageUri,
+  setBlockImageRequests,
 } from "@/lib/google/insert";
 import type { DocsDocument, Op, Prose } from "@/lib/page/types";
 
@@ -114,6 +115,8 @@ function steps(ops: Op[]): Op[][] {
 
 export type CommitLiveOptions = {
   mediaBase?: string;
+  /** Appends a short-lived signed query to uploaded-media URLs so Google can fetch them (#353). */
+  mediaQuery?: (mediaId: string) => string;
   /**
    * Wraps each image insert the way a temporary public Drive share will (#20).
    * Dev-mock supplies a simulation that never calls Google (#265).
@@ -140,11 +143,16 @@ export async function commitOpsLive(
   }
   const folded = foldInserts(ops);
   for (const op of folded) {
-    if (op.op === "insertBlock" && op.block.rows.flat().some((cell) => cell.children.some((node) => node.tag === "img"))) {
-      throw new Error("Live commit does not support inserting images inside a block");
+    if (op.op === "insertBlock") {
+      // Refuse before the first write when a picture in a cell cannot be fetched by Google.
+      for (const cell of op.block.rows.flat()) {
+        for (const node of cell.children) {
+          if (node.tag === "img") resolveImageUri(options.mediaBase, node.image?.driveFileId ?? "", { doc: start, mediaQuery: options.mediaQuery });
+        }
+      }
     }
     if (op.op === "insertProse" && op.node.tag === "img") {
-      resolveImageUri(options.mediaBase, op.node.image?.driveFileId ?? "", { doc: start });
+      resolveImageUri(options.mediaBase, op.node.image?.driveFileId ?? "", { doc: start, mediaQuery: options.mediaQuery });
     }
   }
   let doc = start;
@@ -169,7 +177,7 @@ export async function commitOpsLive(
     const write = (requests: object[]) => (requests.length > 0 ? google.batchUpdate(token, fileId, requests) : Promise.resolve());
     const insert = async (
       insertOp: Extract<Op, { op: "insertProse" | "insertBlock" }>,
-      insertOptions: { mediaBase?: string; imageUri?: string } = options,
+      insertOptions: { mediaBase?: string; imageUri?: string; mediaQuery?: (id: string) => string } = options,
     ) => {
       if (insertOp.op === "insertProse") {
         const requests = await attempt((d) => insertProseRequests(d, insertOp, insertOptions));
@@ -184,7 +192,18 @@ export async function commitOpsLive(
       const table = await attempt((d) => insertBlockTable(d, insertOp));
       await write(table.requests);
       const made = await google.fetchDocument(token, fileId);
-      await write(fillBlockTable(findInsertedTable(made, table.from), insertOp.block));
+      const fill = fillBlockTable(findInsertedTable(made, table.from), insertOp.block, options);
+      const pictureIds = insertOp.block.rows
+        .flat()
+        .flatMap((cell) => cell.children)
+        .flatMap((node) => (node.tag === "img" && node.image?.driveFileId ? [node.image.driveFileId] : []));
+      // Every picture in the block is shared while the one write runs, like a picture on the page.
+      let run: () => Promise<unknown> = () => write(fill);
+      for (const id of pictureIds) {
+        const inner = run;
+        run = () => (options.withTempShare ? options.withTempShare(id, inner) : inner());
+      }
+      await run();
     };
     if (op.op === "insertProse" || op.op === "insertBlock") {
       await insert(op);
@@ -200,9 +219,15 @@ export async function commitOpsLive(
       // Docs keeps no alt text we can set, so only a new picture changes the Doc: swap the old one for it.
       const found = await attempt((d) => findNode(d, op.nodeId));
       const node = found.node;
-      if (found.inBlock || node.kind !== "prose") throw new Error("Live commit can only replace a picture that sits on the page, not in a block");
+      if (node.kind !== "prose") throw new Error("Live commit can only replace a picture, not a block");
       if (node.tag === "img" && node.image?.driveFileId === op.driveFileId) continue;
-      imageUri(options.mediaBase, op.driveFileId); // refuse before the old picture is removed
+      imageUri(options.mediaBase, op.driveFileId, options.mediaQuery); // refuse before the old picture is removed
+      if (found.inBlock) {
+        if (node.tag !== "img") throw new Error("Live commit can only replace a picture that is already in the block");
+        const requests = await attempt((d) => setBlockImageRequests(d, op.nodeId, op.driveFileId, options));
+        await (options.withTempShare ? options.withTempShare(op.driveFileId, () => write(requests)) : write(requests));
+        continue;
+      }
       const place = await attempt((d) => locateTopLevel(d, op.nodeId));
       await write(await attempt((d) => removeRequests(d, op.nodeId)));
       doc = await google.fetchDocument(token, fileId);
@@ -226,7 +251,7 @@ export async function commitOpsLive(
       // Capture the fetchable URI before delete: Docs drops the old object, and a reinsert needs a URL.
       let movedImageUri: string | undefined;
       if (node.kind === "prose" && node.tag === "img") {
-        movedImageUri = resolveImageUri(options.mediaBase, node.image?.driveFileId ?? "", { doc });
+        movedImageUri = resolveImageUri(options.mediaBase, node.image?.driveFileId ?? "", { doc, mediaQuery: options.mediaQuery });
       }
       await write(await attempt((d) => removeRequests(d, op.nodeId)));
       doc = await google.fetchDocument(token, fileId);

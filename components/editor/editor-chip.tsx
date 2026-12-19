@@ -42,11 +42,13 @@ function visibleBottom(): number {
 export function EditorChip({
   label = "Editor",
   quiet = false,
+  rememberPosition = true,
   children,
 }: {
   label?: string;
   /** Dim the chip while the author is typing so the canvas stays quieter. */
   quiet?: boolean;
+  rememberPosition?: boolean;
   /** Menu content; receives `close` so an action can dismiss the menu. `dock` and `setDock` let the menu offer an edge switch. */
   children: (api: { close: () => void; dock: Dock; setDock: (side: Dock) => void }) => ReactNode;
 }) {
@@ -63,9 +65,10 @@ export function EditorChip({
   positionRef.current = position;
 
   useLayoutEffect(() => {
+    if (!rememberPosition) return;
     const saved = loadPosition();
     if (saved) setPosition(saved);
-  }, []);
+  }, [rememberPosition]);
 
   // Follow the keyboard: keep the chip inside the visual viewport.
   useEffect(() => {
@@ -94,7 +97,7 @@ export function EditorChip({
   function move(next: ChipPosition) {
     const clamped = { side: next.side, y: clampY(next.y, height(), visibleBottom()) };
     setPosition(clamped);
-    savePosition(clamped);
+    if (rememberPosition) savePosition(clamped);
   }
 
   useEffect(() => {

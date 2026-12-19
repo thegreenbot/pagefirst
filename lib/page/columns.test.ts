@@ -52,7 +52,13 @@ test("css is emitted only for valid tokens, scoped to the block", () => {
   assert.match(css, /max-width:calc\(48rem - 0\.02px\)\)\{\.columns\.stack-2-1>:nth-child\(1\)\{order:2\}\.columns\.stack-2-1>:nth-child\(2\)\{order:1\}/);
   assert.match(css, /min-width:48rem\)\{\.columns\.order-2-1>:nth-child\(1\)\{order:2\}/);
   assert.doesNotMatch(css, /cols-90|stack-1-1|contained/);
-  assert.equal(columnsLayoutCss([[]]), "");
+  assert.equal(columnsLayoutCss([]), "");
+});
+
+test("equal columns get a side-by-side rule even though they write no width token", () => {
+  const css = columnsLayoutCss([[]]);
+  assert.match(css, /min-width:48rem\)\{\.columns:not\(\[class\*="cols-"\]\)\{display:grid;grid-auto-flow:column;grid-auto-columns:minmax\(0,1fr\)\}\}/);
+  assert.doesNotMatch(columnsLayoutCss([["cols-60-40"]]), /:not\(/);
 });
 
 test("the shared renderer applies widths and order to the published page", async () => {
@@ -71,6 +77,8 @@ test("the shared renderer applies widths and order to the published page", async
   const equal = renderPage(page, getDefaultTheme(), { mode: "publish" }).html;
   assert.doesNotMatch(equal, /cols-70-30|fr 30fr/);
   assert.match(equal, /@media \(min-width:48rem\)\{\.columns\{display:grid;grid-auto-flow:column;grid-auto-columns:1fr\}/);
+  // A site locked to an older theme package lacks that rule; the page itself must still lay equal columns out.
+  assert.match(equal, /\.columns:not\(\[class\*="cols-"\]\)\{display:grid;grid-auto-flow:column/);
 });
 
 test("stack order converts between slots and cells", async () => {
