@@ -1,5 +1,7 @@
 import { query } from "@/lib/db/client";
 import { normalizeHostname } from "@/lib/domains/hostname";
+import { HOSTED_MARKETING_ORIGIN, marketingOrigin } from "@/lib/http/hosts";
+import { MARKETING_SITE_ID } from "@/lib/marketing/site";
 import { pageUrl } from "@/lib/publish/purge";
 import { isReservedPublishLabel } from "@/lib/publish/reserved-hosts";
 import { publishDomain } from "@/lib/publish/sites";
@@ -42,7 +44,7 @@ export async function dashboardSites(sub: string): Promise<DashboardSite[]> {
     `WITH visible_sites AS (${VISIBLE_SITES})
      SELECT s.id, s.org_id, s.org_name, s.role, s.subdomain, d.hostname AS custom_domain,
             totals.page_count, COALESCE(totals.home_path, recent.newest_path) AS home_path,
-            recent.pages, s.id = COALESCE((SELECT id FROM sites WHERE owner_sub = $1 ORDER BY created_at, id LIMIT 1), '') AS is_default_site
+            recent.pages, s.id = COALESCE((SELECT id FROM sites WHERE owner_sub = $1 ORDER BY (id = 'site_pagefirst') DESC, created_at, id LIMIT 1), '') AS is_default_site
        FROM visible_sites s
        LEFT JOIN LATERAL (
          SELECT hostname FROM site_domains WHERE site_id = s.id AND status = 'active'
@@ -57,24 +59,38 @@ export async function dashboardSites(sub: string): Promise<DashboardSite[]> {
                 (array_agg(path ORDER BY published_at DESC, file_id))[1] AS newest_path
            FROM (SELECT file_id, path, published_at FROM site_pages WHERE site_id = s.id ORDER BY published_at DESC, file_id LIMIT 3) p
        ) recent
-      ORDER BY (s.owner_sub = $1) DESC, s.created_at, s.id`,
+      ORDER BY (s.id = 'site_pagefirst') DESC, (s.owner_sub = $1) DESC, s.created_at, s.id`,
     [sub],
   );
   const domain = publishDomain();
   return rows.map((row) => {
+    const isMarketing = row.id === MARKETING_SITE_ID;
+    const mOrigin = isMarketing ? (marketingOrigin() ?? HOSTED_MARKETING_ORIGIN) : null;
+    const mHost = mOrigin ? normalizeHostname(new URL(mOrigin).hostname) : null;
     const customDomain = row.custom_domain ? normalizeHostname(row.custom_domain) : null;
     const defaultHost = domain && row.subdomain && !isReservedPublishLabel(row.subdomain)
       ? normalizeHostname(`${row.subdomain}.${domain}`)
       : null;
     const hostname = customDomain?.ok ? customDomain.hostname : defaultHost?.ok ? defaultHost.hostname : null;
+    const publishedUrl = isMarketing
+      ? mHost?.ok && row.home_path
+        ? pageUrl(mHost.hostname, row.home_path)
+        : `${mOrigin}/`
+      : hostname && row.home_path
+        ? pageUrl(hostname, row.home_path)
+        : null;
     const settingsPage = row.pages[0];
     const orgSettings = row.role === "admin" || row.role === "owner" ? `/orgs/${encodeURIComponent(row.org_id)}` : "/orgs";
     return {
       id: row.id,
-      name: row.org_name === "Personal" && row.is_default_site ? "Personal site" : row.org_name,
+      name: isMarketing
+        ? "pagefirst.io (marketing)"
+        : row.org_name === "Personal" && row.is_default_site
+          ? "Personal site"
+          : row.org_name,
       pageCount: row.page_count,
       pages: row.pages,
-      publishedUrl: hostname && row.home_path ? pageUrl(hostname, row.home_path) : null,
+      publishedUrl,
       settingsPath: row.is_default_site && settingsPage
         ? `/edit/${encodeURIComponent(settingsPage.fileId)}?settings=site`
         : orgSettings,

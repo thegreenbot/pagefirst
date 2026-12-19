@@ -31,6 +31,7 @@ export function AdminSites() {
   const [blockingId, setBlockingId] = useState<string | null>(null);
   const [blockReason, setBlockReason] = useState("");
   const [unblockingId, setUnblockingId] = useState<string | null>(null);
+  const [confirmBindMarketing, setConfirmBindMarketing] = useState(false);
 
   const load = useCallback(async () => {
     setError("");
@@ -59,6 +60,27 @@ export function AdminSites() {
     setQueryInput("");
     setOffset(0);
     setActiveQuery("");
+  }
+
+  async function bindMarketing() {
+    setBusy(true);
+    setMessage("");
+    setError("");
+    const response = await fetch("/api/admin/marketing-owner", {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    setBusy(false);
+    if (!response.ok) {
+      setError(body.error ?? "Could not bind pagefirst.io (marketing).");
+      return;
+    }
+    setConfirmBindMarketing(false);
+    setMessage("Bound pagefirst.io (marketing) to your account.");
+    await load();
   }
 
   async function submitBlock(site: AdminSite) {
@@ -117,6 +139,30 @@ export function AdminSites() {
       <p className="mt-3 max-w-2xl text-ink-soft">
         Every site registered in Pagefirst, including sites with missing owners or organizations and sites currently blocked.
       </p>
+
+      {data?.marketingSiteUnowned ? (
+        <div role="alert" className="mt-6 border border-ink bg-paper-2 px-4 py-3 text-sm text-ink">
+          <p className="font-medium">
+            Warning: pagefirst.io (marketing) has no owner and will not appear on any dashboard.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {confirmBindMarketing ? (
+              <>
+                <button type="button" disabled={busy} onClick={() => void bindMarketing()} className={buttonClass}>
+                  Confirm bind
+                </button>
+                <button type="button" disabled={busy} onClick={() => setConfirmBindMarketing(false)} className={buttonClass}>
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <button type="button" disabled={busy} onClick={() => setConfirmBindMarketing(true)} className={buttonClass}>
+                Bind to my account
+              </button>
+            )}
+          </div>
+        </div>
+      ) : null}
 
       {message ? (
         <p role="status" className="mt-6 border border-rule bg-paper-2 px-4 py-3 text-sm text-ink">
