@@ -187,3 +187,41 @@ describe("speed beacon collector (#70)", () => {
     assert.equal(checkMutation(post("/api/site/speed"), "/api/site/speed").ok, false);
   });
 });
+
+describe("admin routes (#390)", () => {
+  test("require same-origin JSON when sending a body and allow bodyless DELETE", () => {
+    const owner = "/api/admin/sites/s1/owner";
+    const members = "/api/admin/sites/s1/members";
+    const removeMember = "/api/admin/sites/s1/members/sub1";
+    const req = (method: string, path: string, headers: Record<string, string>, body?: string) =>
+      new Request(`https://app.example${path}`, { method, headers, body });
+
+    assert.equal(checkMutation(req("PATCH", owner, { "content-type": "application/json", "sec-fetch-site": "same-origin" }, "{}"), owner).ok, true);
+    assert.equal(checkMutation(req("PATCH", owner, { "content-type": "text/plain", "sec-fetch-site": "same-origin" }, "{}"), owner).ok, false);
+    assert.equal(checkMutation(req("PATCH", owner, { "content-type": "application/json", "sec-fetch-site": "cross-site" }, "{}"), owner).ok, false);
+
+    assert.equal(checkMutation(req("POST", members, { "content-type": "application/json", "sec-fetch-site": "same-origin" }, "{}"), members).ok, true);
+    assert.equal(checkMutation(req("POST", members, { "content-type": "text/plain", "sec-fetch-site": "same-origin" }, "{}"), members).ok, false);
+
+    assert.deepEqual(checkMutation(req("DELETE", removeMember, { "sec-fetch-site": "same-origin" }), removeMember), { ok: true });
+    assert.equal(checkMutation(req("DELETE", removeMember, { "sec-fetch-site": "cross-site" }), removeMember).ok, false);
+
+    // Next.js proxy attaches a clonableBody stream even on bodyless DELETE requests.
+    const proxiedDelete = new Request(`https://app.example${removeMember}`, {
+      method: "DELETE",
+      headers: { "sec-fetch-site": "same-origin" },
+      body: new ReadableStream({ start: (c) => c.close() }),
+      duplex: "half",
+    } as RequestInit);
+    assert.deepEqual(checkMutation(proxiedDelete, removeMember), { ok: true });
+
+    assert.equal(
+      checkMutation(req("POST", members, { "sec-fetch-site": "same-origin", "content-length": "2" }), members).ok,
+      false,
+    );
+    assert.equal(
+      checkMutation(req("POST", members, { "sec-fetch-site": "same-origin", "transfer-encoding": "chunked" }), members).ok,
+      false,
+    );
+  });
+});
