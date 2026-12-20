@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSystemAdmin } from "@/lib/admin/system";
 import { auditRequest } from "@/lib/audit-request";
+import { query } from "@/lib/db/client";
 import { readJsonObject } from "@/lib/http/body";
 import { blockSite, TakedownError, unblockSite } from "@/lib/publish/takedown";
 
@@ -21,6 +22,17 @@ async function handle(request: Request, block: boolean) {
   }
   try {
     const site = block ? await blockSite(body.target, String(body.reason)) : await unblockSite(body.target);
+    if (block) {
+      await query(
+        "UPDATE sites SET blocked_at = now(), blocked_reason = $2, blocked_by = $3 WHERE id = $1",
+        [site.siteId, String(body.reason).trim().slice(0, 500), admin.sub],
+      );
+    } else {
+      await query(
+        "UPDATE sites SET blocked_at = NULL, blocked_reason = NULL, blocked_by = NULL WHERE id = $1",
+        [site.siteId],
+      );
+    }
     await auditRequest(request, {
       event: block ? "admin.site_block" : "admin.site_unblock",
       outcome: "ok",

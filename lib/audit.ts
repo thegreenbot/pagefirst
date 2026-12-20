@@ -32,6 +32,7 @@ export type AuditEventName =
   | "admin.marketing_owner"
   | "admin.accounts.list"
   | "admin.account.view"
+  | "admin.sites.list"
   | "admin.site_block"
   | "admin.site_unblock"
   | "site.throttled"

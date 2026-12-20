@@ -56,3 +56,74 @@ test("sandbox edits, images, theme and reset stay in the browser", async ({ page
   await expect(preview.locator(".masthead")).toHaveCount(0);
   expect(backendRequests).toEqual([]);
 });
+
+test("sandbox image crop updates preview, supports undo/redo/reset, and makes no backend requests", async ({ page }, info) => {
+  const signedIn = info.config.metadata.sandboxSignedIn === true;
+  const backendRequests: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (!/^https?:$/.test(url.protocol)) return;
+    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/_vercel/insights/") || request.method() !== "GET") {
+      backendRequests.push(`${request.method()} ${url.pathname}`);
+    }
+  });
+
+  await page.goto("/sandbox");
+  const preview = page.frameLocator('iframe[title="Page preview"]');
+  const image = preview.getByRole("img", { name: "Studio" });
+  await image.scrollIntoViewIfNeeded();
+  await expect(image).toHaveJSProperty("naturalWidth", 640);
+  await expect(image).toHaveJSProperty("naturalHeight", 360);
+
+  await image.click();
+  const toolbar = page.getByRole("toolbar", { name: "Image" });
+  const cropButton = toolbar.getByRole("button", { name: "Crop" });
+  await expect(cropButton).toBeEnabled();
+  await cropButton.click();
+
+  const dialog = page.getByRole("dialog", { name: "Crop image" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Crops are temporary in the Sandbox and discarded on reload.")).toBeVisible();
+  if (!signedIn) {
+    await expect(dialog.getByRole("link", { name: /Sign in/i })).toBeVisible();
+  }
+
+  await dialog.getByRole("button", { name: "1:1" }).click();
+  const cropFrame = dialog.getByRole("application", { name: "Crop selection" });
+  await cropFrame.focus();
+  await page.keyboard.press("ArrowRight");
+  await dialog.getByRole("button", { name: "Apply crop" }).click();
+  await expect(dialog).toBeHidden();
+
+  await expect.poll(async () => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeLessThan(640);
+  const croppedDims = await image.evaluate((el: HTMLImageElement) => ({ w: el.naturalWidth, h: el.naturalHeight }));
+  expect(croppedDims.w).toBe(croppedDims.h);
+  expect(croppedDims.w).toBeGreaterThan(0);
+
+  // Undo restores original 640x360 image
+  await chipClick(page, "Undo");
+  await expect(image).toHaveJSProperty("naturalWidth", 640);
+  await expect(image).toHaveJSProperty("naturalHeight", 360);
+
+  // Redo restores the square crop
+  await chipClick(page, "Redo");
+  await expect(image).toHaveJSProperty("naturalWidth", croppedDims.w);
+  await expect(image).toHaveJSProperty("naturalHeight", croppedDims.h);
+
+  // Close the Editor menu (Undo/Redo keep it open for repeated clicks) before clicking the canvas toolbar.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "Editor menu" })).toBeHidden();
+
+  // Reset crop restores original 640x360 image and is undoable
+  await expect(toolbar.getByRole("button", { name: "Reset crop" })).toBeVisible();
+  await toolbar.getByRole("button", { name: "Reset crop" }).click();
+  await expect(image).toHaveJSProperty("naturalWidth", 640);
+  await expect(image).toHaveJSProperty("naturalHeight", 360);
+
+  await chipClick(page, "Undo");
+  await expect(image).toHaveJSProperty("naturalWidth", croppedDims.w);
+  await expect(image).toHaveJSProperty("naturalHeight", croppedDims.h);
+
+  expect(backendRequests).toEqual([]);
+});
+

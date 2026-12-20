@@ -16,6 +16,7 @@ import { PreviewFrame } from "@/components/editor/preview-frame";
 import { useCompactChrome } from "@/components/editor/use-viewport";
 import { useDevThemeLive } from "@/components/dev-theme-live";
 import { sameMarks } from "@/lib/page/marks";
+import type { CropRect } from "@/lib/editor/crop";
 import { insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
 import { applyOps } from "@/lib/page/ops";
 import { rebaseOps } from "@/lib/editor/rebase";
@@ -303,6 +304,10 @@ export function PageEditor({
   const [sandboxTheme, setSandboxTheme] = useState(theme);
   const [previewVersion, setPreviewVersion] = useState(0);
   const sandboxImages = useRef(new Map<string, Blob>());
+  const sandboxCropOrigins = useRef(new Map<string, { originalId: string; crop: CropRect }>());
+  const [cropDialogOpen, setCropDialogOpen] = useState(false);
+  const cropOpenRef = useRef(false);
+  cropOpenRef.current = cropDialogOpen;
   const [presentation, setPresentation] = useState<PagePresentation>(
     () => initialPresentation ?? INITIAL_PRESENTATION,
   );
@@ -364,6 +369,7 @@ export function PageEditor({
   history.current = { undo, redo };
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      if (cropOpenRef.current) return;
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z") return;
       const target = event.target as HTMLElement | null;
       if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
@@ -715,7 +721,7 @@ export function PageEditor({
     }
   }
 
-  function storeSandboxImage(file: File): string {
+  function storeSandboxImage(file: Blob): string {
     let used = 0;
     for (const image of sandboxImages.current.values()) used += image.size;
     if (used + file.size > SANDBOX_MEDIA_LIMIT) throw new Error("Sandbox image limit reached. Reset the sandbox to try more images.");
@@ -730,6 +736,12 @@ export function PageEditor({
     return sandboxImages.current.get(id) ?? null;
   }
 
+  function cropInfoFor(driveFileId: string): { originalId: string; crop: CropRect | null; isCropped: boolean } {
+    const origin = sandboxCropOrigins.current.get(driveFileId);
+    if (origin) return { originalId: origin.originalId, crop: origin.crop, isCropped: true };
+    return { originalId: driveFileId, crop: null, isCropped: false };
+  }
+
   function resetSandbox() {
     const next = createModel(initial);
     modelRef.current = next;
@@ -742,6 +754,8 @@ export function PageEditor({
     setPresentation(INITIAL_PRESENTATION);
     setBrand({ tokens: {}, settings: {} });
     sandboxImages.current.clear();
+    sandboxCropOrigins.current.clear();
+    setCropDialogOpen(false);
     setPreviewVersion((version) => version + 1);
     setStatus("Sandbox reset.");
   }
@@ -871,6 +885,37 @@ export function PageEditor({
                       onEdit={edit}
                       onReport={setStatus}
                       storeLocalImage={sandbox ? storeSandboxImage : undefined}
+                      sandboxCrop={
+                        sandbox
+                          ? (() => {
+                              const currentId = imageNode.image?.driveFileId ?? "";
+                              const info = cropInfoFor(currentId);
+                              return {
+                                resolveBlob: (driveFileId: string) => {
+                                  const { originalId } = cropInfoFor(driveFileId);
+                                  return resolveSandboxImage(`/api/media/${originalId}`);
+                                },
+                                initialCrop: info.crop,
+                                isCropped: info.isCropped,
+                                sandboxSignedIn,
+                                loginHref: "/api/auth/google?return=%2Flibrary",
+                                onApplyCrop: (blob: Blob, crop: CropRect) => {
+                                  try {
+                                    const newId = storeSandboxImage(blob);
+                                    sandboxCropOrigins.current.set(newId, { originalId: info.originalId, crop });
+                                    edit({ op: "setImage", nodeId: imageNode.id, driveFileId: newId, alt: imageNode.image?.alt ?? "" });
+                                  } catch (error) {
+                                    setStatus(messageOf(error));
+                                  }
+                                },
+                                onResetCrop: () => {
+                                  edit({ op: "setImage", nodeId: imageNode.id, driveFileId: info.originalId, alt: imageNode.image?.alt ?? "" });
+                                },
+                                onOpenChange: setCropDialogOpen,
+                              };
+                            })()
+                          : undefined
+                      }
                       onRemove={() => {
                         if (edit({ op: "removeNode", nodeId: imageNode.id })) {
                           setSelectedId(null);
