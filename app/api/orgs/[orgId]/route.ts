@@ -28,7 +28,7 @@ export async function DELETE(request: Request, { params }: Params) {
     await auditRequest(request, { event: "org.deleted", outcome: "ok", status: 200, actorSub: admin.sub, pagePath: orgId });
     return NextResponse.json({ deleted: true, ...removed });
   } catch (error) {
-    console.error("organization delete failed", orgId, error instanceof Error ? error.name : "unknown");
+    console.error("organization delete failed", error instanceof Error ? error.name : "unknown");
     await auditRequest(request, { event: "org.deleted", outcome: "error", status: 502, actorSub: admin.sub, pagePath: orgId });
     return NextResponse.json({ error: "Could not remove the organization's published files. Nothing was deleted; try again." }, { status: 502 });
   }
