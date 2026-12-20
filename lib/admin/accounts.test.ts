@@ -3,7 +3,15 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { closeDatabase, query, upsertUser } from "@/lib/db/client";
 import { resetTestDatabase, testDatabaseUrl } from "@/lib/db/test-db";
 import { personalOrgId } from "@/lib/tenant/orgs";
-import { escapeLike, listAdminAccounts, MAX_ACCOUNTS_LIMIT, parsePagination } from "./accounts";
+import {
+  escapeLike,
+  getAdminAccountDetail,
+  isValidAccountSub,
+  listAdminAccounts,
+  MAX_ACCOUNTS_LIMIT,
+  parsePagination,
+  stripeCustomerDashboardUrl,
+} from "./accounts";
 
 const url = testDatabaseUrl();
 
@@ -200,5 +208,122 @@ describe("listAdminAccounts", { skip: url ? false : "set TEST_DATABASE_URL to ru
     assert.equal(page3.accounts.length, 1);
     const seen = new Set([...page1.accounts, ...page2.accounts, ...page3.accounts].map((a) => a.sub));
     assert.equal(seen.size, 7);
+  });
+
+  test("isValidAccountSub accepts safe ids and rejects unsafe ones", () => {
+    assert.equal(isValidAccountSub("abc_123-XYZ"), true);
+    assert.equal(isValidAccountSub(""), false);
+    assert.equal(isValidAccountSub("a".repeat(65)), false);
+    assert.equal(isValidAccountSub("bad!sub"), false);
+    assert.equal(isValidAccountSub("../admin"), false);
+  });
+
+  test("stripeCustomerDashboardUrl uses test/ only for sk_test_ keys and never leaks the key", () => {
+    const previous = process.env.STRIPE_SECRET_KEY;
+    try {
+      delete process.env.STRIPE_SECRET_KEY;
+      assert.equal(stripeCustomerDashboardUrl("cus_live123"), "https://dashboard.stripe.com/customers/cus_live123");
+
+      process.env.STRIPE_SECRET_KEY = "sk_live_secret_value";
+      assert.equal(stripeCustomerDashboardUrl("cus_live123"), "https://dashboard.stripe.com/customers/cus_live123");
+
+      process.env.STRIPE_SECRET_KEY = "sk_test_secret_value";
+      assert.equal(stripeCustomerDashboardUrl("cus_test/123"), "https://dashboard.stripe.com/test/customers/cus_test%2F123");
+    } finally {
+      if (previous === undefined) delete process.env.STRIPE_SECRET_KEY;
+      else process.env.STRIPE_SECRET_KEY = previous;
+    }
+  });
+
+  test("getAdminAccountDetail returns null for unknown sub and full non-secret detail for seeded account", async () => {
+    assert.equal(await getAdminAccountDetail("does-not-exist"), null);
+
+    await seedFixture();
+    await query("UPDATE users SET hd = 'acme.example' WHERE sub = 'pro-sub'");
+    await query("INSERT INTO organizations (id, name, plan) VALUES ('org_ent_1', 'Ent Corp', 'enterprise')");
+    await query("INSERT INTO org_members (org_id, sub, role) VALUES ('org_ent_1', 'pro-sub', 'admin')");
+    await query(
+      `INSERT INTO site_pages (site_id, file_id, path) VALUES
+         ('site-pro', 'file-1', 'index'),
+         ('site-pro', 'file-2', 'pricing')`,
+    );
+    const proOrg = personalOrgId("pro-sub");
+    await query(
+      `INSERT INTO publish_reservations (org_id, site_id, file_id, at) VALUES
+         ($1, 'site-pro', 'file-1', now() - interval '30 minutes'),
+         ($1, 'site-pro', 'file-2', now() - interval '25 hours')`,
+      [proOrg],
+    );
+    await query(
+      `INSERT INTO site_domains (site_id, hostname, status, verification_token, grace_until) VALUES
+         ('site-pro', 'pro.example.com', 'active', 'SECRET_DOMAIN_TOKEN_PRO', now() + interval '14 days'),
+         ('site-pro', 'removed.example.com', 'removed', 'SECRET_REMOVED_TOKEN', null)`,
+    );
+
+    const previousKey = process.env.STRIPE_SECRET_KEY;
+    process.env.STRIPE_SECRET_KEY = "sk_test_never_leak_me";
+    try {
+      const detail = await getAdminAccountDetail("pro-sub");
+      assert.ok(detail);
+      assert.equal(detail.account.sub, "pro-sub");
+      assert.equal(detail.account.email, "pro@example.com");
+      assert.equal(detail.account.hd, "acme.example");
+
+      assert.equal(detail.orgs.length, 3);
+      const personal = detail.orgs[0]!;
+      assert.equal(personal.isPersonal, true);
+      assert.equal(personal.plan, "pro");
+      assert.equal(personal.billing?.stripeCustomerId, "cus_pro_1");
+      assert.equal(personal.billing?.stripeCustomerUrl, "https://dashboard.stripe.com/test/customers/cus_pro_1");
+      assert.deepEqual(personal.usage, {
+        livePages: 2,
+        maxLivePages: 250,
+        publishesToday: 1,
+        maxPublishesPerDay: 500,
+      });
+
+      const team = detail.orgs.find((o) => o.id === "org_team_1")!;
+      assert.equal(team.role, "admin");
+      assert.equal(team.seatCount, 3);
+
+      const enterprise = detail.orgs.find((o) => o.id === "org_ent_1")!;
+      assert.equal(enterprise.plan, "enterprise");
+      assert.equal(enterprise.billing, null);
+      assert.deepEqual(enterprise.usage, {
+        livePages: 0,
+        maxLivePages: null,
+        publishesToday: 0,
+        maxPublishesPerDay: null,
+      });
+
+      assert.equal(detail.sites.length, 2);
+      const sitePro = detail.sites.find((s) => s.id === "site-pro")!;
+      assert.equal(sitePro.isOwner, true);
+      assert.equal(sitePro.role, "owner");
+      assert.equal(sitePro.pageCount, 2);
+      assert.equal(sitePro.domains.length, 1);
+      assert.equal(sitePro.domains[0]!.hostname, "pro.example.com");
+      assert.ok(sitePro.domains[0]!.graceUntil);
+
+      const siteTeam = detail.sites.find((s) => s.id === "site-team")!;
+      assert.equal(siteTeam.isOwner, true);
+      assert.equal(siteTeam.role, "admin");
+
+      const serialized = JSON.stringify(detail);
+      for (const secret of [
+        "sk_test_never_leak_me",
+        "SECRET_DOMAIN_TOKEN_PRO",
+        "SECRET_REMOVED_TOKEN",
+        "SECRET_REFRESH_TOKEN",
+        "SECRET_ACCESS_TOKEN",
+        "SECRET_SESSION_HASH",
+        "SECRET_API_KEY_HASH",
+      ]) {
+        assert.ok(!serialized.includes(secret), `detail leaked ${secret}`);
+      }
+    } finally {
+      if (previousKey === undefined) delete process.env.STRIPE_SECRET_KEY;
+      else process.env.STRIPE_SECRET_KEY = previousKey;
+    }
   });
 });
