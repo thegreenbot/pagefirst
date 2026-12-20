@@ -2,7 +2,7 @@ import { query, transaction } from "@/lib/db/client";
 import { cancelJobsForMemberOnOrg } from "@/lib/jobs/store";
 import { seatsChanged } from "@/lib/tenant/member-route";
 import { addMember, ensurePersonalOrg, removeMember, ROLES, type Role } from "@/lib/tenant/orgs";
-import { detectSiteAnomalies, type AdminSiteDomain, type SiteAnomaly } from "./sites";
+import { adminSiteLabel, detectSiteAnomalies, type AdminSiteDomain, type SiteAnomaly } from "./sites";
 
 const SUB_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -112,7 +112,7 @@ export async function getAdminSiteDetail(siteId: string): Promise<AdminSiteDetai
 
   return {
     id: row.id,
-    label: row.subdomain ?? row.id,
+    label: adminSiteLabel(row.id, row.subdomain),
     subdomain: row.subdomain,
     owner: row.owner_sub
       ? { sub: row.owner_sub, email: row.user_email, missingUser: !row.user_exists }

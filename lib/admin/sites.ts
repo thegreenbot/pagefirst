@@ -1,4 +1,11 @@
 import { query } from "@/lib/db/client";
+import { MARKETING_SITE_ID } from "@/lib/marketing/site";
+
+export const MARKETING_SITE_LABEL = "pagefirst.io (marketing)";
+
+export function adminSiteLabel(id: string, subdomain: string | null): string {
+  return id === MARKETING_SITE_ID ? MARKETING_SITE_LABEL : (subdomain ?? id);
+}
 
 export type SiteAnomaly =
   | "no_owner"
@@ -34,6 +41,7 @@ export type AdminSiteList = {
   total: number;
   limit: number;
   offset: number;
+  marketingSiteUnowned: boolean;
 };
 
 export function detectSiteAnomalies(input: {
@@ -169,7 +177,7 @@ export async function listAdminSites(params: {
 
   const sites: AdminSite[] = rows.map((row) => ({
     id: row.id,
-    label: row.subdomain ?? row.id,
+    label: adminSiteLabel(row.id, row.subdomain),
     subdomain: row.subdomain,
     customDomains: row.custom_domains,
     owner: row.owner_sub
@@ -193,5 +201,15 @@ export async function listAdminSites(params: {
     createdAt: row.created_at.toISOString(),
   }));
 
-  return { sites, total: countRow?.total ?? 0, limit, offset };
+  const [mktRow] = await query<{ owner_sub: string | null }>(
+    "SELECT owner_sub FROM sites WHERE id = $1",
+    [MARKETING_SITE_ID],
+  );
+  return {
+    sites,
+    total: countRow?.total ?? 0,
+    limit,
+    offset,
+    marketingSiteUnowned: !mktRow?.owner_sub,
+  };
 }

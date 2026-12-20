@@ -77,6 +77,7 @@ describe("admin sites Postgres", { skip: url ? false : "set TEST_DATABASE_URL to
 
     const all = await listAdminSites();
     assert.equal(all.total, 3);
+    assert.equal(all.marketingSiteUnowned, true);
     assert.equal(JSON.stringify(all).includes("super-secret-token"), false);
     assert.equal(JSON.stringify(all).includes("verification_token"), false);
 
@@ -104,6 +105,13 @@ describe("admin sites Postgres", { skip: url ? false : "set TEST_DATABASE_URL to
 
     const literal = await listAdminSites({ q: "%" });
     assert.equal(literal.total, 0);
+
+    await query("INSERT INTO sites (id, owner_sub, org_id) VALUES ('site_pagefirst', NULL, NULL)");
+    assert.equal((await listAdminSites()).marketingSiteUnowned, true);
+    await query("UPDATE sites SET owner_sub = 'u1', org_id = 'org_1' WHERE id = 'site_pagefirst'");
+    const withMkt = await listAdminSites({ q: "site_pagefirst" });
+    assert.equal(withMkt.marketingSiteUnowned, false);
+    assert.equal(withMkt.sites[0]?.label, "pagefirst.io (marketing)");
   });
 
   test("migration 41 backfills blocked state from latest admin.site_block/unblock audit event", async () => {
