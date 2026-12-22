@@ -47,24 +47,25 @@ export function SiteBar({
   const ghost = "inline-flex min-h-9 items-center rounded-full px-3 text-sm text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
   return (
     <header className="sticky top-0 z-30 bg-ink text-white">
-      <div className="flex items-center gap-2 px-3 py-1.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5">
         {showPages ? (
           <button type="button" className={ghost} aria-expanded={pagesOpen} aria-controls="editor-pages-panel" onClick={onTogglePages}>
-            <span aria-hidden="true" className="mr-1.5">◧</span>Pages
+            <span aria-hidden="true" className="sm:mr-1.5">◧</span><span className="max-sm:sr-only">Pages</span>
           </button>
         ) : null}
-        <Link href={navigation.homeHref} prefetch={false} className={ghost}>My sites</Link>
-        <p className="min-w-0 flex-1 truncate text-sm text-white/70" title={title}>{title}</p>
-        <p role="status" aria-live="polite" className="max-w-[40%] truncate text-sm text-white/90">{status}</p>
+        <Link href={navigation.homeHref} prefetch={false} className={`${ghost} max-sm:hidden`}>My sites</Link>
+        <p className="hidden min-w-0 flex-1 truncate text-sm text-white/70 sm:block" title={title}>{title}</p>
+        <span className="flex-1 sm:hidden" />
+        <p role="status" aria-live="polite" className="sr-only max-w-[40%] truncate text-sm text-white/90 sm:not-sr-only">{status}</p>
         {action}
-        <div role="group" aria-label="Mode" className="flex shrink-0 rounded-full bg-white/10 p-0.5 text-sm">
+        <div role="group" aria-label="Mode" className="flex shrink-0 rounded-full bg-white/10 p-0.5 text-sm max-sm:text-xs">
           {(["edit", "preview"] as const).map((value) => (
             <button
               key={value}
               type="button"
               aria-pressed={mode === value}
               onClick={() => onMode(value)}
-              className={`min-h-8 rounded-full px-3 capitalize focus-visible:outline-2 focus-visible:outline-white ${mode === value ? "bg-white text-ink" : "text-white/80 hover:text-white"}`}
+              className={`min-h-8 rounded-full px-2.5 capitalize sm:px-3 focus-visible:outline-2 focus-visible:outline-white ${mode === value ? "bg-white text-ink" : "text-white/80 hover:text-white"}`}
             >
               {value}
             </button>
@@ -80,9 +81,9 @@ export function SiteBar({
         </label>
         {mode === "edit" ? (
           <>
-            <button type="button" className={`${ghost} hidden md:inline-flex`} disabled={!history.canUndo} onClick={history.onUndo}>Undo</button>
-            <button type="button" className={`${ghost} hidden md:inline-flex`} disabled={!history.canRedo} onClick={history.onRedo}>Redo</button>
-            <button type="button" className="min-h-9 shrink-0 rounded-full border border-white/40 px-3 text-sm text-white disabled:opacity-40" disabled={!commit.dirty || commit.busy} onClick={commit.onCommit}>
+            <button type="button" className={`${ghost} max-md:hidden`} disabled={!history.canUndo} onClick={history.onUndo}>Undo</button>
+            <button type="button" className={`${ghost} max-md:hidden`} disabled={!history.canRedo} onClick={history.onRedo}>Redo</button>
+            <button type="button" className="min-h-9 shrink-0 rounded-full border border-white/40 px-3 text-sm text-white disabled:opacity-40 max-sm:hidden" disabled={!commit.dirty || commit.busy} onClick={commit.onCommit}>
               {commit.busy ? "Committing…" : "Commit"}
             </button>
           </>
@@ -91,7 +92,7 @@ export function SiteBar({
           {publish.busy ? "Publishing…" : "Publish"}
         </button>
         <nav aria-label="App navigation" className="flex shrink-0 items-center text-sm [&_summary]:text-white/80 [&_summary:hover]:text-white">
-          <Link href="/sandbox" prefetch={false} className={ghost}>Sandbox</Link>
+          <Link href="/sandbox" prefetch={false} className={`${ghost} max-sm:hidden`}>Sandbox</Link>
           {navigation.signedIn ? <AccountMenu active={navigation.active} admin={navigation.admin} showLogout={navigation.showLogout} /> : <a href={navigation.loginHref} className={ghost}>Login</a>}
         </nav>
       </div>
