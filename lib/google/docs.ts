@@ -71,7 +71,7 @@ export async function createDocument(token: string, title: string): Promise<Docs
 const FOLDER_ID = /^[\w-]{10,128}$/;
 
 /** Docs the user can see. With `folderIds`, only Docs directly inside one of those folders. */
-export async function listDocuments(token: string, folderIds?: readonly string[]): Promise<{ id: string; name: string; modifiedTime?: string }[]> {
+export async function listDocuments(token: string, folderIds?: readonly string[]): Promise<{ id: string; name: string; modifiedTime?: string; parents?: string[] }[]> {
   let q = "mimeType='application/vnd.google-apps.document'";
   if (folderIds) {
     const safe = folderIds.filter((id) => FOLDER_ID.test(id));
@@ -79,11 +79,11 @@ export async function listDocuments(token: string, folderIds?: readonly string[]
     q += ` and (${safe.map((id) => `'${id}' in parents`).join(" or ")})`;
   }
   // 100 a page, up to 5 pages: a site's whole folder in a few calls, never one call per Doc (#30).
-  const files: { id?: string; name?: string; modifiedTime?: string }[] = [];
+  const files: { id?: string; name?: string; modifiedTime?: string; parents?: string[] }[] = [];
   let pageToken = "";
   for (let i = 0; i < 5; i++) {
     const res = await authorized(
-      `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=nextPageToken%2Cfiles(id%2Cname%2CmodifiedTime)&pageSize=100&orderBy=modifiedTime%20desc${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`,
+      `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=nextPageToken%2Cfiles(id%2Cname%2CmodifiedTime%2Cparents)&pageSize=100&orderBy=modifiedTime%20desc${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`,
       token,
     );
     if (!res.ok) throw new Error(`Drive list failed (${res.status})`);
@@ -93,8 +93,22 @@ export async function listDocuments(token: string, folderIds?: readonly string[]
     pageToken = json.nextPageToken;
   }
   return files.flatMap((file) =>
-    file.id ? [{ id: file.id, name: file.name ?? "", ...(file.modifiedTime ? { modifiedTime: file.modifiedTime } : {}) }] : [],
+    file.id ? [{ id: file.id, name: file.name ?? "", ...(file.modifiedTime ? { modifiedTime: file.modifiedTime } : {}), ...(file.parents?.length ? { parents: file.parents } : {}) }] : [],
   );
+}
+
+/** Names of Drive folders, for the page tree. A folder that cannot be read is left out, so the tree shows its pages unsectioned. */
+export async function folderNames(token: string, folderIds: readonly string[]): Promise<Record<string, string>> {
+  const safe = [...new Set(folderIds.filter((id) => FOLDER_ID.test(id)))].slice(0, 25);
+  const found = await Promise.all(
+    safe.map(async (id) => {
+      const res = await authorized(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=name`, token).catch(() => null);
+      if (!res?.ok) return null;
+      const json = (await res.json()) as { name?: string };
+      return json.name ? ([id, json.name] as const) : null;
+    }),
+  );
+  return Object.fromEntries(found.flatMap((entry) => (entry ? [entry] : [])));
 }
 
 /** The folders a file sits directly in, for site-folder allow-lists. */

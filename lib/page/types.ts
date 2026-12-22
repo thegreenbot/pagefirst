@@ -124,6 +124,8 @@ export type PageSummary = {
    * publish or import (#30). Absent when Pagefirst has not touched the Doc yet.
    */
   changed?: boolean;
+  /** The Drive folder the Doc sits directly in, when the provider says (#410). */
+  folderId?: string;
 };
 
 /** A Doc that moved on since Pagefirst last wrote or published it (#30). */
