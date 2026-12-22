@@ -16,8 +16,8 @@ export async function requireDomainActor(
 ): Promise<{ ok: true; actor: Actor } | { ok: false; response: NextResponse }> {
   const site = await requireSite(request, "site-domains", minimum);
   if (!site.ok) return site;
-  const [row] = await query<{ owner_sub: string }>("SELECT owner_sub FROM sites WHERE id = $1", [site.siteId]);
-  if (!row) return { ok: false, response: NextResponse.json({ error: "Site not found" }, { status: 404 }) };
+  const [row] = await query<{ owner_sub: string | null }>("SELECT owner_sub FROM sites WHERE id = $1", [site.siteId]);
+  if (!row?.owner_sub) return { ok: false, response: NextResponse.json({ error: "Site not found" }, { status: 404 }) };
   return { ok: true, actor: { ownerSub: row.owner_sub, siteId: site.siteId } };
 }
 

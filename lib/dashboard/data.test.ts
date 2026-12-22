@@ -2,6 +2,8 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { closeDatabase, query } from "@/lib/db/client";
 import { resetTestDatabase, testDatabaseUrl } from "@/lib/db/test-db";
+import { bindMarketingSite } from "@/lib/marketing/owner";
+import { MARKETING_SITE_ID } from "@/lib/marketing/site";
 import { dashboardRecentEdits, dashboardSites } from "./data";
 import { defaultDashboardLayout } from "./layout";
 import { readDashboardLayout, saveDashboardLayout } from "./preferences";
@@ -51,6 +53,26 @@ describe("dashboard data", { skip: !url }, () => {
     await query("UPDATE organizations SET enforced_domain = 'corp.test' WHERE id = 'org-owner'");
     assert.ok(!(await dashboardSites("member")).some((s) => s.id === "site-owner"));
     assert.ok((await dashboardSites("owner")).some((s) => s.id === "site-owner"));
+  });
+
+  test("bound marketing site appears first with pagefirst.io label, URL, and site settings path", async () => {
+    await seedUser("owner");
+    await query("INSERT INTO site_pages (site_id, file_id, path) VALUES ('site-owner', 'fileOwn000001', 'index')");
+    await bindMarketingSite("owner");
+
+    const beforePages = await dashboardSites("owner");
+    assert.equal(beforePages[0]!.id, MARKETING_SITE_ID);
+    assert.equal(beforePages[0]!.name, "pagefirst.io (marketing)");
+    assert.equal(beforePages[0]!.publishedUrl, "https://pagefirst.io/");
+
+    await query("INSERT INTO site_pages (site_id, file_id, path) VALUES ($1, 'fileMkt000001', 'index')", [MARKETING_SITE_ID]);
+    const afterPages = await dashboardSites("owner");
+    assert.equal(afterPages[0]!.id, MARKETING_SITE_ID);
+    assert.equal(afterPages[0]!.name, "pagefirst.io (marketing)");
+    assert.equal(afterPages[0]!.publishedUrl, "https://pagefirst.io/");
+    assert.deepEqual(afterPages[0]!.pages.map((p) => p.fileId), ["fileMkt000001"]);
+    assert.equal(afterPages[0]!.settingsPath, "/edit/fileMkt000001?settings=site");
+    assert.equal(afterPages[1]!.id, "site-owner");
   });
 
   test("recent edits are the caller's own, newest first, one row per page", async () => {

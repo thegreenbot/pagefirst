@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 type Publisher = { slug: string; repository: string; invitedBy: string; createdAt: string; revokedAt: string | null };
@@ -29,7 +28,7 @@ async function call(url: string, method: string, body?: unknown): Promise<{ ok: 
   return { ok: response.ok, data: (await response.json().catch(() => ({}))) as Record<string, unknown> };
 }
 
-export function AdminThemes({ homeHref = "/library" }: { homeHref?: string }) {
+export function AdminThemes() {
   const [publishers, setPublishers] = useState<Publisher[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [status, setStatus] = useState<"pending" | "all">("pending");
@@ -72,11 +71,8 @@ export function AdminThemes({ homeHref = "/library" }: { homeHref?: string }) {
   }
 
   return (
-    <main className="mx-auto max-w-5xl px-5 py-14">
-      <Link href={homeHref} className="text-sm text-ink-soft underline underline-offset-2">
-        Back to pages
-      </Link>
-      <h1 className="mt-4 font-serif text-4xl tracking-tight text-ink">Theme publishers</h1>
+    <main className="pt-8">
+      <h1 className="font-serif text-4xl tracking-tight text-ink">Theme publishers</h1>
       <p className="mt-3 max-w-2xl text-ink-soft">
         Outside publishers are invited by you, build in their own GitHub repository, and every version waits here until you approve it.
       </p>

@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import type { CropRect } from "@/lib/editor/crop";
 import type { NodeRect } from "@/lib/editor/insertion-slots";
 import type { Op, Prose } from "@/lib/page/types";
+import { ImageCropDialog } from "@/components/editor/image-crop-dialog";
 import { useCompactChrome, useKeyboardInset } from "@/components/editor/use-viewport";
 
 const RASTER_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -14,7 +16,18 @@ const pill =
 const sheetAction =
   "flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-rule bg-paper px-3 text-sm text-ink disabled:opacity-40";
 const toolButton =
-  "inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-md px-2.5 text-sm text-ink hover:bg-rule disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:min-w-11";
+  "inline-flex h-9 min-w-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-sm text-ink hover:bg-rule disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:min-w-11";
+
+export type SandboxCropControls = {
+  resolveBlob: (driveFileId: string) => Blob | null;
+  initialCrop: CropRect | null;
+  isCropped: boolean;
+  sandboxSignedIn: boolean;
+  loginHref: string;
+  onApplyCrop: (blob: Blob, crop: CropRect) => void;
+  onResetCrop: () => void;
+  onOpenChange?: (open: boolean) => void;
+};
 
 function messageOf(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
@@ -65,7 +78,7 @@ export function pickImageFile(onPick: (file: File) => void): void {
 
 /**
  * Canvas image helpers for the quiet editor. On phone/narrow: an "Image options"
- * pill opens a bottom sheet (Replace, Crop disabled, Alt text, Remove, Done)
+ * pill opens a bottom sheet (Replace, Crop disabled outside sandbox, Alt text, Remove, Done)
  * that lifts with the software keyboard. On desktop: a toolbar above the image
  * with Replace / Crop / Details; Details reveals Alt text, Caption, and Remove.
  */
@@ -76,6 +89,7 @@ export function ImageControls({
   onReport,
   onRemove,
   storeLocalImage,
+  sandboxCrop,
 }: {
   node: Prose;
   rect: NodeRect;
@@ -83,10 +97,13 @@ export function ImageControls({
   onReport: (message: string) => void;
   onRemove: () => void;
   storeLocalImage?: (file: File) => string;
+  sandboxCrop?: SandboxCropControls;
 }) {
   const compact = useCompactChrome();
   const [open, setOpen] = useState(false);
   const [details, setDetails] = useState(false);
+  const [cropOpen, setCropOpen] = useState(false);
+  const [cropBlob, setCropBlob] = useState<Blob | null>(null);
   const driveFileId = node.image?.driveFileId ?? "";
   const altText = node.image?.alt ?? "";
   const captionText = node.text ?? "";
@@ -97,6 +114,8 @@ export function ImageControls({
   const fileInput = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const keyboardInset = useKeyboardInset(compact && open);
+  const onCropOpenChangeRef = useRef(sandboxCrop?.onOpenChange);
+  onCropOpenChangeRef.current = sandboxCrop?.onOpenChange;
 
   useEffect(() => {
     setAlt(altText);
@@ -107,7 +126,15 @@ export function ImageControls({
   useEffect(() => {
     setOpen(false);
     setDetails(false);
+    setCropOpen(false);
+    setCropBlob(null);
   }, [node.id]);
+  useEffect(() => {
+    onCropOpenChangeRef.current?.(cropOpen);
+    return () => {
+      if (cropOpen) onCropOpenChangeRef.current?.(false);
+    };
+  }, [cropOpen]);
 
   async function upload(file: File) {
     setUploading(true);
@@ -142,6 +169,50 @@ export function ImageControls({
   function pickFile() {
     fileInput.current?.click();
   }
+
+  function openCrop() {
+    if (!sandboxCrop) return;
+    commitAlt();
+    const blob = sandboxCrop.resolveBlob(driveFileId);
+    if (!blob) {
+      onReport("Original image is not available to crop.");
+      return;
+    }
+    setDetails(false);
+    setOpen(false);
+    setCropBlob(blob);
+    setCropOpen(true);
+  }
+
+  const cropDialog =
+    cropOpen && sandboxCrop && cropBlob ? (
+      <ImageCropDialog
+        sourceBlob={cropBlob}
+        initialCrop={sandboxCrop.initialCrop}
+        isCropped={sandboxCrop.isCropped}
+        sandboxSignedIn={sandboxCrop.sandboxSignedIn}
+        loginHref={sandboxCrop.loginHref}
+        onApply={(blob, crop) => {
+          setCropOpen(false);
+          setCropBlob(null);
+          sandboxCrop.onApplyCrop(blob, crop);
+        }}
+        onResetToOriginal={() => {
+          setCropOpen(false);
+          setCropBlob(null);
+          sandboxCrop.onResetCrop();
+        }}
+        onCancel={() => {
+          setCropOpen(false);
+          setCropBlob(null);
+        }}
+        onError={(message) => {
+          setCropOpen(false);
+          setCropBlob(null);
+          onReport(message);
+        }}
+      />
+    ) : null;
 
   const fileField = (
     <input
@@ -219,15 +290,34 @@ export function ImageControls({
                   Done
                 </button>
               </div>
-              <div className="mb-4 flex gap-3">
+              <div className="mb-4 flex flex-wrap gap-3">
                 <button type="button" className={sheetAction} disabled={uploading} onClick={pickFile}>
                   <span aria-hidden>▭</span>
                   {uploading ? "Uploading…" : "Replace"}
                 </button>
-                <button type="button" className={sheetAction} disabled title="Crop is not available yet">
-                  <span aria-hidden>⛶</span>
-                  Crop
-                </button>
+                {sandboxCrop ? (
+                  <button type="button" className={sheetAction} onClick={openCrop}>
+                    <span aria-hidden>⛶</span>
+                    Crop
+                  </button>
+                ) : (
+                  <button type="button" className={sheetAction} disabled title="Crop is not available yet">
+                    <span aria-hidden>⛶</span>
+                    Crop
+                  </button>
+                )}
+                {sandboxCrop?.isCropped ? (
+                  <button
+                    type="button"
+                    className={sheetAction}
+                    onClick={() => {
+                      setOpen(false);
+                      sandboxCrop.onResetCrop();
+                    }}
+                  >
+                    Reset crop
+                  </button>
+                ) : null}
               </div>
               <label className="mb-4 grid gap-1.5 text-sm text-ink">
                 <span className="font-medium">Alt text</span>
@@ -262,6 +352,7 @@ export function ImageControls({
             </div>
           </>
         ) : null}
+        {cropDialog}
       </div>
     );
   }
@@ -283,10 +374,22 @@ export function ImageControls({
             <span aria-hidden>▭</span>
             Replace
           </button>
-          <button type="button" className={toolButton} disabled title="Crop is not available yet">
-            <span aria-hidden>⛶</span>
-            Crop
-          </button>
+          {sandboxCrop ? (
+            <button type="button" className={toolButton} onClick={openCrop}>
+              <span aria-hidden>⛶</span>
+              Crop
+            </button>
+          ) : (
+            <button type="button" className={toolButton} disabled title="Crop is not available yet">
+              <span aria-hidden>⛶</span>
+              Crop
+            </button>
+          )}
+          {sandboxCrop?.isCropped ? (
+            <button type="button" className={toolButton} onClick={sandboxCrop.onResetCrop}>
+              Reset crop
+            </button>
+          ) : null}
           <button
             type="button"
             className={`${toolButton} ${details ? "bg-rule" : ""}`}
@@ -352,6 +455,7 @@ export function ImageControls({
           </div>
         ) : null}
       </div>
+      {cropDialog}
     </div>
   );
 }
