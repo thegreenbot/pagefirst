@@ -880,7 +880,7 @@ export function PageEditor({
           <PagesTree current={draft.fileId} />
         </aside>
       ) : null}
-      <main className={`min-w-0 flex-1 bg-paper pb-24 ${sandbox ? "mx-auto max-w-6xl px-4 pt-4" : ""}`}>
+      <main className={`min-w-0 flex-1 bg-paper pb-24 ${sandbox ? "mx-auto max-w-6xl px-4 pt-4" : "px-4 sm:px-0"}`}>
         <div className="min-w-0">
           {!devMock && rendered.error ? (
             <p role="alert" className="border border-rule px-4 py-3 text-sm text-ink">
