@@ -97,15 +97,18 @@ export async function listDocuments(token: string, folderIds?: readonly string[]
   );
 }
 
-/** Names of Drive folders, for the page tree. A folder that cannot be read is left out, so the tree shows its pages unsectioned. */
-export async function folderNames(token: string, folderIds: readonly string[]): Promise<Record<string, string>> {
+/** A Drive folder's name and its parent, for the page tree. */
+export type FolderInfo = { name: string; parent?: string };
+
+/** Names and parents of Drive folders. A folder that cannot be read is left out, so the tree shows its pages unsectioned. */
+export async function folderNames(token: string, folderIds: readonly string[]): Promise<Record<string, FolderInfo>> {
   const safe = [...new Set(folderIds.filter((id) => FOLDER_ID.test(id)))].slice(0, 25);
   const found = await Promise.all(
     safe.map(async (id) => {
-      const res = await authorized(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=name`, token).catch(() => null);
+      const res = await authorized(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=name%2Cparents`, token).catch(() => null);
       if (!res?.ok) return null;
-      const json = (await res.json()) as { name?: string };
-      return json.name ? ([id, json.name] as const) : null;
+      const json = (await res.json()) as { name?: string; parents?: string[] };
+      return json.name ? ([id, { name: json.name, ...(json.parents?.[0] ? { parent: json.parents[0] } : {}) }] as const) : null;
     }),
   );
   return Object.fromEntries(found.flatMap((entry) => (entry ? [entry] : [])));
