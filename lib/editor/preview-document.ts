@@ -71,7 +71,9 @@ export type FromPreview =
   | { pf: 1; type: "pointer"; y: number | null }
   | { pf: 1; type: "image"; src: string }
   /** Author pressed Mod+K while editing; the host should open the link field. */
-  | { pf: 1; type: "shortcut"; cmd: "link" };
+  | { pf: 1; type: "shortcut"; cmd: "link" }
+  /** A link in the page was clicked; the editor decides where it goes (#412). `href` is the raw attribute. */
+  | { pf: 1; type: "navigate"; href: string };
 
 /** Messages from the editor to the preview. */
 export type ToPreview =
@@ -134,6 +136,8 @@ export function parseFromPreview(data: unknown): FromPreview | null {
     }
     case "image":
       return isMediaPath(data.src) ? { pf: 1, type: "image", src: data.src } : null;
+    case "navigate":
+      return typeof data.href === "string" && data.href.length > 0 && data.href.length <= 2000 ? { pf: 1, type: "navigate", href: data.href } : null;
     case "shortcut":
       return data.cmd === "link" ? { pf: 1, type: "shortcut", cmd: "link" } : null;
     default:
@@ -288,7 +292,15 @@ export const BRIDGE_SOURCE = `(() => {
   document.documentElement.addEventListener("mouseleave", () => send({ type: "pointer", y: null }));
   document.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target : null;
-    if (disableLinks && target && target.closest("a")) event.preventDefault();
+    const anchor = target ? target.closest("a") : null;
+    if (anchor) {
+      // The frame must never navigate itself. Links outside editable text go to the editor (#412);
+      // inside editable text the caret wins unless Ctrl or Cmd is held.
+      event.preventDefault();
+      const href = anchor.getAttribute("href");
+      const editing = Boolean(anchor.closest("[contenteditable]"));
+      if (!disableLinks && href && (!editing || event.ctrlKey || event.metaKey)) send({ type: "navigate", href });
+    }
     const el = target ? target.closest("[data-pf-id]") : null;
     if (el) send({ type: "select", id: el.getAttribute("data-pf-id") });
   });
