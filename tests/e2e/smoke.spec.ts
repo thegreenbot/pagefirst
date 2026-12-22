@@ -535,5 +535,5 @@ test("the site bar switches to Preview and a phone width, and back to Edit (#411
 test("the site bar opens page settings without the Editor chip (#411)", async ({ page }) => {
   await page.goto("/edit/about?site=1");
   await page.getByRole("banner").getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Page settings" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Inspector" })).toBeVisible();
 });
