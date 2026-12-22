@@ -64,6 +64,9 @@ describe("messages from the preview", () => {
     assert.deepEqual(parseFromPreview({ pf: 1, type: "height", height: 1e9 }), { pf: 1, type: "height", height: 100_000 });
     assert.deepEqual(parseFromPreview({ pf: 1, type: "image", src: "/api/media/m_1" }), { pf: 1, type: "image", src: "/api/media/m_1" });
     assert.deepEqual(parseFromPreview({ pf: 1, type: "shortcut", cmd: "link" }), { pf: 1, type: "shortcut", cmd: "link" });
+    assert.deepEqual(parseFromPreview({ pf: 1, type: "navigate", href: "/about" }), { pf: 1, type: "navigate", href: "/about" });
+    assert.equal(parseFromPreview({ pf: 1, type: "navigate", href: "" }), null);
+    assert.equal(parseFromPreview({ pf: 1, type: "navigate", href: "x".repeat(2001) }), null);
   });
 
   test("rejects anything else", () => {

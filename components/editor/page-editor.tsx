@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppHeaderView, type AppNavigation } from "@/components/app-header-view";
 import { DomainsPanel } from "@/components/editor/domains-panel";
@@ -9,6 +10,7 @@ import { ColumnDividers, ColumnLayoutPanel, ColumnSheet } from "@/components/edi
 import { EditorChip } from "@/components/editor/editor-chip";
 import { EditorMenu } from "@/components/editor/editor-menu";
 import { ReorderSheet } from "@/components/editor/reorder-sheet";
+import { resolveLinkTarget } from "@/lib/editor/link-target";
 import { duplicateNode, moveTarget, nodeLabel, nodeSnippet } from "@/lib/editor/reorder";
 import { InsertionLayer, type InsertKind } from "@/components/editor/insertion-layer";
 import { ImageControls, pickImageFile, uploadWorkspaceImage } from "@/components/editor/image-controls";
@@ -260,7 +262,7 @@ export function PageEditor({
   initial: Page;
   sample: boolean;
   /** Other pages in this site, shown in the header switcher when `?site=1`. */
-  sitePages?: { fileId: string; title: string }[];
+  sitePages?: { fileId: string; title: string; path: string }[];
   theme: ThemePackage;
   nonce: string;
   /** Null when there is no stored site (sample mode or no database). */
@@ -285,6 +287,7 @@ export function PageEditor({
   const [showDrift, setShowDrift] = useState(Boolean(drift));
   const [model, setModel] = useState(() => createModel(initial));
   const modelRef = useRef(model);
+  const router = useRouter();
   const [status, setStatus] = useState("");
   const [conflict, setConflict] = useState(false);
   // Docked Pages tree (#411): open by default on wide screens, remembered per browser.
@@ -777,6 +780,19 @@ export function PageEditor({
     setStatus("Sandbox reset.");
   }
 
+  /** A link clicked in the canvas (#412): open the page in the editor, other sites in a new tab. */
+  function onCanvasLink(href: string) {
+    const target = resolveLinkTarget(href, sitePages ?? []);
+    if (target.kind === "external") {
+      window.open(target.url, "_blank", "noopener,noreferrer");
+    } else if (target.kind === "missing") {
+      setStatus(sitePages ? `/${target.path} is not a page in this site yet.` : "Open the site's pages to follow links between them.");
+    } else if (target.kind === "page" && target.fileId !== draft.fileId) {
+      if (dirty && !window.confirm("Leave this page with uncommitted edits?")) return;
+      router.push(`/edit/${encodeURIComponent(target.fileId)}?site=1`);
+    }
+  }
+
   function confirmNavigation(event: { preventDefault(): void }) {
     if (dirty && !window.confirm("Leave this page with uncommitted edits?")) event.preventDefault();
   }
@@ -906,6 +922,7 @@ export function PageEditor({
               selectedId={previewing ? null : selectedId}
               focusToken={focusToken}
               onSelect={setSelectedId}
+              onNavigate={onCanvasLink}
               onText={onPreviewText}
               onLayout={setRects}
               onPointer={onPreviewPointer}
