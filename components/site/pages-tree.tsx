@@ -20,20 +20,53 @@ function Badge({ status }: { status: PageStatus }) {
 /** Link target for a page: the editor, in site mode so the page switcher loads. */
 export const pageHref = (fileId: string) => `/edit/${encodeURIComponent(fileId)}?site=1`;
 
-function PageRow({ node, current, depth }: { node: Extract<TreeNode, { type: "page" }>; current?: string; depth: number }) {
+type Folder = { id: string; name: string };
+
+/** Per-page "Move to..." menu: the site's folders, as listed in the tree (#410). */
+function MoveMenu({ fileId, folders, onMoved }: { fileId: string; folders: Folder[]; onMoved: () => void }) {
+  const [message, setMessage] = useState("");
+  if (folders.length === 0) return null;
+  async function move(folderId: string) {
+    setMessage("Moving…");
+    const response = await fetch(`/api/pages/${encodeURIComponent(fileId)}/move`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folderId }),
+    });
+    if (response.ok) onMoved();
+    else setMessage(((await response.json().catch(() => ({}))) as { error?: string }).error ?? "Could not move the page.");
+  }
+  return (
+    <details className="relative shrink-0">
+      <summary aria-label="Move to…" className="cursor-pointer list-none rounded px-2 py-2 text-ink-soft hover:bg-rule/40 hover:text-ink">⋯</summary>
+      <div className="absolute right-0 z-10 mt-1 grid w-48 gap-0.5 rounded-md border border-rule bg-paper p-1 shadow-md">
+        <p className="px-3 pt-1 text-xs uppercase tracking-wide text-ink-soft">Move to…</p>
+        {folders.map((folder) => (
+          <button key={folder.id} type="button" className="break-words rounded-sm px-3 py-2 text-left text-sm hover:bg-paper-2" onClick={() => void move(folder.id)}>
+            {folder.name}
+          </button>
+        ))}
+        {message ? <p role="status" className="px-3 py-1 text-xs text-ink-soft">{message}</p> : null}
+      </div>
+    </details>
+  );
+}
+
+function PageRow({ node, current, depth, folders, onMoved }: { node: Extract<TreeNode, { type: "page" }>; current?: string; depth: number; folders: Folder[]; onMoved: () => void }) {
   const selected = node.fileId === current;
   return (
-    <li>
+    <li className="flex items-center">
       <Link
         href={pageHref(node.fileId)}
         prefetch={false}
         aria-current={selected ? "page" : undefined}
         style={{ paddingLeft: 12 + depth * 18 }}
-        className={`flex items-center gap-2 rounded py-2 pr-3 text-sm hover:bg-rule/40 ${selected ? "bg-green/10 font-medium text-ink" : "text-ink"}`}
+        className={`flex min-w-0 flex-1 items-center gap-2 rounded py-2 pr-3 text-sm hover:bg-rule/40 ${selected ? "bg-green/10 font-medium text-ink" : "text-ink"}`}
       >
         <span className="min-w-0 flex-1 break-words">{node.path === "index" ? `${node.title} (home)` : node.title}</span>
         <Badge status={node.status} />
       </Link>
+      <MoveMenu fileId={node.fileId} folders={folders.filter((folder) => folder.id !== node.folderId)} onMoved={onMoved} />
     </li>
   );
 }
@@ -43,6 +76,7 @@ export function PagesTree({ current, compact = false }: { current?: string; comp
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -57,8 +91,9 @@ export function PagesTree({ current, compact = false }: { current?: string; comp
     return () => {
       live = false;
     };
-  }, []);
+  }, [reload]);
 
+  const folders = useMemo(() => (data ? data.tree.flatMap((node) => (node.type === "folder" ? [{ id: node.id, name: node.name }] : [])) : []), [data]);
   const shown = useMemo(() => (data ? filterPageTree(data.tree, search) : []), [data, search]);
 
   if (error) return <p className="text-sm text-ink-soft">{error}</p>;
@@ -80,13 +115,13 @@ export function PagesTree({ current, compact = false }: { current?: string; comp
         <ul className={compact ? "grid gap-0.5" : "grid gap-0.5"}>
           {shown.map((node) =>
             node.type === "page" ? (
-              <PageRow key={node.fileId} node={node} {...(current ? { current } : {})} depth={0} />
+              <PageRow key={node.fileId} node={node} {...(current ? { current } : {})} depth={0} folders={folders} onMoved={() => setReload((n) => n + 1)} />
             ) : (
               <li key={node.id}>
                 <p className="px-3 pb-1 pt-3 text-xs uppercase tracking-wide text-ink-soft">{node.name}</p>
                 <ul className="grid gap-0.5">
                   {node.children.map((child) => (
-                    <PageRow key={child.fileId} node={child} {...(current ? { current } : {})} depth={1} />
+                    <PageRow key={child.fileId} node={child} {...(current ? { current } : {})} depth={1} folders={folders} onMoved={() => setReload((n) => n + 1)} />
                   ))}
                 </ul>
               </li>

@@ -6,7 +6,7 @@ import { mockMediaBase, withSimulatedTempShare } from "@/lib/dev/media";
 import { databaseConfigured } from "@/lib/db/client";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { planAdopt } from "@/lib/google/adopt";
-import { batchUpdate, createDocument, driveMeta, fetchDocument, listDocuments, folderNames, parentsOf, type DriveMeta } from "@/lib/google/docs";
+import { batchUpdate, createDocument, driveMeta, fetchDocument, listDocuments, folderNames, moveFile, parentsOf, type DriveMeta } from "@/lib/google/docs";
 import { contentUriFor, fetchInlineImageBytes } from "@/lib/google/inline-images";
 import { commitOpsLive } from "@/lib/google/live";
 import { countSuggestions } from "@/lib/google/suggestions";
@@ -18,6 +18,7 @@ import { ServiceError } from "@/lib/service/context";
 /** Google's transport, independently replaceable by the development mock and unit tests. */
 export type GoogleClient = {
   listDocuments(token: string, folderIds?: readonly string[]): Promise<{ id: string; name: string; modifiedTime?: string; parents?: string[] }[]>;
+  moveFile?(token: string, fileId: string, toFolderId: string): Promise<void>;
   folderNames?(token: string, folderIds: readonly string[]): Promise<Record<string, string>>;
   parentsOf?(token: string, fileId: string): Promise<string[]>;
   driveMeta?(token: string, fileId: string): Promise<DriveMeta>;
@@ -26,7 +27,7 @@ export type GoogleClient = {
   batchUpdate(token: string, fileId: string, requests: object[]): Promise<unknown>;
 };
 
-export const googleTransport: GoogleClient = { listDocuments, fetchDocument, createDocument, batchUpdate, parentsOf, driveMeta, folderNames };
+export const googleTransport: GoogleClient = { listDocuments, fetchDocument, createDocument, batchUpdate, parentsOf, driveMeta, folderNames, moveFile };
 
 function parse(doc: DocsDocument) {
   return parseDocument(doc, slugify(doc.title ?? ""));
@@ -62,6 +63,7 @@ export function googleContentProvider(google: GoogleClient): ContentProvider {
       }));
     },
     folderNames: google.folderNames && ((token, ids) => google.folderNames!(token, ids)),
+    movePage: google.moveFile && ((token, fileId, folderId) => google.moveFile!(token, fileId, folderId)),
     parentsOf: google.parentsOf && ((token, fileId) => google.parentsOf!(token, fileId)),
     metadata: google.driveMeta && (async (token, fileId) => {
       const meta = await google.driveMeta!(token, fileId);

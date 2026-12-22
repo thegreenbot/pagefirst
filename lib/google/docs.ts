@@ -111,6 +111,17 @@ export async function folderNames(token: string, folderIds: readonly string[]): 
   return Object.fromEntries(found.flatMap((entry) => (entry ? [entry] : [])));
 }
 
+/** Moves a Doc into another Drive folder (#410). Pagefirst paths come from titles, so no URL changes. */
+export async function moveFile(token: string, fileId: string, toFolderId: string): Promise<void> {
+  if (!FOLDER_ID.test(toFolderId)) throw new Error("Invalid folder");
+  const from = await parentsOf(token, fileId);
+  if (from.includes(toFolderId) && from.length === 1) return;
+  const remove = from.filter((id) => id !== toFolderId);
+  const params = new URLSearchParams({ addParents: toFolderId, ...(remove.length ? { removeParents: remove.join(",") } : {}), fields: "id" });
+  const res = await authorized(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?${params}`, token, { method: "PATCH", body: "{}" });
+  if (!res.ok) throw new Error(`Drive move failed (${res.status})`);
+}
+
 /** The folders a file sits directly in, for site-folder allow-lists. */
 export async function parentsOf(token: string, fileId: string): Promise<string[]> {
   const res = await authorized(

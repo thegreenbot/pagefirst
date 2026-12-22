@@ -252,3 +252,20 @@ export async function listPageFolders(ctx: ServiceContext, pages: readonly { fol
   if (!names) return {};
   return names(contentToken(ctx), ids).catch(() => ({}));
 }
+
+/** Moves a page into another Drive folder of the site (#410). */
+export async function movePage(ctx: ServiceContext, fileId: string, folderId: string): Promise<void> {
+  requireScope(ctx, "pages:commit");
+  if (!isProviderFileId(ctx.source.provider, fileId) || !isProviderFolderId(ctx.source.provider, folderId)) throw new ServiceError("invalid", "Invalid page or folder.");
+  if (ctx.source.folderIds && !ctx.source.folderIds.includes(folderId)) throw new ServiceError("forbidden", "This credential cannot use that folder.");
+  if (isSample(ctx)) throw new ServiceError("unsupported", "Sample pages cannot be moved.");
+  const move = providerFor(ctx).movePage;
+  if (!move) throw new ServiceError("unsupported", "This content source cannot move pages.");
+  const token = contentToken(ctx);
+  try {
+    await requireFolder(ctx, fileId);
+    await move(token, fileId, folderId);
+  } catch (err) {
+    throw toServiceError(err, "Could not move the page.", (text) => redact(text, token));
+  }
+}

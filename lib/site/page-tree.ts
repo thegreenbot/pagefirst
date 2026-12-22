@@ -3,7 +3,7 @@ import type { PageSummary } from "@/lib/page/types";
 /** Where a page stands relative to the live site (#410). */
 export type PageStatus = "published" | "changed" | "draft";
 
-export type TreePage = { type: "page"; fileId: string; title: string; path: string; status: PageStatus; modifiedTime?: string };
+export type TreePage = { type: "page"; fileId: string; title: string; path: string; status: PageStatus; modifiedTime?: string; folderId?: string };
 export type TreeFolder = { type: "folder"; id: string; name: string; children: TreePage[] };
 export type TreeNode = TreePage | TreeFolder;
 
@@ -26,7 +26,7 @@ export function buildPageTree(
   published: ReadonlySet<string>,
   folderNames: Readonly<Record<string, string>> = {},
 ): TreeNode[] {
-  const leaves = pages.map<TreePage & { folderId?: string }>((page) => ({
+  const leaves = pages.map<TreePage>((page) => ({
     type: "page",
     fileId: page.fileId,
     title: page.title || "Untitled",
@@ -39,9 +39,8 @@ export function buildPageTree(
   const groups = new Map<string, TreePage[]>();
   const top: TreePage[] = [];
   for (const leaf of leaves) {
-    const { folderId, ...page } = leaf;
-    if (!folderId) top.push(page);
-    else groups.set(folderId, [...(groups.get(folderId) ?? []), page]);
+    if (!leaf.folderId) top.push(leaf);
+    else groups.set(leaf.folderId, [...(groups.get(leaf.folderId) ?? []), leaf]);
   }
   // One folder holds everything: that is the site's root folder, not a section.
   if (groups.size === 1 && top.length === 0) return [...groups.values()][0]!.sort(sort);
