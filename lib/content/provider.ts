@@ -18,6 +18,8 @@ export type AdoptResult = { page: Page; report: AdoptReport; wrote: boolean };
 
 export type ContentProvider = {
   listPages(token: string, folderIds?: readonly string[]): Promise<PageSummary[]>;
+  /** Moves a page into another folder (#410). Optional: a provider without it cannot move pages. */
+  movePage?(token: string, fileId: string, folderId: string): Promise<void>;
   /** Folder display names for the page tree (#410). Optional: a provider without it shows pages unsectioned. */
   folderNames?(token: string, folderIds: readonly string[]): Promise<Record<string, string>>;
   parentsOf?(token: string, fileId: string): Promise<string[]>;
