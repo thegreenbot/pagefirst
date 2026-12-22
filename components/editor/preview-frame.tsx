@@ -266,7 +266,7 @@ export function PreviewFrame({
         title="Page preview"
         sandbox={PREVIEW_SANDBOX}
         srcDoc={initialDoc}
-        className="block w-full border border-rule bg-white"
+        className="block w-full bg-white"
         style={{ height }}
       />
       {overlay}
