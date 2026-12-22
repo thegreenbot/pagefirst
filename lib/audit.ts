@@ -15,6 +15,7 @@ export type AuditEventName =
   | "auth.token_revoked"
   | "page.create"
   | "page.commit"
+  | "page.move"
   | "page.import"
   | "page.publish"
   | "page.unpublish"
