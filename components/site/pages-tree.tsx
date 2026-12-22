@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { filterPageTree, type PageStatus, type TreeNode } from "@/lib/site/page-tree";
+import { filterPageTree, folderChoices, type PageStatus, type TreeNode } from "@/lib/site/page-tree";
 
 type Payload = { total: number; tree: TreeNode[]; error?: string };
 
@@ -71,6 +71,23 @@ function PageRow({ node, current, depth, folders, onMoved }: { node: Extract<Tre
   );
 }
 
+function Nodes({ nodes, current, depth, folders, onMoved }: { nodes: TreeNode[]; current: string | undefined; depth: number; folders: Folder[]; onMoved: () => void }) {
+  return (
+    <ul className="grid gap-0.5">
+      {nodes.map((node) =>
+        node.type === "page" ? (
+          <PageRow key={node.fileId} node={node} {...(current ? { current } : {})} depth={depth} folders={folders} onMoved={onMoved} />
+        ) : (
+          <li key={node.id}>
+            <p style={{ paddingLeft: 12 + depth * 18 }} className="pb-1 pr-3 pt-3 text-xs uppercase tracking-wide text-ink-soft">{node.name}</p>
+            <Nodes nodes={node.children} current={current} depth={depth + 1} folders={folders} onMoved={onMoved} />
+          </li>
+        ),
+      )}
+    </ul>
+  );
+}
+
 /** The site's pages: folders as sections, status badges, and search (#410). `current` highlights the open page. */
 export function PagesTree({ current, compact = false }: { current?: string; compact?: boolean }) {
   const [data, setData] = useState<Payload | null>(null);
@@ -93,7 +110,7 @@ export function PagesTree({ current, compact = false }: { current?: string; comp
     };
   }, [reload]);
 
-  const folders = useMemo(() => (data ? data.tree.flatMap((node) => (node.type === "folder" ? [{ id: node.id, name: node.name }] : [])) : []), [data]);
+  const folders = useMemo(() => (data ? folderChoices(data.tree) : []), [data]);
   const shown = useMemo(() => (data ? filterPageTree(data.tree, search) : []), [data, search]);
 
   if (error) return <p className="text-sm text-ink-soft">{error}</p>;
@@ -112,22 +129,7 @@ export function PagesTree({ current, compact = false }: { current?: string; comp
       {shown.length === 0 ? (
         <p className="px-1 text-sm text-ink-soft">{data.total === 0 ? "No pages yet. Create one from your library." : "No pages match."}</p>
       ) : (
-        <ul className={compact ? "grid gap-0.5" : "grid gap-0.5"}>
-          {shown.map((node) =>
-            node.type === "page" ? (
-              <PageRow key={node.fileId} node={node} {...(current ? { current } : {})} depth={0} folders={folders} onMoved={() => setReload((n) => n + 1)} />
-            ) : (
-              <li key={node.id}>
-                <p className="px-3 pb-1 pt-3 text-xs uppercase tracking-wide text-ink-soft">{node.name}</p>
-                <ul className="grid gap-0.5">
-                  {node.children.map((child) => (
-                    <PageRow key={child.fileId} node={child} {...(current ? { current } : {})} depth={1} folders={folders} onMoved={() => setReload((n) => n + 1)} />
-                  ))}
-                </ul>
-              </li>
-            ),
-          )}
-        </ul>
+        <Nodes nodes={shown} current={current} depth={0} folders={folders} onMoved={() => setReload((n) => n + 1)} />
       )}
     </div>
   );

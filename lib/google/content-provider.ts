@@ -6,7 +6,7 @@ import { mockMediaBase, withSimulatedTempShare } from "@/lib/dev/media";
 import { databaseConfigured } from "@/lib/db/client";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { planAdopt } from "@/lib/google/adopt";
-import { batchUpdate, createDocument, driveMeta, fetchDocument, listDocuments, folderNames, moveFile, parentsOf, type DriveMeta } from "@/lib/google/docs";
+import { batchUpdate, createDocument, driveMeta, fetchDocument, listDocuments, folderNames, moveFile, parentsOf, type DriveMeta, type FolderInfo } from "@/lib/google/docs";
 import { contentUriFor, fetchInlineImageBytes } from "@/lib/google/inline-images";
 import { commitOpsLive } from "@/lib/google/live";
 import { countSuggestions } from "@/lib/google/suggestions";
@@ -19,7 +19,7 @@ import { ServiceError } from "@/lib/service/context";
 export type GoogleClient = {
   listDocuments(token: string, folderIds?: readonly string[]): Promise<{ id: string; name: string; modifiedTime?: string; parents?: string[] }[]>;
   moveFile?(token: string, fileId: string, toFolderId: string): Promise<void>;
-  folderNames?(token: string, folderIds: readonly string[]): Promise<Record<string, string>>;
+  folderNames?(token: string, folderIds: readonly string[]): Promise<Record<string, FolderInfo>>;
   parentsOf?(token: string, fileId: string): Promise<string[]>;
   driveMeta?(token: string, fileId: string): Promise<DriveMeta>;
   fetchDocument(token: string, fileId: string): Promise<DocsDocument>;

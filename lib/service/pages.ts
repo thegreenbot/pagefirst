@@ -1,5 +1,5 @@
 import { isProviderFileId, isProviderFolderId } from "@/lib/content/ids";
-import type { AdoptResult } from "@/lib/content/provider";
+import type { AdoptResult, FolderInfo } from "@/lib/content/provider";
 import { mediaOwnerKey } from "@/lib/media";
 import { databaseConfigured } from "@/lib/db/client";
 import { devMockDocs } from "@/lib/dev/docs";
@@ -242,15 +242,22 @@ export async function adoptPage(ctx: ServiceContext, fileId: string): Promise<Ad
   }
 }
 
-/** What the page tree shows: the site's pages with the Drive folder names that section them (#410). */
-export async function listPageFolders(ctx: ServiceContext, pages: readonly { folderId?: string }[]): Promise<Record<string, string>> {
+/** Folder names and parents for the page tree, up to two levels above the pages (#410). */
+export async function listPageFolders(ctx: ServiceContext, pages: readonly { folderId?: string }[]): Promise<Record<string, FolderInfo>> {
   requireScope(ctx, "pages:read");
   if (isSample(ctx)) return {};
   const ids = [...new Set(pages.flatMap((page) => (page.folderId ? [page.folderId] : [])))];
   if (ids.length < 2) return {};
   const names = providerFor(ctx).folderNames;
   if (!names) return {};
-  return names(contentToken(ctx), ids).catch(() => ({}));
+  const token = contentToken(ctx);
+  try {
+    const known = await names(token, ids);
+    const parents = [...new Set(Object.values(known).flatMap((info) => (info.parent && !known[info.parent] ? [info.parent] : [])))];
+    return parents.length ? { ...(await names(token, parents)), ...known } : known;
+  } catch {
+    return {};
+  }
 }
 
 /** Moves a page into another Drive folder of the site (#410). */
