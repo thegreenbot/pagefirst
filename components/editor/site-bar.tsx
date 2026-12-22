@@ -28,6 +28,7 @@ export function SiteBar({
   history,
   commit,
   publish,
+  onSettings,
 }: {
   navigation: AppNavigation;
   title: string;
@@ -43,6 +44,7 @@ export function SiteBar({
   history: { canUndo: boolean; onUndo: () => void; canRedo: boolean; onRedo: () => void };
   commit: { dirty: boolean; busy: boolean; onCommit: () => void };
   publish: { busy: boolean; onPublish: () => void };
+  onSettings: () => void;
 }) {
   const ghost = "inline-flex min-h-9 items-center rounded-full px-3 text-sm text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
   return (
@@ -71,6 +73,7 @@ export function SiteBar({
             </button>
           ))}
         </div>
+        <button type="button" className={`${ghost} max-sm:hidden`} onClick={onSettings}>Settings</button>
         <label className="hidden shrink-0 items-center md:flex">
           <span className="sr-only">Device</span>
           <select value={device} onChange={(event) => onDevice(event.target.value as Device)} className="rounded-full bg-white/10 px-2 py-1.5 text-sm text-white">
