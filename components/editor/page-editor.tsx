@@ -13,6 +13,8 @@ import { duplicateNode, moveTarget, nodeLabel, nodeSnippet } from "@/lib/editor/
 import { InsertionLayer, type InsertKind } from "@/components/editor/insertion-layer";
 import { ImageControls, pickImageFile, uploadWorkspaceImage } from "@/components/editor/image-controls";
 import { PreviewFrame } from "@/components/editor/preview-frame";
+import { SiteBar } from "@/components/editor/site-bar";
+import { PagesTree } from "@/components/site/pages-tree";
 import { useCompactChrome } from "@/components/editor/use-viewport";
 import { useDevThemeLive } from "@/components/dev-theme-live";
 import { sameMarks } from "@/lib/page/marks";
@@ -285,6 +287,18 @@ export function PageEditor({
   const modelRef = useRef(model);
   const [status, setStatus] = useState("");
   const [conflict, setConflict] = useState(false);
+  // Docked Pages tree (#411): open by default on wide screens, remembered per browser.
+  const [pagesOpen, setPagesOpen] = useState(false);
+  useEffect(() => {
+    const saved = window.localStorage.getItem("pagefirst.pages-panel");
+    setPagesOpen(saved ? saved === "open" : window.matchMedia("(min-width: 1024px)").matches);
+  }, []);
+  function togglePages() {
+    setPagesOpen((open) => {
+      window.localStorage.setItem("pagefirst.pages-panel", open ? "closed" : "open");
+      return !open;
+    });
+  }
   const [committing, setCommitting] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const committingRef = useRef(false);
@@ -766,61 +780,77 @@ export function PageEditor({
 
   return (
     <div className="min-h-screen bg-paper text-ink">
-      <AppHeaderView
-        navigation={navigation}
-        context={sandbox ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-            <h1 className="font-semibold text-green">Sandbox</h1>
-            <p className="text-ink-soft">Edits are temporary and stay in this tab.</p>
-            {sandboxSignedIn ? (
-              <Link href={navigation.homeHref} prefetch={false} className="underline underline-offset-2">Back to my pages</Link>
-            ) : <a href="/api/auth/google" className="underline underline-offset-2">Sign in to save and publish</a>}
-            <button type="button" className={buttonClass} onClick={resetSandbox}>Reset sandbox</button>
-          </div>
-        ) : (
-          <div className="flex min-w-0 items-center gap-3 text-sm">
-            {sitePages && sitePages.length > 1 ? (
-              <details className="relative min-w-0">
-                <summary className="cursor-pointer truncate text-ink-soft hover:text-ink">
-                  {draft.path === "index" ? "/" : `/${draft.path}`}
-                  <span className="sr-only">. Open the page list</span>
-                  <span aria-hidden="true"> · Pages</span>
-                </summary>
-                <nav aria-label="Site pages" className="absolute left-0 z-20 mt-2 grid max-h-72 w-60 max-w-[72vw] overflow-auto rounded-md border border-rule bg-paper p-1 shadow-md">
-                  {sitePages.map(({ fileId, title }) => fileId === draft.fileId ? (
-                    <span key={fileId} aria-current="page" className="break-words rounded-sm bg-paper-2 px-3 py-2 text-sm font-medium">{title}</span>
-                  ) : (
-                    <Link key={fileId} href={`/edit/${encodeURIComponent(fileId)}?site=1`} onClick={confirmNavigation} className="break-words rounded-sm px-3 py-2 text-sm hover:bg-paper-2">{title}</Link>
-                  ))}
-                </nav>
-              </details>
-            ) : (
-              <p className="min-w-0 truncate text-ink-soft" title={draft.path}>{draft.path}</p>
-            )}
-            {sample ? <span className="shrink-0 text-green">Sample</span> : null}
-          </div>
-        )}
-      >
-        <div
-          className={`mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 ${status || conflict ? "pb-3" : ""}`}
+      {sandbox ? (
+        <AppHeaderView
+          navigation={navigation}
+          context={sandbox ? (
+            <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+              <h1 className="font-semibold text-green">Sandbox</h1>
+              <p className="text-ink-soft">Edits are temporary and stay in this tab.</p>
+              {sandboxSignedIn ? (
+                <Link href={navigation.homeHref} prefetch={false} className="underline underline-offset-2">Back to my pages</Link>
+              ) : <a href="/api/auth/google" className="underline underline-offset-2">Sign in to save and publish</a>}
+              <button type="button" className={buttonClass} onClick={resetSandbox}>Reset sandbox</button>
+            </div>
+          ) : (
+            <div className="flex min-w-0 items-center gap-3 text-sm">
+              {sitePages && sitePages.length > 1 ? (
+                <details className="relative min-w-0">
+                  <summary className="cursor-pointer truncate text-ink-soft hover:text-ink">
+                    {draft.path === "index" ? "/" : `/${draft.path}`}
+                    <span className="sr-only">. Open the page list</span>
+                    <span aria-hidden="true"> · Pages</span>
+                  </summary>
+                  <nav aria-label="Site pages" className="absolute left-0 z-20 mt-2 grid max-h-72 w-60 max-w-[72vw] overflow-auto rounded-md border border-rule bg-paper p-1 shadow-md">
+                    {sitePages.map(({ fileId, title }) => fileId === draft.fileId ? (
+                      <span key={fileId} aria-current="page" className="break-words rounded-sm bg-paper-2 px-3 py-2 text-sm font-medium">{title}</span>
+                    ) : (
+                      <Link key={fileId} href={`/edit/${encodeURIComponent(fileId)}?site=1`} onClick={confirmNavigation} className="break-words rounded-sm px-3 py-2 text-sm hover:bg-paper-2">{title}</Link>
+                    ))}
+                  </nav>
+                </details>
+              ) : (
+                <p className="min-w-0 truncate text-ink-soft" title={draft.path}>{draft.path}</p>
+              )}
+              {sample ? <span className="shrink-0 text-green">Sample</span> : null}
+            </div>
+          )}
         >
-          <p role="status" aria-live="polite" className="text-sm text-ink">
-            {status}
-          </p>
-          {conflict ? (
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => {
-                if (sample) void onReload();
-                else setReviewing(true);
-              }}
-            >
+          <div
+            className={`mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 ${status || conflict ? "pb-3" : ""}`}
+          >
+            <p role="status" aria-live="polite" className="text-sm text-ink">
+              {status}
+            </p>
+            {conflict ? (
+              <button
+                type="button"
+                className={buttonClass}
+                onClick={() => {
+                  if (sample) void onReload();
+                  else setReviewing(true);
+                }}
+              >
+                {sample ? "Reload" : "Review changes"}
+              </button>
+            ) : null}
+          </div>
+        </AppHeaderView>
+      ) : (
+        <SiteBar
+          navigation={navigation}
+          title={`${sitePages?.find((entry) => entry.fileId === draft.fileId)?.title ?? draft.metadata.title ?? "Untitled"} · ${draft.path === "index" ? "/" : `/${draft.path}`}${sample ? " · Sample" : ""}`}
+          pagesOpen={pagesOpen}
+          onTogglePages={togglePages}
+          showPages={Boolean(sitePages)}
+          status={status}
+          action={conflict ? (
+            <button type="button" className="rounded-full bg-white px-3 py-1 text-sm text-ink" onClick={() => { if (sample) void onReload(); else setReviewing(true); }}>
               {sample ? "Reload" : "Review changes"}
             </button>
-          ) : null}
-        </div>
-      </AppHeaderView>
+          ) : undefined}
+        />
+      )}
 
       {!sandbox && showDrift && drift && !reviewing ? (
         <p role="status" className="flex flex-wrap items-center gap-3 border-b border-rule bg-paper-2 px-5 py-2 text-sm text-ink">
@@ -844,7 +874,13 @@ export function PageEditor({
           onClose={() => setReviewing(false)}
         />
       ) : null}
-      <main className="mx-auto max-w-6xl bg-paper px-4 pb-24 pt-4">
+      <div className="flex">
+      {!sandbox && sitePages && pagesOpen ? (
+        <aside id="editor-pages-panel" aria-label="Site pages" className="fixed inset-y-0 left-0 top-11 z-20 w-72 max-w-[85vw] overflow-auto border-r border-rule bg-paper p-3 shadow-md lg:sticky lg:top-11 lg:h-[calc(100vh-2.75rem)] lg:shrink-0 lg:shadow-none">
+          <PagesTree current={draft.fileId} />
+        </aside>
+      ) : null}
+      <main className={`min-w-0 flex-1 bg-paper pb-24 ${sandbox ? "mx-auto max-w-6xl px-4 pt-4" : "px-4 pt-14 sm:px-0 sm:pt-0"}`}>
         <div className="min-w-0">
           {!devMock && rendered.error ? (
             <p role="alert" className="border border-rule px-4 py-3 text-sm text-ink">
@@ -950,6 +986,7 @@ export function PageEditor({
           )}
         </div>
       </main>
+      </div>
       {settingsOpen ? (
         <>
           <div
