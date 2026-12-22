@@ -14,6 +14,10 @@ updates:
       # Types follow the Node 22 runtime, so only minor and patch updates.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # eslint-config-next@16 peers typescript <6.1; TS 7 breaks npm install (ERESOLVE).
+      # Remove once eslint-config-next supports TS 7.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-minor-and-patch:
         update-types:
