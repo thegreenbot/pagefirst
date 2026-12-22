@@ -241,3 +241,14 @@ export async function adoptPage(ctx: ServiceContext, fileId: string): Promise<Ad
     throw toServiceError(err, "Could not adopt the page.", (text) => redact(text, token));
   }
 }
+
+/** What the page tree shows: the site's pages with the Drive folder names that section them (#410). */
+export async function listPageFolders(ctx: ServiceContext, pages: readonly { folderId?: string }[]): Promise<Record<string, string>> {
+  requireScope(ctx, "pages:read");
+  if (isSample(ctx)) return {};
+  const ids = [...new Set(pages.flatMap((page) => (page.folderId ? [page.folderId] : [])))];
+  if (ids.length < 2) return {};
+  const names = providerFor(ctx).folderNames;
+  if (!names) return {};
+  return names(contentToken(ctx), ids).catch(() => ({}));
+}

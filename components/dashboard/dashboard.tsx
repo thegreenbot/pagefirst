@@ -29,6 +29,7 @@ async function SitesWidget({ sub }: WidgetProps) {
           <h3 className="break-words font-medium text-ink">{site.name}</h3>
           <p className="mt-1 text-sm text-ink-soft">{site.pageCount} published {site.pageCount === 1 ? "page" : "pages"}</p>
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+            <Link className={linkClass} href="/site/pages" prefetch={false}>All pages</Link>
             {site.publishedUrl ? <a className={linkClass} href={site.publishedUrl}>Live site</a> : null}
             <Link className={linkClass} href={site.settingsPath} prefetch={false}>
               {site.settingsPath.startsWith("/edit/") ? "Site settings" : "Organization settings"}
