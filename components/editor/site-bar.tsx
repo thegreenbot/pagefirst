@@ -9,6 +9,10 @@ import type { AppNavigation } from "@/components/app-header-view";
  * The editor's top bar (#411): one slim dark strip instead of the app header, so the page below
  * reads as the site. Pages toggle, breadcrumb, status, then the account menu.
  */
+export type EditorMode = "edit" | "preview";
+export type Device = "desktop" | "tablet" | "phone";
+export const DEVICE_WIDTH: Record<Device, string> = { desktop: "100%", tablet: "768px", phone: "390px" };
+
 export function SiteBar({
   navigation,
   title,
@@ -17,6 +21,13 @@ export function SiteBar({
   showPages,
   status,
   action,
+  mode,
+  onMode,
+  device,
+  onDevice,
+  history,
+  commit,
+  publish,
 }: {
   navigation: AppNavigation;
   title: string;
@@ -25,6 +36,13 @@ export function SiteBar({
   showPages: boolean;
   status: string;
   action?: ReactNode;
+  mode: EditorMode;
+  onMode: (mode: EditorMode) => void;
+  device: Device;
+  onDevice: (device: Device) => void;
+  history: { canUndo: boolean; onUndo: () => void; canRedo: boolean; onRedo: () => void };
+  commit: { dirty: boolean; busy: boolean; onCommit: () => void };
+  publish: { busy: boolean; onPublish: () => void };
 }) {
   const ghost = "inline-flex min-h-9 items-center rounded-full px-3 text-sm text-white/80 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
   return (
@@ -39,6 +57,39 @@ export function SiteBar({
         <p className="min-w-0 flex-1 truncate text-sm text-white/70" title={title}>{title}</p>
         <p role="status" aria-live="polite" className="max-w-[40%] truncate text-sm text-white/90">{status}</p>
         {action}
+        <div role="group" aria-label="Mode" className="flex shrink-0 rounded-full bg-white/10 p-0.5 text-sm">
+          {(["edit", "preview"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={mode === value}
+              onClick={() => onMode(value)}
+              className={`min-h-8 rounded-full px-3 capitalize focus-visible:outline-2 focus-visible:outline-white ${mode === value ? "bg-white text-ink" : "text-white/80 hover:text-white"}`}
+            >
+              {value}
+            </button>
+          ))}
+        </div>
+        <label className="hidden shrink-0 items-center md:flex">
+          <span className="sr-only">Device</span>
+          <select value={device} onChange={(event) => onDevice(event.target.value as Device)} className="rounded-full bg-white/10 px-2 py-1.5 text-sm text-white">
+            <option value="desktop" className="text-ink">Desktop</option>
+            <option value="tablet" className="text-ink">Tablet</option>
+            <option value="phone" className="text-ink">Phone</option>
+          </select>
+        </label>
+        {mode === "edit" ? (
+          <>
+            <button type="button" className={`${ghost} hidden md:inline-flex`} disabled={!history.canUndo} onClick={history.onUndo}>Undo</button>
+            <button type="button" className={`${ghost} hidden md:inline-flex`} disabled={!history.canRedo} onClick={history.onRedo}>Redo</button>
+            <button type="button" className="min-h-9 shrink-0 rounded-full border border-white/40 px-3 text-sm text-white disabled:opacity-40" disabled={!commit.dirty || commit.busy} onClick={commit.onCommit}>
+              {commit.busy ? "Committing…" : "Commit"}
+            </button>
+          </>
+        ) : null}
+        <button type="button" className="min-h-9 shrink-0 rounded-full bg-green px-3 text-sm text-white disabled:opacity-40" disabled={publish.busy} onClick={publish.onPublish}>
+          {publish.busy ? "Publishing…" : "Publish"}
+        </button>
         <nav aria-label="App navigation" className="flex shrink-0 items-center text-sm [&_summary]:text-white/80 [&_summary:hover]:text-white">
           <Link href="/sandbox" prefetch={false} className={ghost}>Sandbox</Link>
           {navigation.signedIn ? <AccountMenu active={navigation.active} admin={navigation.admin} showLogout={navigation.showLogout} /> : <a href={navigation.loginHref} className={ghost}>Login</a>}

@@ -517,3 +517,17 @@ test.describe("on a phone, image options", () => {
     await expect(preview.getByRole("img", { name: "Lobby" })).toBeVisible();
   });
 });
+
+test("the site bar switches to Preview and a phone width, and back to Edit (#411)", async ({ page }) => {
+  await page.goto("/edit/about?site=1");
+  const bar = page.getByRole("banner");
+  await expect(bar.getByRole("button", { name: "edit", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await bar.getByRole("button", { name: "preview", exact: true }).click();
+  // Preview hides the Editor chip and the editing overlays.
+  await expect(page.getByRole("button", { name: "Editor", exact: true })).toHaveCount(0);
+  await bar.getByLabel("Device").selectOption("phone");
+  const frame = await page.locator('iframe[title="Page preview"]').boundingBox();
+  expect(frame!.width).toBeLessThanOrEqual(391);
+  await bar.getByRole("button", { name: "edit", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Editor", exact: true })).toBeVisible();
+});

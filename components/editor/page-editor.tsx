@@ -13,7 +13,7 @@ import { duplicateNode, moveTarget, nodeLabel, nodeSnippet } from "@/lib/editor/
 import { InsertionLayer, type InsertKind } from "@/components/editor/insertion-layer";
 import { ImageControls, pickImageFile, uploadWorkspaceImage } from "@/components/editor/image-controls";
 import { PreviewFrame } from "@/components/editor/preview-frame";
-import { SiteBar } from "@/components/editor/site-bar";
+import { DEVICE_WIDTH, SiteBar, type Device, type EditorMode } from "@/components/editor/site-bar";
 import { PagesTree } from "@/components/site/pages-tree";
 import { useCompactChrome } from "@/components/editor/use-viewport";
 import { useDevThemeLive } from "@/components/dev-theme-live";
@@ -289,6 +289,9 @@ export function PageEditor({
   const [conflict, setConflict] = useState(false);
   // Docked Pages tree (#411): open by default on wide screens, remembered per browser.
   const [pagesOpen, setPagesOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<EditorMode>("edit");
+  const [device, setDevice] = useState<Device>("desktop");
+  const previewing = !sandbox && viewMode === "preview";
   useEffect(() => {
     const saved = window.localStorage.getItem("pagefirst.pages-panel");
     setPagesOpen(saved ? saved === "open" : window.matchMedia("(min-width: 1024px)").matches);
@@ -844,6 +847,13 @@ export function PageEditor({
           onTogglePages={togglePages}
           showPages={Boolean(sitePages)}
           status={status}
+          mode={viewMode}
+          onMode={setViewMode}
+          device={device}
+          onDevice={setDevice}
+          history={{ canUndo: model.history.length > 0, onUndo: undo, canRedo: model.future.length > 0, onRedo: redo }}
+          commit={{ dirty, busy: committing, onCommit: () => { void onCommit(); } }}
+          publish={{ busy: publishing, onPublish: () => { void onPublish(); } }}
           action={conflict ? (
             <button type="button" className="rounded-full bg-white px-3 py-1 text-sm text-ink" onClick={() => { if (sample) void onReload(); else setReviewing(true); }}>
               {sample ? "Reload" : "Review changes"}
@@ -881,7 +891,7 @@ export function PageEditor({
         </aside>
       ) : null}
       <main className={`min-w-0 flex-1 bg-paper pb-24 ${sandbox ? "mx-auto max-w-6xl px-4 pt-4" : "px-4 pt-14 sm:px-0 sm:pt-0"}`}>
-        <div className="min-w-0">
+        <div className="mx-auto min-w-0" style={{ maxWidth: sandbox ? undefined : DEVICE_WIDTH[device] }} inert={previewing}>
           {!devMock && rendered.error ? (
             <p role="alert" className="border border-rule px-4 py-3 text-sm text-ink">
               The theme could not render this page: {rendered.error}
@@ -892,7 +902,7 @@ export function PageEditor({
               html={rendered.html}
               tokensCss={tokenStyle}
               nonce={nonce}
-              selectedId={selectedId}
+              selectedId={previewing ? null : selectedId}
               focusToken={focusToken}
               onSelect={setSelectedId}
               onText={onPreviewText}
@@ -908,7 +918,7 @@ export function PageEditor({
               }}
               onEditingChange={setEditingText}
               resolveLocalImage={sandbox ? resolveSandboxImage : undefined}
-              overlay={
+              overlay={previewing ? null :
                 <>
                   {dragging ? null : <InsertionLayer slots={slots} nearKey={nearKey} onInsert={insertAt} />}
                   {topNode?.kind === "block" && topNode.name === "columns" && topRect && !dragging ? (
@@ -1060,7 +1070,7 @@ export function PageEditor({
           </aside>
         </>
       ) : null}
-      <EditorChip quiet={editingText} rememberPosition={!sandbox}>
+      {previewing ? null : <EditorChip quiet={editingText} rememberPosition={!sandbox}>
         {({ close, dock, setDock }) => (
           <EditorMenu
             close={close}
@@ -1095,7 +1105,7 @@ export function PageEditor({
             sandbox={sandbox}
           />
         )}
-      </EditorChip>
+      </EditorChip>}
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
