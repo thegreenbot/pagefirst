@@ -853,6 +853,7 @@ export function PageEditor({
           onDevice={setDevice}
           history={{ canUndo: model.history.length > 0, onUndo: undo, canRedo: model.future.length > 0, onRedo: redo }}
           commit={{ dirty, busy: committing, onCommit: () => { void onCommit(); } }}
+          onSettings={() => setSettingsOpen(true)}
           publish={{ busy: publishing, onPublish: () => { void onPublish(); } }}
           action={conflict ? (
             <button type="button" className="rounded-full bg-white px-3 py-1 text-sm text-ink" onClick={() => { if (sample) void onReload(); else setReviewing(true); }}>

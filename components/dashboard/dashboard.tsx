@@ -26,7 +26,7 @@ async function SitesWidget({ sub }: WidgetProps) {
     <ul className="mt-4 divide-y divide-rule">
       {sites.map((site) => (
         <li key={site.id} className="py-4 first:pt-0 last:pb-0">
-          <h3 className="break-words font-medium text-ink">{site.name}</h3>
+          <h3 className="break-words font-medium text-ink"><Link className="underline-offset-2 hover:underline" href="/site/pages" prefetch={false}>{site.name}</Link></h3>
           <p className="mt-1 text-sm text-ink-soft">{site.pageCount} published {site.pageCount === 1 ? "page" : "pages"}</p>
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-sm">
             <Link className={linkClass} href="/site/pages" prefetch={false}>All pages</Link>
