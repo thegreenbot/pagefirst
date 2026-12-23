@@ -84,12 +84,12 @@ test("the preview renders after a client-side navigation, when the page nonce ha
   // the editor with a new per-request nonce, but the browser enforces the first one.
   await page.locator('a[href="/edit/about?site=1"]').click();
   await expect(page).toHaveURL(/\/edit\/about\?site=1$/);
-  const pagesMenu = page.locator("summary").filter({ hasText: "Pages" });
-  await expect(pagesMenu).toBeVisible();
-  await pagesMenu.click();
-  await page.getByRole("navigation", { name: "Site pages" }).getByRole("link", { name: "Notes" }).click();
+  // The docked Pages tree (#411) is open by default on a wide viewport.
+  const pagesPanel = page.getByRole("complementary", { name: "Site pages" });
+  await expect(page.getByRole("button", { name: /Pages/ })).toBeVisible();
+  await pagesPanel.getByRole("link", { name: "Notes" }).click();
   await expect(page).toHaveURL(/\/edit\/.+?\?site=1$/);
-  await expect(pagesMenu).toContainText("/notes");
+  await expect(page.getByRole("banner")).toContainText("/notes");
   const preview = page.frameLocator('iframe[title="Page preview"]');
   // The first test renames this page, so wait for a heading and not for its text.
   await expect(preview.getByRole("textbox", { name: "h1 text" })).toBeVisible();
@@ -516,4 +516,24 @@ test.describe("on a phone, image options", () => {
     await expectChip(page, "Commit", true);
     await expect(preview.getByRole("img", { name: "Lobby" })).toBeVisible();
   });
+});
+
+test("the site bar switches to Preview and a phone width, and back to Edit (#411)", async ({ page }) => {
+  await page.goto("/edit/about?site=1");
+  const bar = page.getByRole("banner");
+  await expect(bar.getByRole("button", { name: "edit", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await bar.getByRole("button", { name: "preview", exact: true }).click();
+  // Preview hides the Editor chip and the editing overlays.
+  await expect(page.getByRole("button", { name: "Editor", exact: true })).toHaveCount(0);
+  await bar.getByLabel("Device").selectOption("phone");
+  const frame = await page.locator('iframe[title="Page preview"]').boundingBox();
+  expect(frame!.width).toBeLessThanOrEqual(391);
+  await bar.getByRole("button", { name: "edit", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Editor", exact: true })).toBeVisible();
+});
+
+test("the site bar opens page settings without the Editor chip (#411)", async ({ page }) => {
+  await page.goto("/edit/about?site=1");
+  await page.getByRole("banner").getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Inspector" })).toBeVisible();
 });

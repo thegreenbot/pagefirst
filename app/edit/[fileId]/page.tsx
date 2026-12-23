@@ -61,7 +61,7 @@ export default async function EditPage({
   const drift = payload.changedInDoc;
   const navigation = await getAppNavigation({ sessionSub: sub, signedIn: !payload.sample });
   const openSettings = Boolean(context.config) && query.settings === "site";
-  const sitePages = library?.sample === payload.sample ? library.pages.map(({ fileId: id, title }) => ({ fileId: id, title })) : undefined;
+  const sitePages = library?.sample === payload.sample ? library.pages.map(({ fileId: id, title, path }) => ({ fileId: id, title, path })) : undefined;
   return (
     <>
       <PageEditor

@@ -145,7 +145,7 @@ test("the editor shares a keyboard-accessible app header on a narrow viewport", 
   await openSeed(page, "default-about");
   const nav = page.getByRole("navigation", { name: "App navigation" });
   await expect(page.getByRole("banner").filter({ has: nav })).toHaveCount(1);
-  await expect(nav.getByRole("link", { name: "Sandbox" })).toHaveAttribute("href", "/sandbox");
+  // The slim site bar (#411) drops the Sandbox shortcut below 640 px to stay on one row.
   await expect(nav.getByRole("link", { name: "Login" })).toHaveCount(0);
 
   const account = nav.getByText("My Account", { exact: true });
@@ -157,4 +157,7 @@ test("the editor shares a keyboard-accessible app header on a narrow viewport", 
   await organizations.press("Escape");
   await expect(organizations).toBeHidden();
   await expect(account).toBeFocused();
+
+  await page.setViewportSize({ width: 800, height: 800 });
+  await expect(nav.getByRole("link", { name: "Sandbox" })).toHaveAttribute("href", "/sandbox");
 });

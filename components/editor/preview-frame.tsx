@@ -47,6 +47,8 @@ type Props = {
   /** Bumped when the editor wants the selected node focused in the page. */
   focusToken: number;
   onSelect: (id: string) => void;
+  /** A link in the page was clicked (#412). The raw href; the editor decides where it goes. */
+  onNavigate?: (href: string) => void;
   onText: (id: string, text: string, marks: Mark[]) => void;
   /** Boxes of the tagged elements, reported after every layout change. */
   onLayout?: (rects: NodeRect[]) => void;
@@ -85,6 +87,7 @@ export function PreviewFrame({
   selectedId,
   focusToken,
   onSelect,
+  onNavigate,
   onText,
   onLayout,
   onPointer,
@@ -111,8 +114,8 @@ export function PreviewFrame({
   const [linkRequest, setLinkRequest] = useState(0);
   const lastEditedId = useRef<string | null>(null);
   const readyRef = useRef(false);
-  const latest = useRef({ html, selectedId, onSelect, onText, onLayout, onPointer, themeError, themeNote, themeSignal, onEditingChange, resolveLocalImage });
-  latest.current = { html, selectedId, onSelect, onText, onLayout, onPointer, themeError, themeNote, themeSignal, onEditingChange, resolveLocalImage };
+  const latest = useRef({ html, selectedId, onSelect, onNavigate, onText, onLayout, onPointer, themeError, themeNote, themeSignal, onEditingChange, resolveLocalImage });
+  latest.current = { html, selectedId, onSelect, onNavigate, onText, onLayout, onPointer, themeError, themeNote, themeSignal, onEditingChange, resolveLocalImage };
   const seenSignal = useRef(themeSignal);
   const pendingTheme = useRef<string | null>(null);
   const themeView = useRef({ html, themeError, themeNote });
@@ -189,6 +192,9 @@ export function PreviewFrame({
           }
           break;
         }
+        case "navigate":
+          latest.current.onNavigate?.(message.href);
+          break;
         case "shortcut":
           if (message.cmd === "link") setLinkRequest((value) => value + 1);
           break;
@@ -266,7 +272,7 @@ export function PreviewFrame({
         title="Page preview"
         sandbox={PREVIEW_SANDBOX}
         srcDoc={initialDoc}
-        className="block w-full border border-rule bg-white"
+        className="block w-full bg-white"
         style={{ height }}
       />
       {overlay}

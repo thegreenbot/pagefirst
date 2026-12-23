@@ -1,5 +1,5 @@
 import { isProviderFileId, isProviderFolderId } from "@/lib/content/ids";
-import type { AdoptResult } from "@/lib/content/provider";
+import type { AdoptResult, FolderInfo } from "@/lib/content/provider";
 import { mediaOwnerKey } from "@/lib/media";
 import { databaseConfigured } from "@/lib/db/client";
 import { devMockDocs } from "@/lib/dev/docs";
@@ -239,5 +239,40 @@ export async function adoptPage(ctx: ServiceContext, fileId: string): Promise<Ad
     return await adopt(token, fileId);
   } catch (err) {
     throw toServiceError(err, "Could not adopt the page.", (text) => redact(text, token));
+  }
+}
+
+/** Folder names and parents for the page tree, up to two levels above the pages (#410). */
+export async function listPageFolders(ctx: ServiceContext, pages: readonly { folderId?: string }[]): Promise<Record<string, FolderInfo>> {
+  requireScope(ctx, "pages:read");
+  if (isSample(ctx)) return {};
+  const ids = [...new Set(pages.flatMap((page) => (page.folderId ? [page.folderId] : [])))];
+  if (ids.length < 2) return {};
+  const names = providerFor(ctx).folderNames;
+  if (!names) return {};
+  const token = contentToken(ctx);
+  try {
+    const known = await names(token, ids);
+    const parents = [...new Set(Object.values(known).flatMap((info) => (info.parent && !known[info.parent] ? [info.parent] : [])))];
+    return parents.length ? { ...(await names(token, parents)), ...known } : known;
+  } catch {
+    return {};
+  }
+}
+
+/** Moves a page into another Drive folder of the site (#410). */
+export async function movePage(ctx: ServiceContext, fileId: string, folderId: string): Promise<void> {
+  requireScope(ctx, "pages:commit");
+  if (!isProviderFileId(ctx.source.provider, fileId) || !isProviderFolderId(ctx.source.provider, folderId)) throw new ServiceError("invalid", "Invalid page or folder.");
+  if (ctx.source.folderIds && !ctx.source.folderIds.includes(folderId)) throw new ServiceError("forbidden", "This credential cannot use that folder.");
+  if (isSample(ctx)) throw new ServiceError("unsupported", "Sample pages cannot be moved.");
+  const move = providerFor(ctx).movePage;
+  if (!move) throw new ServiceError("unsupported", "This content source cannot move pages.");
+  const token = contentToken(ctx);
+  try {
+    await requireFolder(ctx, fileId);
+    await move(token, fileId, folderId);
+  } catch (err) {
+    throw toServiceError(err, "Could not move the page.", (text) => redact(text, token));
   }
 }
