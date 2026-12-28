@@ -1,2 +1,5 @@
-.cards{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(14rem,1fr))}
-.cards>div{border:1px solid color-mix(in srgb,currentColor 20%,transparent);border-radius:.5rem;padding:1rem}
+.cards{display:grid;gap:2rem;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr))}
+.cards>div{border-top:3px solid var(--pf-color-ink);padding-top:1rem}
+.cards>div:hover{border-top-color:var(--pf-color-brand)}
+.cards p{color:var(--pf-color-muted);font-size:1rem}
+.cards p:first-child:has(+h2,+h3,+h4){margin-bottom:.5rem;font-size:.75rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--pf-color-brand)}

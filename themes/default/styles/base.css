@@ -1,7 +1,26 @@
-body{background:var(--pf-color-paper);color:var(--pf-color-ink)}
-main{max-width:var(--pf-measure);margin:0 auto}
-h1,h2,h3,h4{font-family:var(--pf-font-heading)}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--pf-color-paper);color:var(--pf-color-ink);font:1.0625rem/1.65 var(--pf-font-body);-webkit-text-size-adjust:100%}
+.site-header,.site-footer,main{max-width:var(--pf-measure);margin:0 auto;padding-left:1.5rem;padding-right:1.5rem}
+.site-header{padding-top:1.5rem;padding-bottom:1.5rem}
+.site-name{font:600 1.375rem/1 var(--pf-font-heading);color:var(--pf-color-ink);text-decoration:none}
+.site-footer{padding-top:2rem;padding-bottom:2rem;font-size:.875rem;color:var(--pf-color-muted)}
+h1,h2,h3,h4{font-family:var(--pf-font-heading);font-weight:600;line-height:1.1;letter-spacing:-.01em;margin:0 0 .75rem}
+h1{font-size:clamp(2.25rem,6vw,4rem);line-height:1.05;letter-spacing:-.02em}
+h2{font-size:clamp(1.75rem,4vw,2.25rem)}
+h3{font-size:1.375rem;line-height:1.25}
+p,li{overflow-wrap:anywhere}
+p{margin:0 0 1rem;max-width:42rem}
+main{padding-top:1.5rem}
+a{color:var(--pf-color-brand);text-underline-offset:.2em}
+a:focus-visible{outline:3px solid var(--pf-color-brand);outline-offset:3px}
+img{max-width:100%;height:auto;display:block}
 .section{margin:var(--pf-space-section) 0}
-.section.highlight{border-left:4px solid var(--pf-color-brand);padding-left:1rem}
-.section.dark{background:var(--pf-color-ink);color:var(--pf-color-paper);padding:1rem}
-img{max-width:100%;height:auto}
+.section:first-child{margin-top:0}
+.section.highlight{background:color-mix(in srgb,var(--pf-color-brand) 10%,var(--pf-color-paper));border-left:4px solid var(--pf-color-brand);border-radius:0 6px 6px 0;padding:2rem 2.25rem}
+.section.highlight>p{font-family:var(--pf-font-heading);font-size:1.5rem;line-height:1.4}
+.section.dark{background:var(--pf-color-ink);color:var(--pf-color-paper);padding:4.5rem 0;text-align:center;box-shadow:0 0 0 100vmax var(--pf-color-ink);clip-path:inset(0 -100vmax)}
+.section.dark:last-child{margin-bottom:0}
+.section.dark>p{margin-left:auto;margin-right:auto}
+.section.dark a{color:inherit}
+.section.dark p>a:only-child,.hero p>a:only-child{display:inline-block;padding:.8rem 1.75rem;border-radius:999px;font-weight:600;text-decoration:none}
+.section.dark p>a:only-child{background:var(--pf-color-paper);color:var(--pf-color-ink)}

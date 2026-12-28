@@ -476,7 +476,7 @@ test("aboutFixture and blankPage build the page model", () => {
   assert.match(html, /<main>/);
   assert.match(html, /#f4f0e6/);
   assert.match(html, /#1c1915/);
-  assert.match(html, /40rem/);
+  assert.match(html, /67.5rem/);
   assert.match(html, /max-width:\s*100%/);
   assert.match(html, /serif/);
   assert.equal(html.includes("contenteditable"), false);

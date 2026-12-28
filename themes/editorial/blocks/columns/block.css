@@ -1,3 +1,4 @@
-.columns{display:grid;gap:1.5rem}
-@media (min-width:48rem){.columns{grid-auto-flow:column;grid-auto-columns:1fr}}
-.columns.contained{max-width:48rem;margin:0 auto}
+.columns{display:grid;gap:2rem}
+@media (min-width:48rem){.columns{grid-auto-flow:column;grid-auto-columns:1fr;gap:0}.columns>div{padding:0 2rem}.columns>div:first-child{padding-left:0}.columns>div:last-child{padding-right:0}.columns>div+div{border-left:1px solid var(--pf-color-rule)}}
+.columns.contained{max-width:48rem;margin-left:auto;margin-right:auto}
+.columns.dropcap>div:first-child>p:first-of-type::first-letter{float:left;margin:.1em .6rem 0 0;font:900 4rem/.8 var(--pf-font-heading);color:var(--pf-color-brand)}

@@ -3,13 +3,13 @@
   "name": "@pagefirst/editorial",
   "version": "1.0.0",
   "engine": 1,
-  "description": "A first-party magazine-style theme: system sans-serif type, a wide hero and card grids.",
+  "description": "A first-party magazine-style theme (The Dispatch): a bold masthead, a display serif, ruled card grids, pull quotes and a dark band.",
   "templates": {
     "page": { "label": "Page" }
   },
   "blocks": {
     "hero": { "label": "Hero", "description": "A large lead with an optional image.", "options": ["centered"] },
-    "columns": { "label": "Columns", "options": ["contained"] },
+    "columns": { "label": "Columns", "options": ["contained", "dropcap"] },
     "cards": { "label": "Cards" }
   },
   "sectionStyles": ["highlight", "dark"],
