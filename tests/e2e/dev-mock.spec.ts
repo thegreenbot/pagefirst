@@ -68,6 +68,28 @@ test("insert block, then undo and redo", async ({ page }) => {
   await expectChip(page, "Commit", true);
 });
 
+test("drag a paragraph into a column cell and undo", async ({ page }) => {
+  const preview = await openSeed(page, "default-about");
+  const intro = preview.locator("p[data-pf-id]").first();
+  await intro.click();
+  const grip = page.getByRole("button", { name: /^Move Text:/ });
+  await expect(grip).toBeVisible();
+  const column = preview.locator(".columns > div").first();
+  await expect(column).toBeVisible();
+  const gripBox = (await grip.boundingBox())!;
+  const cellBox = (await column.boundingBox())!;
+  await grip.hover();
+  await page.mouse.down();
+  await page.mouse.move(cellBox.x + cellBox.width / 2, cellBox.y + cellBox.height / 2, { steps: 12 });
+  await expect(page.getByText(/Drop into Column 1/)).toBeVisible();
+  await page.mouse.up();
+  await expect(column.locator("p[data-pf-id]")).toHaveCount(3);
+  await expectChip(page, "Commit", true);
+  await chipClick(page, "Undo");
+  await expect(column.locator("p[data-pf-id]")).toHaveCount(2);
+  void gripBox;
+});
+
 test("reorder a block with the grip and undo", async ({ page }) => {
   const preview = await openSeed(page, "default-about");
   await preview.locator("h1[data-pf-id]").first().click();

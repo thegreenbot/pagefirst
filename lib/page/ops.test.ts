@@ -71,6 +71,39 @@ test("moveNode moves a direct child between sections", () => {
   assert.equal(proseAt(same, 0, 1).text, "About the studio");
 });
 
+test("moveNode reparents prose into a cell and back out, including the last child", () => {
+  const page = aboutFixture();
+  const intro = proseAt(page, 0, 1);
+  const columns = blockAt(page, 2, 0);
+  const into = applyOps(page, [{ op: "moveNode", nodeId: intro.id, toBlockId: columns.id, row: 0, col: 0, index: 0 }]);
+  assert.equal(into.sections[0]!.children.some((child) => child.id === intro.id), false);
+  assert.equal(blockAt(into, 2, 0).rows[0]![0]!.children[0]!.id, intro.id);
+  assert.equal(blockAt(into, 2, 0).rows[0]![0]!.children[0]!.text, intro.text);
+
+  const last = blockAt(page, 1, 0).rows[0]![0]!.children[0]!;
+  const emptied = applyOps(page, [{ op: "moveNode", nodeId: last.id, toSectionId: page.sections[0]!.id, index: 0 }]);
+  assert.equal(blockAt(emptied, 1, 0).rows[0]![0]!.children.length, 0);
+  assert.equal(emptied.sections[0]!.children[0]!.id, last.id);
+
+  const across = applyOps(into, [{ op: "moveNode", nodeId: intro.id, toBlockId: columns.id, row: 0, col: 1, index: 0 }]);
+  assert.equal(blockAt(across, 2, 0).rows[0]![0]!.children.some((child) => child.id === intro.id), false);
+  assert.equal(blockAt(across, 2, 0).rows[0]![1]!.children[0]!.id, intro.id);
+});
+
+test("moveNode refuses nesting a block into a cell", () => {
+  const page = aboutFixture();
+  const hero = blockAt(page, 1, 0);
+  const columns = blockAt(page, 2, 0);
+  assert.throws(
+    () => applyOps(page, [{ op: "moveNode", nodeId: hero.id, toBlockId: columns.id, row: 0, col: 0, index: 0 }]),
+    { message: "Cannot nest blocks" },
+  );
+  assert.throws(
+    () => applyOps(page, [{ op: "moveNode", nodeId: columns.id, toBlockId: columns.id, row: 0, col: 0, index: 0 }]),
+    { message: "Cannot nest blocks" },
+  );
+});
+
 test("unknown ids and unknown ops throw", () => {
   const page = aboutFixture();
   assert.throws(

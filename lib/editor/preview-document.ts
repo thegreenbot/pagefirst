@@ -245,7 +245,7 @@ export const BRIDGE_SOURCE = `(() => {
           const c = cell.getBoundingClientRect();
           cells.push({ top: c.top + window.scrollY, bottom: c.bottom + window.scrollY, left: c.left, right: c.right });
         }
-        if (cells.length > 1) rect.cells = cells;
+        if (cells.length > 0) rect.cells = cells;
       }
       rects.push(rect);
     }

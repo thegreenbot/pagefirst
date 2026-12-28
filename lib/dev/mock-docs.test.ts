@@ -78,6 +78,49 @@ describe("mock Google Docs", () => {
     assert.deepEqual(inserted.rows[0]!.map((cell) => cell.children.map((c) => c.text)), [["Left"], ["Right"]]);
   });
 
+  test("moveNode reparents prose into a cell and back, keeping marks, lists and last-child cleanup", async () => {
+    let page = await blank();
+    const section = page.sections[0]!.id;
+    const block: Block = {
+      kind: "block",
+      id: "blk",
+      name: "columns",
+      options: [],
+      rows: [[{ id: "c1", children: [prose("x1", "Left")] }, { id: "c2", children: [prose("x2", "Right")] }]],
+    };
+    page = await run(page, [
+      { op: "insertProse", sectionId: section, index: 0, node: prose("marked", "Hello world", "p", { marks: [{ type: "bold", start: 0, end: 5 }, { type: "italic", start: 6, end: 11 }] }) },
+      { op: "insertProse", sectionId: section, index: 1, node: { kind: "prose", id: "list", tag: "ul", items: ["one", "two"] } },
+      { op: "insertBlock", sectionId: section, index: 2, block },
+    ]);
+    const columns = flat(page).find((n): n is Block => n.kind === "block")!;
+    page = await run(page, [{ op: "moveNode", nodeId: "marked", toBlockId: columns.id, row: 0, col: 0, index: 1 }]);
+    const left = (flat(page).find((n): n is Block => n.kind === "block")!).rows[0]![0]!.children;
+    assert.deepEqual(left.map((c) => c.text), ["Left", "Hello world"]);
+    assert.deepEqual(left[1]!.marks, [{ type: "bold", start: 0, end: 5 }, { type: "italic", start: 6, end: 11 }]);
+
+    page = await run(page, [{ op: "moveNode", nodeId: "list", toBlockId: columns.id, row: 0, col: 1, index: 1 }]);
+    const right = (flat(page).find((n): n is Block => n.kind === "block")!).rows[0]![1]!.children;
+    assert.equal(right[1]!.tag, "ul");
+    assert.deepEqual(right[1]!.items, ["one", "two"]);
+
+    page = await run(page, [{ op: "moveNode", nodeId: "x1", toSectionId: section, index: 0 }]);
+    assert.equal((flat(page)[0] as Prose).text, "Left");
+    const afterLast = (flat(page).find((n): n is Block => n.kind === "block")!).rows[0]![0]!.children;
+    assert.deepEqual(afterLast.map((c) => c.id), ["marked"]);
+
+    page = await run(page, [{ op: "moveNode", nodeId: "marked", toBlockId: columns.id, row: 0, col: 1, index: 0 }]);
+    const moved = (flat(page).find((n): n is Block => n.kind === "block")!).rows[0]!;
+    assert.equal(moved[0]!.children.length, 0);
+    assert.equal(moved[1]!.children[0]!.id, "marked");
+    assert.deepEqual(moved[1]!.children[0]!.marks, [{ type: "bold", start: 0, end: 5 }, { type: "italic", start: 6, end: 11 }]);
+
+    const nested = await commit(ctx, page.fileId, page.revisionId, [
+      { op: "moveNode", nodeId: columns.id, toBlockId: columns.id, row: 0, col: 0, index: 0 },
+    ]);
+    assert.equal(nested.ok, false);
+  });
+
   test("edits, retagging, option changes and removal land in the Doc", async () => {
     let page = await blank();
     const section = page.sections[0]!.id;

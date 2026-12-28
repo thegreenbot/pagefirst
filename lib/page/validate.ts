@@ -235,14 +235,30 @@ function op(value: unknown, path: string): Op {
     case "removeNode":
       onlyKeys(raw, path, ["op", "nodeId"]);
       return { op: "removeNode", nodeId: id(raw.nodeId, at("nodeId")) };
-    case "moveNode":
+    case "moveNode": {
+      const nodeId = id(raw.nodeId, at("nodeId"));
+      const destIndex = index(raw.index, at("index"));
+      const cellDest = raw.toBlockId !== undefined || raw.row !== undefined || raw.col !== undefined;
+      if (cellDest) {
+        onlyKeys(raw, path, ["op", "nodeId", "toBlockId", "row", "col", "index"]);
+        if (raw.toSectionId !== undefined) throw new Invalid(at("toSectionId"), "cannot be combined with a cell destination");
+        return {
+          op: "moveNode",
+          nodeId,
+          toBlockId: id(raw.toBlockId, at("toBlockId")),
+          row: index(raw.row, at("row")),
+          col: index(raw.col, at("col")),
+          index: destIndex,
+        };
+      }
       onlyKeys(raw, path, ["op", "nodeId", "toSectionId", "index"]);
       return {
         op: "moveNode",
-        nodeId: id(raw.nodeId, at("nodeId")),
+        nodeId,
         toSectionId: id(raw.toSectionId, at("toSectionId")),
-        index: index(raw.index, at("index")),
+        index: destIndex,
       };
+    }
     case "setImage":
       onlyKeys(raw, path, ["op", "nodeId", "driveFileId", "alt"]);
       return {
