@@ -25,6 +25,7 @@ test("the insert plus keeps its screen-reader attributes and a large hit box", (
   assert.match(html, /h-10 w-10/);
   assert.match(html, /pointer-coarse:h-11/);
   assert.match(html, /pointer-coarse:w-11/);
+  assert.doesNotMatch(html, /<button[^>]*rounded-full/);
   assert.match(html, /h-7 w-7/);
   assert.match(html, /pointer-coarse:h-8/);
   assert.match(html, /focus-visible:ring-2/);

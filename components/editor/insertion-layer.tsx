@@ -27,8 +27,8 @@ export function insertChoices() {
  * anchored to the boundary, or a bottom sheet on a phone. Escape restores focus
  * to the plus.
  *
- * The button's hit box is larger than the visible green mark (#432): 40×40 on
- * a fine pointer and 44×44 on a coarse pointer. The slot row stays
+ * The button's hit box is a square larger than the visible green mark (#432):
+ * 40×40 on a fine pointer and 44×44 on a coarse pointer. The slot row stays
  * pointer-events-none so the extra hit area does not swallow neighbouring copy.
  */
 export function InsertionLayer({
@@ -93,7 +93,7 @@ export function InsertionLayer({
               aria-label={slot.label}
               aria-haspopup="menu"
               aria-expanded={active}
-              className={`group relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-transparent hover:bg-green/10 focus-visible:bg-green/10 focus-visible:outline-none pointer-coarse:pointer-events-auto pointer-coarse:h-11 pointer-coarse:w-11 ${
+              className={`group relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-md bg-transparent hover:bg-green/10 focus-visible:bg-green/10 focus-visible:outline-none pointer-coarse:pointer-events-auto pointer-coarse:h-11 pointer-coarse:w-11 ${
                 revealed ? "pointer-events-auto" : "pointer-events-none"
               }`}
               onClick={() => setOpenKey(active ? null : slot.key)}
