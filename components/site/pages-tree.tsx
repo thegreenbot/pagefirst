@@ -1,10 +1,24 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { OpenDocPicker } from "@/components/open-doc-picker";
+import { FolderPicker } from "@/components/site/folder-picker";
 import { filterPageTree, folderChoices, type PageStatus, type TreeNode } from "@/lib/site/page-tree";
 
-type Payload = { total: number; tree: TreeNode[]; error?: string };
+type Payload = {
+  total: number;
+  tree: TreeNode[];
+  error?: string;
+  siteId?: string;
+  siteName?: string;
+  folderId?: string | null;
+  folderName?: string | null;
+  unbound?: boolean;
+  needsPicker?: boolean;
+  canChangeFolder?: boolean;
+};
 
 const LABEL: Record<PageStatus, string> = { published: "Published", changed: "Changed", draft: "Draft" };
 const TONE: Record<PageStatus, string> = {
@@ -88,49 +102,142 @@ function Nodes({ nodes, current, depth, folders, onMoved }: { nodes: TreeNode[];
   );
 }
 
+function DriveFileNote({ onOpened }: { onOpened: (fileId: string) => void }) {
+  return (
+    <div className="mt-4 border-t border-rule pt-4">
+      <p className="text-sm text-ink-soft">
+        Pagefirst only sees Docs it created or Docs you&apos;ve opened here. Have existing Docs in this folder?
+      </p>
+      <OpenDocPicker label="Open a Google Doc" className="mt-3" onPicked={onOpened} />
+    </div>
+  );
+}
+
 /** The site's pages: folders as sections, status badges, and search (#410). `current` highlights the open page. */
-export function PagesTree({ current, compact = false }: { current?: string; compact?: boolean }) {
+export function PagesTree({ current, compact = false, siteId, workspace = false }: { current?: string; compact?: boolean; siteId?: string; workspace?: boolean }) {
+  const router = useRouter();
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [reload, setReload] = useState(0);
+  const [openedOutside, setOpenedOutside] = useState("");
+
+  const pagesUrl = siteId
+    ? `/api/site/pages?siteId=${encodeURIComponent(siteId)}${workspace ? "" : "&scope=editor"}`
+    : "/api/site/pages";
 
   useEffect(() => {
     let live = true;
-    void fetch("/api/site/pages", { cache: "no-store" })
+    void fetch(pagesUrl, { cache: "no-store" })
       .then(async (response) => {
         const body = (await response.json()) as Payload;
         if (!live) return;
         if (!response.ok) setError(body.error ?? "Could not load your pages.");
-        else setData(body);
+        else {
+          setError("");
+          setData(body);
+        }
       })
       .catch(() => live && setError("Could not load your pages."));
     return () => {
       live = false;
     };
-  }, [reload]);
+  }, [reload, pagesUrl]);
 
   const folders = useMemo(() => (data ? folderChoices(data.tree) : []), [data]);
   const shown = useMemo(() => (data ? filterPageTree(data.tree, search) : []), [data, search]);
 
-  if (error) return <p className="text-sm text-ink-soft">{error}</p>;
+  function refresh() {
+    setReload((n) => n + 1);
+  }
+
+  async function openDoc(fileId: string) {
+    if (data?.folderId) {
+      const moved = await fetch(`/api/pages/${encodeURIComponent(fileId)}/move`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folderId: data.folderId }),
+      });
+      if (!moved.ok) {
+        setOpenedOutside("This Doc is open, but it is outside this site's Drive folder until you move it there.");
+      } else {
+        setOpenedOutside("");
+      }
+    }
+    refresh();
+    router.push(`/edit/${encodeURIComponent(fileId)}?site=1`);
+  }
+
+  if (error) return <p role="alert" className="text-sm text-ink-soft">{error}</p>;
   if (!data) return <p className="text-sm text-ink-soft">Loading pages…</p>;
+
+  const bound = Boolean(data.folderId) && !data.unbound;
+  const showSetup = workspace && data.unbound;
+  const showGrant = workspace && data.needsPicker;
+
   return (
     <div className="grid gap-2">
-      <label className="sr-only" htmlFor="pages-search">Search pages</label>
-      <input
-        id="pages-search"
-        type="search"
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-        placeholder={`Search ${data.total} ${data.total === 1 ? "page" : "pages"}`}
-        className="w-full border border-rule bg-paper px-3 py-2 text-sm text-ink"
-      />
-      {shown.length === 0 ? (
-        <p className="px-1 text-sm text-ink-soft">{data.total === 0 ? "No pages yet. Create one from your library." : "No pages match."}</p>
-      ) : (
-        <Nodes nodes={shown} current={current} depth={0} folders={folders} onMoved={() => setReload((n) => n + 1)} />
-      )}
+      {workspace && data.siteName ? (
+        <div className="mb-2">
+          <p className="text-sm text-ink-soft">{data.siteName}</p>
+          {bound ? (
+            <p className="mt-1 text-sm text-ink">
+              Drive folder: <span className="font-medium">{data.folderName ?? data.folderId}</span>
+            </p>
+          ) : null}
+          {data.canChangeFolder && bound && siteId ? (
+            <div className="mt-3">
+              <FolderPicker siteId={siteId} label="Change folder" onBound={refresh} />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {showGrant && siteId ? (
+        <div className="rounded-md border border-rule bg-paper-2 p-4">
+            <p className="text-sm text-ink">This Google account cannot see this site&apos;s Drive folder yet.</p>
+          <div className="mt-3">
+            <FolderPicker siteId={siteId} label="Grant Drive access to this site's folder" onBound={refresh} primary />
+          </div>
+        </div>
+      ) : null}
+
+      {showSetup && siteId ? (
+        <div className="rounded-md border border-rule p-4">
+          <h2 className="text-base font-medium text-ink">Choose a Google Drive folder for this site</h2>
+          <p className="mt-1 text-sm text-ink-soft">Pick the folder whose Docs belong to this site. Pagefirst uses the non-sensitive drive.file permission, so it only sees Docs it created or that you open here.</p>
+          {data.canChangeFolder ? (
+            <div className="mt-3">
+              <FolderPicker siteId={siteId} label="Choose Drive folder" onBound={refresh} primary />
+            </div>
+          ) : (
+            <p className="mt-3 text-sm text-ink-soft">Ask a site admin to choose the Drive folder.</p>
+          )}
+        </div>
+      ) : null}
+
+      {openedOutside ? <p role="alert" className="text-sm text-ink-soft">{openedOutside}</p> : null}
+
+      {!showSetup || data.total > 0 ? (
+        <>
+          <label className="sr-only" htmlFor="pages-search">Search pages</label>
+          <input
+            id="pages-search"
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={`Search ${data.total} ${data.total === 1 ? "page" : "pages"}`}
+            className="w-full border border-rule bg-paper px-3 py-2 text-sm text-ink"
+          />
+          {shown.length === 0 ? (
+            <p className="px-1 text-sm text-ink-soft">{data.total === 0 ? (bound ? "No pages in this folder yet." : "No pages yet. Create one from your library.") : "No pages match."}</p>
+          ) : (
+            <Nodes nodes={shown} current={current} depth={0} folders={folders} onMoved={refresh} />
+          )}
+        </>
+      ) : null}
+
+      {workspace && bound && !data.needsPicker ? <DriveFileNote onOpened={(fileId) => void openDoc(fileId)} /> : null}
     </div>
   );
 }

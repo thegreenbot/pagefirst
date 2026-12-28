@@ -94,9 +94,14 @@ export function withGoogleQuota(google: GoogleClient, subject: string, overrides
   return {
     listDocuments: (token, folderIds) => read(() => google.listDocuments(token, folderIds)),
     fetchDocument: (token, fileId) => read(() => google.fetchDocument(token, fileId)),
-    createDocument: (token, title) => write(() => google.createDocument(token, title)),
+    createDocument: (token, title, folderId) => write(() => google.createDocument(token, title, folderId)),
     batchUpdate: (token, fileId, requests) => write(() => google.batchUpdate(token, fileId, requests)),
     ...(google.driveMeta ? { driveMeta: (token: string, fileId: string) => read(() => google.driveMeta!(token, fileId)) } : {}),
     ...(google.parentsOf ? { parentsOf: (token: string, fileId: string) => read(() => google.parentsOf!(token, fileId)) } : {}),
+    ...(google.folderNames ? { folderNames: (token: string, folderIds: readonly string[]) => read(() => google.folderNames!(token, folderIds)) } : {}),
+    ...(google.moveFile ? { moveFile: (token: string, fileId: string, toFolderId: string) => write(() => google.moveFile!(token, fileId, toFolderId)) } : {}),
+    ...(google.getDriveFile ? { getDriveFile: (token: string, fileId: string) => read(() => google.getDriveFile!(token, fileId)) } : {}),
+    ...(google.listChildFolders ? { listChildFolders: (token: string, parentId: string) => read(() => google.listChildFolders!(token, parentId)) } : {}),
+    ...(google.listFolderTree ? { listFolderTree: (token: string, rootId: string) => read(() => google.listFolderTree!(token, rootId)) } : {}),
   };
 }

@@ -1,18 +1,126 @@
 import { databaseConfigured, query } from "@/lib/db/client";
+import { slugify } from "@/lib/content/slug";
+import { devMockDocs } from "@/lib/dev/docs";
+import { devMockEnabled } from "@/lib/dev/mode";
+import { listFolderTree } from "@/lib/google/docs";
 import * as service from "@/lib/service";
-import type { ServiceContext } from "@/lib/service";
-import { buildPageTree, type TreeNode } from "./page-tree";
+import { isSampleContext, type ServiceContext } from "@/lib/service";
+import { annotateChanged } from "@/lib/service/changes";
+import { contentToken, providerFor } from "@/lib/service/provider";
+import type { PageSummary } from "@/lib/page/types";
+import { buildPageTree, type FolderMap, type TreeNode } from "./page-tree";
+import { readRootFolder, siteDisplayName } from "./root-folder";
 
-export type SitePages = { siteId: string; sample: boolean; total: number; tree: TreeNode[] };
+export type SitePages = {
+  siteId: string;
+  siteName: string;
+  sample: boolean;
+  total: number;
+  tree: TreeNode[];
+  folderId: string | null;
+  folderName: string | null;
+  unbound: boolean;
+  needsPicker: boolean;
+  canChangeFolder: boolean;
+};
 
-/** The site's pages as a tree with a status on each page (#410). `ctx.siteId` picks the site. */
-export async function sitePages(ctx: ServiceContext, siteId: string): Promise<SitePages> {
-  const library = await service.listPages(ctx);
-  const published = new Set<string>();
-  if (databaseConfigured()) {
-    const rows = await query<{ file_id: string }>("SELECT file_id FROM site_pages WHERE site_id = $1 AND provider = $2", [siteId, ctx.source.provider]);
-    for (const row of rows) published.add(row.file_id);
+function statusOf(error: unknown): number | null {
+  if (error instanceof Error) {
+    const match = /\((\d{3})\)/.exec(error.message);
+    if (match) return Number(match[1]);
   }
-  const folders = await service.listPageFolders(ctx, library.pages);
-  return { siteId, sample: library.sample, total: library.pages.length, tree: buildPageTree(library.pages, published, folders) };
+  return null;
+}
+
+async function publishedIds(siteId: string, provider: string): Promise<Set<string>> {
+  const published = new Set<string>();
+  if (!databaseConfigured()) return published;
+  const rows = await query<{ file_id: string }>("SELECT file_id FROM site_pages WHERE site_id = $1 AND provider = $2", [siteId, provider]);
+  for (const row of rows) published.add(row.file_id);
+  return published;
+}
+
+/** Published rows for an unbound site, so existing live pages stay visible (#439). */
+async function publishedSummaries(siteId: string, provider: string): Promise<PageSummary[]> {
+  if (!databaseConfigured()) return [];
+  const rows = await query<{ file_id: string; path: string }>(
+    "SELECT file_id, path FROM site_pages WHERE site_id = $1 AND provider = $2 ORDER BY published_at DESC, file_id",
+    [siteId, provider],
+  );
+  return rows.map((row) => ({ fileId: row.file_id, path: row.path, title: row.path === "index" ? "Home" : row.path, revisionId: "" }));
+}
+
+async function annotate(ctx: ServiceContext, summaries: PageSummary[]): Promise<PageSummary[]> {
+  if (databaseConfigured()) return annotateChanged(summaries, ctx.source.provider);
+  if (!devMockEnabled()) return summaries;
+  const mock = devMockDocs();
+  return summaries.map((page) => (mock.driftOf(page.fileId) ? { ...page, changed: true } : page));
+}
+
+async function folderTree(ctx: ServiceContext, token: string, rootId: string): Promise<{ folderIds: string[]; folders: FolderMap }> {
+  if (devMockEnabled()) {
+    const tree = devMockDocs().client().listFolderTree;
+    if (tree) return tree(token, rootId);
+  }
+  return listFolderTree(token, rootId);
+}
+
+function emptyPayload(base: Omit<SitePages, "total" | "tree" | "sample">, pages: PageSummary[], published: Set<string>, folders: FolderMap = {}): SitePages {
+  return { ...base, sample: false, total: pages.length, tree: buildPageTree(pages, published, folders) };
+}
+
+/**
+ * The site's pages as a tree with a status on each page (#410, #439).
+ * Bound sites list Docs in the Drive root tree. Unbound sites never list every
+ * Drive Doc; they show published `site_pages` rows and a setup prompt.
+ */
+export async function sitePages(ctx: ServiceContext, siteId: string, options: { canChangeFolder?: boolean; libraryWhenUnbound?: boolean } = {}): Promise<SitePages> {
+  const siteName = await siteDisplayName(siteId);
+  const binding = await readRootFolder(siteId);
+  const published = await publishedIds(siteId, ctx.source.provider);
+  const canChangeFolder = options.canChangeFolder === true;
+  const meta = {
+    siteId,
+    siteName,
+    folderId: binding.folderId,
+    folderName: binding.folderName,
+    unbound: !binding.folderId,
+    needsPicker: false,
+    canChangeFolder,
+  };
+
+  if (isSampleContext(ctx)) {
+    const library = await service.listPages(ctx);
+    return { ...meta, sample: true, total: library.pages.length, tree: buildPageTree(library.pages, published, {}), unbound: true, canChangeFolder: false };
+  }
+
+  if (!binding.folderId) {
+    // All pages stays site-scoped. The editor switcher still lists drafts the
+    // account can open until a root folder is bound (#439).
+    if (options.libraryWhenUnbound) {
+      const library = await service.listPages(ctx);
+      const folders = await service.listPageFolders(ctx, library.pages);
+      return { ...emptyPayload(meta, library.pages, published, folders), sample: library.sample };
+    }
+    const pages = await annotate(ctx, await publishedSummaries(siteId, ctx.source.provider));
+    return emptyPayload(meta, pages, published);
+  }
+
+  try {
+    const token = contentToken(ctx);
+    const tree = await folderTree(ctx, token, binding.folderId);
+    const allowed = ctx.source.folderIds?.filter((id) => tree.folderIds.includes(id));
+    const listIds = allowed ?? tree.folderIds;
+    const files = await providerFor(ctx).listPages(token, listIds);
+    const pages = await annotate(ctx, files.map((file) => ({ ...file, path: file.path || slugify(file.title) })));
+    const folders = Object.keys(tree.folders).length ? tree.folders : await service.listPageFolders(ctx, pages);
+    return emptyPayload({ ...meta, folderName: binding.folderName ?? tree.folders[binding.folderId]?.name ?? null, unbound: false }, pages, published, folders);
+  } catch (error) {
+    const status = statusOf(error);
+    if (status === 403 || status === 404) {
+      const pages = await annotate(ctx, await publishedSummaries(siteId, ctx.source.provider));
+      return emptyPayload({ ...meta, unbound: false, needsPicker: true }, pages, published);
+    }
+    throw error;
+  }
 }

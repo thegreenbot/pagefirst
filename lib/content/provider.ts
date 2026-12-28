@@ -32,7 +32,7 @@ export type ContentProvider = {
   readMedia?(token: string, fileId: string): MediaReader;
   /** Optional independently writable media. Providers can instead persist media with the page commit. */
   writeMedia?(token: string, fileId: string, media: MediaBytes): Promise<{ id: string }>;
-  createPage?(token: string, title: string): Promise<Page>;
+  createPage?(token: string, title: string, folderId?: string): Promise<Page>;
   commitOps?(token: string, fileId: string, baseRevisionId: string, ops: Op[], request: { sub: string | null; requestId: string }): Promise<Page>;
   adoptPage?(token: string, fileId: string): Promise<AdoptResult>;
   readForImport?(token: string, fileId: string, options: { dryRun: boolean; expectRevisionId?: string }): Promise<{

@@ -24,6 +24,8 @@ import { cacheContentImages } from "@/lib/publish/doc-images";
 import { requireScope, ServiceError, type ServiceContext } from "./context";
 import { contentToken, providerFor } from "./provider";
 import { messageOf, toServiceError } from "./upstream";
+import { boundRootFolderId } from "@/lib/site/root-folder";
+import { siteForOwner } from "@/lib/site/theme-config";
 
 const sampleHolder = globalThis as typeof globalThis & {
   __pageFirstSamplePages?: Map<string, Page>;
@@ -137,6 +139,19 @@ export async function getPage(ctx: ServiceContext, fileId: string): Promise<Page
   }
 }
 
+/** The bound Drive root of the site this create belongs to, if the site has one. */
+async function boundFolderForCreate(ctx: ServiceContext): Promise<string | undefined> {
+  const sub = ctx.actor.sub;
+  if (!sub && !ctx.siteId) return undefined;
+  try {
+    const siteId = ctx.siteId ?? (sub ? await siteForOwner(sub) : undefined);
+    if (!siteId) return undefined;
+    return (await boundRootFolderId(siteId)) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function createPage(ctx: ServiceContext, title: string): Promise<PagePayload> {
   requireScope(ctx, "pages:commit");
   // A new Doc lands in the user's Drive root, outside any folder this credential may use.
@@ -151,7 +166,8 @@ export async function createPage(ctx: ServiceContext, title: string): Promise<Pa
   try {
     const { createPage: create } = providerFor(ctx);
     if (!create) throw new ServiceError("unsupported", "This content provider cannot create pages.");
-    return { page: await create(token, title), sample: false };
+    const folderId = await boundFolderForCreate(ctx);
+    return { page: await create(token, title, folderId), sample: false };
   } catch (err) {
     throw toServiceError(err, "Could not create the page.", (text) => redact(text, token));
   }

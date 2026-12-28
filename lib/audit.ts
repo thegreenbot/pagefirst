@@ -26,6 +26,7 @@ export type AuditEventName =
   | "site.theme.apply"
   | "site.theme.discard"
   | "site.speed_report"
+  | "site.root_folder"
   | "registry.publish"
   | "registry.submit"
   | "admin.theme_publisher"
