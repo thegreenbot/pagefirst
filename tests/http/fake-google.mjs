@@ -68,8 +68,39 @@ globalThis.fetch = async function fakeGoogleFetch(input, init) {
   if (url.host === "docs.googleapis.com" || url.host === "www.googleapis.com") {
     if (bearer(init, input) !== `Bearer ${FAKE_TOKEN}`) return json({ error: "unauthenticated" }, 401);
 
-    if (url.host === "www.googleapis.com" && url.pathname === "/drive/v3/files") {
+    if (url.host === "www.googleapis.com" && url.pathname === "/drive/v3/files" && method === "GET") {
+      const q = url.searchParams.get("q") ?? "";
+      if (q.includes("mimeType='application/vnd.google-apps.folder'")) {
+        if (q.includes("'folderSiteRoot01' in parents")) return json({ files: [{ id: "folderSiteBlog01", name: "Blog" }] });
+        return json({ files: [] });
+      }
+      if (q.includes("'folderSiteRoot01' in parents") || q.includes("'folderSiteBlog01' in parents")) {
+        const files = [];
+        if (q.includes("'folderSiteRoot01' in parents")) files.push({ id: "doc1", name: "Doc one", parents: ["folderSiteRoot01"] });
+        if (q.includes("'folderSiteBlog01' in parents")) files.push({ id: "docBlog0001", name: "Blog post", parents: ["folderSiteBlog01"] });
+        return json({ files });
+      }
       return json({ files: [{ id: "doc1", name: "Doc one" }] });
+    }
+
+    if (url.host === "www.googleapis.com" && url.pathname === "/drive/v3/files" && method === "POST") {
+      return json({ id: "createdinfolder" });
+    }
+
+    const driveFile = url.pathname.match(/^\/drive\/v3\/files\/([^/]+)$/);
+    if (url.host === "www.googleapis.com" && driveFile && method === "GET") {
+      const id = decodeURIComponent(driveFile[1]);
+      if (id === "folderSiteRoot01") return json({ id, name: "Site root", mimeType: "application/vnd.google-apps.folder", trashed: false, parents: [] });
+      if (id === "folderSiteBlog01") return json({ id, name: "Blog", mimeType: "application/vnd.google-apps.folder", trashed: false, parents: ["folderSiteRoot01"] });
+      if (id === "folderMissing01") return json({ error: "not found" }, 404);
+      if (id === "folderNoAccess1") return json({ error: "forbidden" }, 403);
+      if (id === "notAFolder01") return json({ id, name: "Doc one", mimeType: "application/vnd.google-apps.document", trashed: false });
+      if (id === "trashedFolder1") return json({ id, name: "Trash", mimeType: "application/vnd.google-apps.folder", trashed: true });
+      return json({ id, parents: ["folderSiteRoot01"], name: "Doc one", mimeType: "application/vnd.google-apps.document", trashed: false });
+    }
+
+    if (url.host === "www.googleapis.com" && driveFile && method === "PATCH") {
+      return json({ id: decodeURIComponent(driveFile[1]) });
     }
 
     const match = url.pathname.match(/^\/v1\/documents(?:\/([^/:]+))?(:batchUpdate)?$/);

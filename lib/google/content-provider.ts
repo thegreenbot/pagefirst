@@ -6,7 +6,7 @@ import { mockMediaBase, withSimulatedTempShare } from "@/lib/dev/media";
 import { databaseConfigured } from "@/lib/db/client";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { planAdopt } from "@/lib/google/adopt";
-import { batchUpdate, createDocument, driveMeta, fetchDocument, listDocuments, folderNames, moveFile, parentsOf, type DriveMeta, type FolderInfo } from "@/lib/google/docs";
+import { batchUpdate, createDocument, driveMeta, fetchDocument, getDriveFile, listChildFolders, listDocuments, listFolderTree, folderNames, moveFile, parentsOf, type DriveFileMeta, type DriveMeta, type FolderInfo } from "@/lib/google/docs";
 import { contentUriFor, fetchInlineImageBytes } from "@/lib/google/inline-images";
 import { commitOpsLive } from "@/lib/google/live";
 import { countSuggestions } from "@/lib/google/suggestions";
@@ -22,12 +22,15 @@ export type GoogleClient = {
   folderNames?(token: string, folderIds: readonly string[]): Promise<Record<string, FolderInfo>>;
   parentsOf?(token: string, fileId: string): Promise<string[]>;
   driveMeta?(token: string, fileId: string): Promise<DriveMeta>;
+  getDriveFile?(token: string, fileId: string): Promise<DriveFileMeta>;
+  listChildFolders?(token: string, parentId: string): Promise<{ id: string; name: string }[]>;
+  listFolderTree?(token: string, rootId: string): Promise<{ folderIds: string[]; folders: Record<string, FolderInfo> }>;
   fetchDocument(token: string, fileId: string): Promise<DocsDocument>;
-  createDocument(token: string, title: string): Promise<DocsDocument>;
+  createDocument(token: string, title: string, folderId?: string): Promise<DocsDocument>;
   batchUpdate(token: string, fileId: string, requests: object[]): Promise<unknown>;
 };
 
-export const googleTransport: GoogleClient = { listDocuments, fetchDocument, createDocument, batchUpdate, parentsOf, driveMeta, folderNames, moveFile };
+export const googleTransport: GoogleClient = { listDocuments, fetchDocument, createDocument, batchUpdate, parentsOf, driveMeta, folderNames, moveFile, getDriveFile, listChildFolders, listFolderTree };
 
 function parse(doc: DocsDocument) {
   return parseDocument(doc, slugify(doc.title ?? ""));
@@ -74,8 +77,8 @@ export function googleContentProvider(google: GoogleClient): ContentProvider {
       return { page: parse(doc), pendingSuggestions: countSuggestions(doc), readMedia: googleMediaReader(token, async () => doc) };
     },
     readMedia: (token, fileId) => googleMediaReader(token, () => google.fetchDocument(token, fileId)),
-    async createPage(token, title) {
-      const doc = await google.createDocument(token, title);
+    async createPage(token, title, folderId) {
+      const doc = await google.createDocument(token, title, folderId);
       return parseDocument(doc, slugify(doc.title || title));
     },
     async commitOps(token, fileId, baseRevisionId, ops, request) {

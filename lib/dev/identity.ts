@@ -11,3 +11,7 @@ export const DEV_MOCK_ACCESS_TOKEN = "dev-mock-access-token";
 
 /** The mock user's only site, stable so a reset can find the same row again. */
 export const DEV_MOCK_SITE_ID = "site_dev_mock";
+
+/** Seed Drive folders for the mock site picker (#439). Ids match Drive's folder-id rule. */
+export const DEV_MOCK_ROOT_FOLDER_ID = "mockfolder_site01";
+export const DEV_MOCK_BLOG_FOLDER_ID = "mockfolder_blog01";

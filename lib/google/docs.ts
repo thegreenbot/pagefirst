@@ -59,7 +59,8 @@ export async function batchUpdate(
   if (!res.ok) throw new Error(`Docs write failed (${res.status})`);
 }
 
-export async function createDocument(token: string, title: string): Promise<DocsDocument> {
+export async function createDocument(token: string, title: string, folderId?: string): Promise<DocsDocument> {
+  if (folderId) return createDocumentInFolder(token, title, folderId);
   const res = await authorized("https://docs.googleapis.com/v1/documents", token, {
     method: "POST",
     body: JSON.stringify({ title }),
@@ -68,11 +69,97 @@ export async function createDocument(token: string, title: string): Promise<Docs
   return (await res.json()) as DocsDocument;
 }
 
-const FOLDER_ID = /^[\w-]{10,128}$/;
+/** Creates a Google Doc inside `folderId` so a site's new pages land in its bound root (#439). */
+export async function createDocumentInFolder(token: string, title: string, folderId: string): Promise<DocsDocument> {
+  if (!FOLDER_ID.test(folderId)) throw new Error("Invalid folder");
+  const res = await authorized("https://www.googleapis.com/drive/v3/files?fields=id", token, {
+    method: "POST",
+    body: JSON.stringify({ name: title, mimeType: "application/vnd.google-apps.document", parents: [folderId] }),
+  });
+  if (!res.ok) throw new Error(`Drive write failed (${res.status})`);
+  const json = (await res.json()) as { id?: string };
+  if (!json.id) throw new Error("Drive write failed (500)");
+  return fetchDocument(token, json.id);
+}
 
-/** Docs the user can see. With `folderIds`, only Docs directly inside one of those folders. */
+export const FOLDER_ID = /^[\w-]{10,128}$/;
+
+/** Cap on folders walked under a site root, matching `folderNames` (#439). */
+export const FOLDER_TREE_CAP = 25;
+
+export const FOLDER_MIME = "application/vnd.google-apps.folder";
+
+export type DriveFileMeta = { id: string; name: string; mimeType: string; trashed: boolean };
+
+/** Drive metadata for a picked file or folder. Throws with the HTTP status on 403/404. */
+export async function getDriveFile(token: string, fileId: string): Promise<DriveFileMeta> {
+  if (!FOLDER_ID.test(fileId)) throw new Error("Invalid folder");
+  const res = await authorized(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=id%2Cname%2CmimeType%2Ctrashed`,
+    token,
+  );
+  if (!res.ok) throw new Error(`Drive read failed (${res.status})`);
+  const json = (await res.json()) as { id?: string; name?: string; mimeType?: string; trashed?: boolean };
+  if (!json.id) throw new Error("Drive read failed (404)");
+  return { id: json.id, name: json.name ?? "", mimeType: json.mimeType ?? "", trashed: json.trashed === true };
+}
+
+/** Immediate child folders of `parentId` that are not in the trash. */
+export async function listChildFolders(token: string, parentId: string): Promise<{ id: string; name: string }[]> {
+  if (!FOLDER_ID.test(parentId)) return [];
+  const q = `mimeType='${FOLDER_MIME}' and '${parentId}' in parents and trashed = false`;
+  const files: { id?: string; name?: string }[] = [];
+  let pageToken = "";
+  for (let i = 0; i < 5; i++) {
+    const res = await authorized(
+      `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=nextPageToken%2Cfiles(id%2Cname)&pageSize=100${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`,
+      token,
+    );
+    if (!res.ok) throw new Error(`Drive list failed (${res.status})`);
+    const json = (await res.json()) as { files?: typeof files; nextPageToken?: string };
+    files.push(...(json.files ?? []));
+    if (!json.nextPageToken) break;
+    pageToken = json.nextPageToken;
+  }
+  return files.flatMap((file) => (file.id && FOLDER_ID.test(file.id) ? [{ id: file.id, name: file.name ?? "" }] : []));
+}
+
+/**
+ * Bounded BFS of folders under `rootId`, including the root. Stops at
+ * `FOLDER_TREE_CAP` so listing a site cannot fan out across Drive (#439).
+ */
+export async function listFolderTree(
+  token: string,
+  rootId: string,
+): Promise<{ folderIds: string[]; folders: Record<string, FolderInfo> }> {
+  if (!FOLDER_ID.test(rootId)) return { folderIds: [], folders: {} };
+  const root = await getDriveFile(token, rootId);
+  if (root.trashed || root.mimeType !== FOLDER_MIME) throw new Error("Drive read failed (404)");
+  const folderIds = [rootId];
+  const folders: Record<string, FolderInfo> = { [rootId]: { name: root.name || "Site folder" } };
+  const queue = [rootId];
+  while (queue.length && folderIds.length < FOLDER_TREE_CAP) {
+    const parent = queue.shift()!;
+    let children: { id: string; name: string }[];
+    try {
+      children = await listChildFolders(token, parent);
+    } catch {
+      continue;
+    }
+    for (const child of children) {
+      if (folderIds.length >= FOLDER_TREE_CAP) break;
+      if (folders[child.id]) continue;
+      folderIds.push(child.id);
+      folders[child.id] = { name: child.name || "Folder", parent };
+      queue.push(child.id);
+    }
+  }
+  return { folderIds, folders };
+}
+
+/** Docs the user can see. With `folderIds`, only Docs directly inside one of those folders. Trashed Docs are omitted. */
 export async function listDocuments(token: string, folderIds?: readonly string[]): Promise<{ id: string; name: string; modifiedTime?: string; parents?: string[] }[]> {
-  let q = "mimeType='application/vnd.google-apps.document'";
+  let q = "mimeType='application/vnd.google-apps.document' and trashed = false";
   if (folderIds) {
     const safe = folderIds.filter((id) => FOLDER_ID.test(id));
     if (safe.length === 0) return [];

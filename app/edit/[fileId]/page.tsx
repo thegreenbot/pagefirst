@@ -51,7 +51,8 @@ export default async function EditPage({
     renderContextFor(sub, fileId),
     siteFlag === "1" ? listPages(session).catch(() => null) : Promise.resolve(null),
   ]);
-  const themes = context.config ? await availableThemes(sub ? await siteForOwner(sub) : undefined) : [];
+  const siteId = sub ? await siteForOwner(sub) : undefined;
+  const themes = context.config ? await availableThemes(siteId) : [];
   // Disk themes for the preview only (#266). Publish still uses the locked package.
   const devMock = devMockEnabled();
   const devJar = devMock ? await cookies() : null;
@@ -69,6 +70,7 @@ export default async function EditPage({
         initial={payload.page}
         sample={payload.sample}
         sitePages={sitePages}
+        siteId={siteId}
         theme={devTheme?.theme ?? context.theme}
         devMock={devMock}
         devSnapshot={devTheme ? devThemeSeed(devTheme) : null}

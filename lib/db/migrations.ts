@@ -896,4 +896,15 @@ export const MIGRATIONS: Migration[] = [
        WHERE s.id = b.site_id AND b.event = 'admin.site_block';
     `,
   },
+  {
+    id: 42,
+    name: "per-site Drive root folder",
+    sql: `
+      -- The Google Drive folder a site's pages live in (#439). Null until an
+      -- owner or admin picks one; existing sites keep listing published pages.
+      ALTER TABLE sites
+        ADD COLUMN drive_root_folder_id text,
+        ADD COLUMN drive_root_folder_name text;
+    `,
+  },
 ];

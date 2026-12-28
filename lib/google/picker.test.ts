@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { GET } from "@/app/api/google/picker/route";
 import { pickerConfig, pickerOffered, readPickerConfig } from "./config";
-import { configureDocPicker, type PickerBuilderLike, type PickerResponse } from "./picker-builder";
+import { configureDocPicker, configureFolderView, type FolderViewLike, type PickerBuilderLike, type PickerResponse } from "./picker-builder";
 import { DEV_MOCK_ACCESS_TOKEN } from "@/lib/dev/identity";
 
 const KEY = "AIzaSyTestPickerKey";
@@ -345,5 +345,27 @@ describe("configureDocPicker", () => {
     recorded.fire({ action: "picked" });
     assert.deepEqual(picked, ["doc-1"]);
     assert.equal(settled, 3);
+  });
+});
+
+describe("configureFolderView", () => {
+  test("enables folder selection and limits the view to folders", () => {
+    const calls: string[] = [];
+    const view: FolderViewLike = {
+      setSelectFolderEnabled(enabled) {
+        calls.push(`select:${String(enabled)}`);
+        return view;
+      },
+      setMimeTypes(mime) {
+        calls.push(`mime:${mime}`);
+        return view;
+      },
+      setIncludeFolders(include) {
+        calls.push(`include:${String(include)}`);
+        return view;
+      },
+    };
+    configureFolderView(view);
+    assert.deepEqual(calls, ["select:true", "mime:application/vnd.google-apps.folder", "include:true"]);
   });
 });

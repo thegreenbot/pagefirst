@@ -248,6 +248,7 @@ export function PageEditor({
   initial,
   sample,
   sitePages,
+  siteId,
   theme,
   nonce,
   siteConfig,
@@ -266,6 +267,8 @@ export function PageEditor({
   sample: boolean;
   /** Other pages in this site, shown in the header switcher when `?site=1`. */
   sitePages?: { fileId: string; title: string; path: string }[];
+  /** Site whose pages the switcher lists (#439). */
+  siteId?: string;
   theme: ThemePackage;
   nonce: string;
   /** Null when there is no stored site (sample mode or no database). */
@@ -957,7 +960,7 @@ export function PageEditor({
       <div className="flex">
       {!sandbox && sitePages && pagesOpen ? (
         <aside id="editor-pages-panel" aria-label="Site pages" className="fixed inset-y-0 left-0 top-11 z-20 w-72 max-w-[85vw] overflow-auto border-r border-rule bg-paper p-3 shadow-md lg:sticky lg:top-11 lg:h-[calc(100vh-2.75rem)] lg:shrink-0 lg:shadow-none">
-          <PagesTree current={draft.fileId} />
+          <PagesTree current={draft.fileId} {...(siteId ? { siteId } : {})} />
         </aside>
       ) : null}
       <main className={`min-w-0 flex-1 bg-paper pb-24 ${sandbox ? "mx-auto max-w-6xl px-4 pt-4" : "px-4 pt-14 sm:px-0 sm:pt-0"}`}>

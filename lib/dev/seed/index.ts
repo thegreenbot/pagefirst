@@ -1,3 +1,4 @@
+import { DEV_MOCK_BLOG_FOLDER_ID, DEV_MOCK_ROOT_FOLDER_ID } from "@/lib/dev/identity";
 import type { MockDocs } from "@/lib/dev/mock-docs";
 import { marketingPages } from "@/lib/marketing/pages";
 import { columnsLayoutSeed } from "./columns-layout";
@@ -46,13 +47,18 @@ export function seedSpecs(): SeedSpec[] {
 
 /** Loads every seed into the mock Docs store. Replaces a Doc with the same id. */
 export function seedMockLibrary(mock: MockDocs): void {
+  mock.putFolder({ id: DEV_MOCK_ROOT_FOLDER_ID, name: "Personal site" });
+  mock.putFolder({ id: DEV_MOCK_BLOG_FOLDER_ID, name: "Blog", parent: DEV_MOCK_ROOT_FOLDER_ID });
+  let index = 0;
   for (const spec of seedSpecs()) {
-    const id = mock.load(pageToDoc(spec.page), { id: spec.page.fileId });
+    const folder = index % 5 === 0 ? DEV_MOCK_BLOG_FOLDER_ID : DEV_MOCK_ROOT_FOLDER_ID;
+    const id = mock.load(pageToDoc(spec.page), { id: spec.page.fileId, folders: [folder] });
     if (spec.suggest) mock.suggestLead(id);
     if (spec.drift) {
       mock.markSnapshot(id);
       mock.touchExternally(id);
     }
+    index += 1;
   }
 }
 
