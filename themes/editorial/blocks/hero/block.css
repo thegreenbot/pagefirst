@@ -1,3 +1,6 @@
-.hero{display:grid;gap:1.5rem;align-items:center;font-size:1.125rem}
+.hero{display:grid;gap:2.5rem;align-items:center;padding:3.5rem 0;border-bottom:1px solid var(--pf-color-rule);font-size:1.125rem}
 @media (min-width:48rem){.hero{grid-template-columns:3fr 2fr}}
+.hero>div:first-child>p:not(:first-child),.hero>div:first-child h1+p{font-size:1.25rem;color:var(--pf-color-muted)}
 .hero.centered{text-align:center;grid-template-columns:1fr}
+.hero.centered p{margin-left:auto;margin-right:auto}
+.hero p:first-child:has(+h1){margin-bottom:.5rem;font-size:.75rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--pf-color-brand)}

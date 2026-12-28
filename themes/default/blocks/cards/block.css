@@ -1,1 +1,4 @@
-.cards{display:flex;flex-direction:column}
+.cards{display:grid;gap:1.5rem;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));counter-reset:card}
+.cards>div{counter-increment:card;background:var(--pf-color-surface);border:1px solid var(--pf-color-rule);border-radius:6px;padding:1.75rem}
+.cards>div::before{content:counter(card,decimal-leading-zero);display:block;margin-bottom:1rem;font:600 2.5rem/1 var(--pf-font-heading);color:var(--pf-color-brand)}
+.cards p{color:var(--pf-color-muted);font-size:1rem}
