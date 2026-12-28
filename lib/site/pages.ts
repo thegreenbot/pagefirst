@@ -9,6 +9,8 @@ import { annotateChanged } from "@/lib/service/changes";
 import { contentToken, providerFor } from "@/lib/service/provider";
 import type { PageSummary } from "@/lib/page/types";
 import { buildPageTree, type FolderMap, type TreeNode } from "./page-tree";
+import type { ProviderId } from "@/lib/content/provider";
+import { listMemorySitePages, memorySitePagesEnabled } from "./memory-pages";
 import { readRootFolder, siteDisplayName } from "./root-folder";
 
 export type SitePages = {
@@ -34,6 +36,10 @@ function statusOf(error: unknown): number | null {
 
 async function publishedIds(siteId: string, provider: string): Promise<Set<string>> {
   const published = new Set<string>();
+  if (memorySitePagesEnabled()) {
+    for (const row of listMemorySitePages(siteId, provider as ProviderId)) published.add(row.fileId);
+    return published;
+  }
   if (!databaseConfigured()) return published;
   const rows = await query<{ file_id: string }>("SELECT file_id FROM site_pages WHERE site_id = $1 AND provider = $2", [siteId, provider]);
   for (const row of rows) published.add(row.file_id);
@@ -42,6 +48,14 @@ async function publishedIds(siteId: string, provider: string): Promise<Set<strin
 
 /** Published rows for an unbound site, so existing live pages stay visible (#439). */
 async function publishedSummaries(siteId: string, provider: string): Promise<PageSummary[]> {
+  if (memorySitePagesEnabled()) {
+    return listMemorySitePages(siteId, provider as ProviderId).map((row) => ({
+      fileId: row.fileId,
+      path: row.path,
+      title: row.path === "index" ? "Home" : row.path,
+      revisionId: row.revisionId ?? "",
+    }));
+  }
   if (!databaseConfigured()) return [];
   const rows = await query<{ file_id: string; path: string }>(
     "SELECT file_id, path FROM site_pages WHERE site_id = $1 AND provider = $2 ORDER BY published_at DESC, file_id",

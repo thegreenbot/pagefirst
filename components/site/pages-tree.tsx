@@ -144,6 +144,12 @@ export function PagesTree({ current, compact = false, siteId, workspace = false 
     };
   }, [reload, pagesUrl]);
 
+  useEffect(() => {
+    const onChanged = () => setReload((n) => n + 1);
+    window.addEventListener("pagefirst:pages-changed", onChanged);
+    return () => window.removeEventListener("pagefirst:pages-changed", onChanged);
+  }, []);
+
   const folders = useMemo(() => (data ? folderChoices(data.tree) : []), [data]);
   const shown = useMemo(() => (data ? filterPageTree(data.tree, search) : []), [data, search]);
 
