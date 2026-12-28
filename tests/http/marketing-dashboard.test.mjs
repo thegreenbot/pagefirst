@@ -89,9 +89,12 @@ describe("marketing site dashboard visibility (#391)", { skip: dbUrl ? false : "
       }),
       "expected live site URL https://pagefirst.io/ on /library",
     );
-    assert.ok(libraryHtml.includes("/edit/docMkt001?site=1"), "expected editor link on /library");
+    assert.ok(libraryHtml.includes("/edit/docMkt001?siteId=site_pagefirst"), "expected editor link on /library");
+    assert.equal(libraryHtml.includes("dashboard-page-actions"), false, "global Pages bar is gone");
 
-    const editor = await fetch(`${app.base}/edit/docMkt001?site=1`, { headers: { cookie } });
+    const editor = await fetch(`${app.base}/edit/docMkt001?siteId=site_pagefirst`, { headers: { cookie } });
     assert.equal(editor.status, 200);
+    const editorHtml = await editor.text();
+    assert.ok(editorHtml.includes("pagefirst.io (marketing)"), "editor shows the active site name");
   });
 });

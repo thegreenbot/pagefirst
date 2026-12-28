@@ -1,7 +1,9 @@
 import { query } from "@/lib/db/client";
-import { resolveDashboardLayout, type DashboardLayout } from "./layout";
+import { devMockMemory } from "@/lib/dev/memory";
+import { defaultDashboardLayout, resolveDashboardLayout, type DashboardLayout } from "./layout";
 
 export async function readDashboardLayout(sub: string): Promise<DashboardLayout> {
+  if (devMockMemory()) return defaultDashboardLayout();
   const [row] = await query<{ dashboard_layout: unknown }>("SELECT dashboard_layout FROM users WHERE sub = $1", [sub]);
   return resolveDashboardLayout(row?.dashboard_layout);
 }

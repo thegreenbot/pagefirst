@@ -1,17 +1,17 @@
 import { NextResponse } from "next/server";
 import { databaseConfigured } from "@/lib/db/client";
-import { DEV_MOCK_SITE_ID, DEV_MOCK_SUB } from "@/lib/dev/identity";
-import { MARKETING_SITE_ID } from "@/lib/marketing/site";
+import { DEV_MOCK_SUB } from "@/lib/dev/identity";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { callerKey, checkRateLimit, requireGoogleWriter, tooManyRequests } from "@/lib/guard";
 import { readTextCapped } from "@/lib/http/body";
 import { canAccessSite, type Role } from "@/lib/tenant/orgs";
 import { PlanError } from "@/lib/tenant/plans";
+import { isDevMockSiteId } from "@/lib/dev/sites";
+import { isSiteId } from "./ids";
 import { ConfigError, siteForOwner } from "./theme-config";
 
 const MAX_BODY = 512 * 1024;
 
-const SITE_ID = /^[\w-]{1,64}$/;
 
 /** Explicit site from `?siteId=` or `X-Pagefirst-Site`. Query wins when both are set. */
 export function requestedSiteId(request: Request): string | null {
@@ -48,14 +48,12 @@ export async function requireSite(
   if (memory) {
     const siteId = await siteForOwner(writer.sub);
     if (!requested) return { ok: true, siteId, sub: writer.sub };
-    if (requested !== siteId && requested !== MARKETING_SITE_ID && requested !== DEV_MOCK_SITE_ID) {
-      return { ok: false, response: NextResponse.json({ error: "Site not found" }, { status: 404 }) };
-    }
+    if (!isDevMockSiteId(requested)) return { ok: false, response: NextResponse.json({ error: "Site not found" }, { status: 404 }) };
     return { ok: true, siteId: requested, sub: writer.sub };
   }
   if (!requested) return { ok: true, siteId: await siteForOwner(writer.sub), sub: writer.sub };
   // A site the caller can't use looks the same as one that doesn't exist.
-  if (!SITE_ID.test(requested) || !(await canAccessSite(writer.sub, requested, "viewer"))) {
+  if (!isSiteId(requested) || !(await canAccessSite(writer.sub, requested, "viewer"))) {
     return { ok: false, response: NextResponse.json({ error: "Site not found" }, { status: 404 }) };
   }
   if (!(await canAccessSite(writer.sub, requested, minimum))) {

@@ -29,8 +29,10 @@ export function SiteBar({
   commit,
   publish,
   onSettings,
+  siteName,
 }: {
   navigation: AppNavigation;
+  siteName?: string;
   title: string;
   pagesOpen: boolean;
   onTogglePages: () => void;
@@ -56,6 +58,11 @@ export function SiteBar({
           </button>
         ) : null}
         <Link href={navigation.homeHref} prefetch={false} className={`${ghost} max-sm:hidden`}>My sites</Link>
+        {siteName ? (
+          <p className="max-w-[40%] truncate rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-white" title={`Editing ${siteName}`} data-active-site={siteName}>
+            {siteName}
+          </p>
+        ) : null}
         <p className="hidden min-w-0 flex-1 truncate text-sm text-white/70 sm:block" title={title}>{title}</p>
         <span className="flex-1 sm:hidden" />
         <p role="status" aria-live="polite" className="sr-only max-w-[40%] truncate text-sm text-white/90 sm:not-sr-only">{status}</p>

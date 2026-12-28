@@ -82,3 +82,8 @@ export function folderChoices(tree: readonly TreeNode[], prefix = ""): { id: str
     node.type === "folder" ? [{ id: node.id, name: `${prefix}${node.name}` }, ...folderChoices(node.children, `${prefix}${node.name} / `)] : [],
   );
 }
+
+/** Pages in tree order, for the editor switcher. */
+export function pagesInTree(tree: readonly TreeNode[]): { fileId: string; title: string; path: string }[] {
+  return tree.flatMap((node) => (node.type === "page" ? [{ fileId: node.fileId, title: node.title, path: node.path }] : pagesInTree(node.children)));
+}

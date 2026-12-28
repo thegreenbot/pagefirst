@@ -51,11 +51,17 @@ describe("publishing to an organization site (#45)", { skip: url ? false : "set 
     assert.equal(ctx.siteId, undefined);
   });
 
-  test("an editor may select the organization's site; a viewer is refused; a stranger sees nothing", async () => {
+  test("an editor may select the organization's site; a viewer may read it; a stranger sees nothing", async () => {
     const editor = ctxFor("editor");
     await applySiteHeader(editor, withHeader(orgSite));
     assert.equal(editor.siteId, orgSite);
-    await assert.rejects(applySiteHeader(ctxFor("viewer"), withHeader(orgSite)), code("forbidden"));
+    const viewer = ctxFor("viewer");
+    await applySiteHeader(viewer, withHeader(orgSite));
+    assert.equal(viewer.siteId, orgSite);
+    await assert.rejects(
+      applySiteHeader(ctxFor("viewer"), new Request("http://x/", { method: "POST", headers: { "X-Pagefirst-Site": orgSite } })),
+      code("forbidden"),
+    );
     await assert.rejects(applySiteHeader(ctxFor("stranger"), withHeader(orgSite)), code("not_found"));
     await assert.rejects(applySiteHeader(ctxFor("editor"), withHeader("../etc")), code("not_found"));
     await assert.rejects(applySiteHeader(ctxFor(null), withHeader(orgSite)), code("not_found"));

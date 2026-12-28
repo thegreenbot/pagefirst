@@ -21,10 +21,11 @@ test("dev-mock signs in implicitly and lists the seed library", async ({ page })
   // On one origin (local / preview) the library is `/library`; `/` is marketing (#301).
   await page.goto("/library");
   await expect(page.getByRole("status").filter({ hasText: "Local mock" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Pages" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await expect(page.getByText("These are sample pages.")).toHaveCount(0);
-  await expect(page.locator('a[href="/edit/default-about?site=1"]')).toBeVisible();
-  await expect(page.locator('a[href="/edit/seed-columns-layout?site=1"]')).toBeVisible();
+  await expect(page.getByRole("article", { name: "Personal site" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Studio" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "All pages in Personal site" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Dev panel" })).toBeVisible();
 });
 

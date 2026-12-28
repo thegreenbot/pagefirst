@@ -26,7 +26,13 @@ export async function POST(request: Request, context: { params: Promise<{ fileId
   const { fileId } = await context.params;
   if (!isSafeId(fileId)) return NextResponse.json({ error: "Invalid id" }, { status: 400 });
 
-  const ctx = await sessionContext(request, session);
+  let ctx;
+  try {
+    ctx = await sessionContext(request, session);
+  } catch (error) {
+    if (error instanceof ServiceError) return NextResponse.json({ error: error.message }, { status: error.status });
+    throw error;
+  }
   const limit = await checkRateLimit("import", callerKey(ctx.source.accessToken, request, ctx.actor.sub), IMPORT_LIMIT);
   if (!limit.ok) {
     await auditRequest(request, { event: "request.denied", outcome: "denied", fileId, status: 429, errorCode: "rate_limited:import" });

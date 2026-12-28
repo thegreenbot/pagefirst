@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { editorHomeHref } from "@/lib/http/request-surface";
 import { getEditorSession, safeReturnPath } from "@/lib/session";
-import { siteForOwner } from "@/lib/site/theme-config";
+import { dashboardSites } from "@/lib/dashboard/data";
 
 export const dynamic = "force-dynamic";
 
@@ -21,5 +21,7 @@ export default async function SitePagesRedirect({
   }
   if (requested && /^[\w-]{1,64}$/.test(requested)) redirect(`/sites/${encodeURIComponent(requested)}/pages`);
   if (!session.sub) redirect(homeHref);
-  redirect(`/sites/${encodeURIComponent(await siteForOwner(session.sub))}/pages`);
+  const sites = await dashboardSites(session.sub).catch(() => []);
+  if (sites.length === 1) redirect(`/sites/${encodeURIComponent(sites[0]!.id)}/pages`);
+  redirect(homeHref);
 }

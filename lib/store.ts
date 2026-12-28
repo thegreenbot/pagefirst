@@ -43,8 +43,10 @@ export async function getPage(fileId: string, session?: EditorSession): Promise<
   return service.getPage(await sessionContext(undefined, session), fileId);
 }
 
-export async function createPage(title: string, session?: EditorSession): Promise<PagePayload> {
-  return service.createPage(await sessionContext(undefined, session), title);
+export async function createPage(title: string, session?: EditorSession, siteId?: string): Promise<PagePayload> {
+  const ctx = await sessionContext(undefined, session);
+  if (siteId) ctx.siteId = siteId;
+  return service.createPage(ctx, title);
 }
 
 export async function commitPage(fileId: string, baseRevisionId: string, ops: Op[], ctx: ServiceContext): Promise<CommitResult> {

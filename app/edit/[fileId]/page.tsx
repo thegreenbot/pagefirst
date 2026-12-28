@@ -4,33 +4,46 @@ import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { AppHeader, getAppNavigation } from "@/components/app-header";
 import { PageEditor } from "@/components/editor/page-editor";
+import { databaseConfigured } from "@/lib/db/client";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { DEV_TEMPLATE_COOKIE, DEV_THEME_COOKIE, devThemeSeed, resolveDevTheme } from "@/lib/dev/themes";
 import { isSafeId } from "@/lib/page/types";
 import { ServiceError } from "@/lib/service/context";
-import { getPage, listPages } from "@/lib/store";
+import { getPage, listPages, sessionContext } from "@/lib/store";
 import type { PagePayload } from "@/lib/page/types";
-import { availableThemes, renderContextFor, siteForOwner } from "@/lib/site/theme-config";
+import { availableThemes, renderContextFor } from "@/lib/site/theme-config";
 import { editorHomeHref } from "@/lib/http/request-surface";
 import { getEditorSession, safeReturnPath } from "@/lib/session";
+import { resolveEditorSite } from "@/lib/site/editor-site";
+import { editorHref, isSiteId } from "@/lib/site/ids";
+import { pagesInTree } from "@/lib/site/page-tree";
+import { sitePages } from "@/lib/site/pages";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
+
+function firstQuery(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
 
 export default async function EditPage({
   params,
   searchParams,
 }: {
   params: Promise<{ fileId: string }>;
-  searchParams: Promise<{ settings?: string | string[]; site?: string | string[] }>;
+  searchParams: Promise<{ settings?: string | string[]; site?: string | string[]; siteId?: string | string[] }>;
 }) {
   const [{ fileId }, query] = await Promise.all([params, searchParams]);
-  const siteFlag = Array.isArray(query.site) ? query.site[0] : query.site;
+  const siteFlag = firstQuery(query.site);
+  const requestedSite = firstQuery(query.siteId)?.trim() || null;
   const session = await getEditorSession();
   const homeHref = await editorHomeHref();
   if (!session) {
-    const returnTo = safeReturnPath(`/edit/${fileId}${siteFlag === "1" ? "?site=1" : ""}`);
+    const next = requestedSite && isSiteId(requestedSite)
+      ? editorHref(fileId, requestedSite)
+      : `/edit/${fileId}${siteFlag === "1" ? "?site=1" : ""}`;
+    const returnTo = safeReturnPath(next);
     redirect(returnTo ? `${homeHref}?${new URLSearchParams({ return: returnTo })}` : homeHref);
   }
   if (!isSafeId(fileId)) notFound();
@@ -43,15 +56,27 @@ export default async function EditPage({
     throw error;
   }
   if (!payload) return <CannotOpen code="not_found" detail="Page not found" />;
+  // Sample pages have no site. A leftover `?siteId=sample` from the pages tree must still open.
+  if (!payload.sample && requestedSite && !isSiteId(requestedSite)) notFound();
   // The preview frame inherits this page's CSP, so its bridge script needs this request's nonce.
   const nonce = (await headers()).get("x-nonce") ?? "";
   // The site's locked theme and stored presentation (#56); sample pages use the default theme.
   const sub = session.sub;
-  const [context, library] = await Promise.all([
-    renderContextFor(sub, fileId),
-    siteFlag === "1" ? listPages(session).catch(() => null) : Promise.resolve(null),
+  const resolved = payload.sample ? null : await resolveEditorSite(sub, fileId, requestedSite);
+  if (!payload.sample && requestedSite && !resolved) notFound();
+  if (!requestedSite && resolved && (siteFlag === "1" || siteFlag === undefined)) {
+    const extra = firstQuery(query.settings) === "site" ? { settings: "site" } : undefined;
+    redirect(editorHref(fileId, resolved.siteId, extra));
+  }
+  const siteId = resolved?.siteId;
+  const siteName = resolved?.siteName;
+  const [context, tree, sampleLibrary] = await Promise.all([
+    renderContextFor(sub, fileId, siteId),
+    siteId && (databaseConfigured() || devMockEnabled())
+      ? sitePages(await sessionContext(undefined, session), siteId, { libraryWhenUnbound: true }).catch(() => null)
+      : Promise.resolve(null),
+    payload.sample ? listPages(session).catch(() => null) : Promise.resolve(null),
   ]);
-  const siteId = sub ? await siteForOwner(sub) : undefined;
   const themes = context.config ? await availableThemes(siteId) : [];
   // Disk themes for the preview only (#266). Publish still uses the locked package.
   const devMock = devMockEnabled();
@@ -61,16 +86,21 @@ export default async function EditPage({
     : null;
   const drift = payload.changedInDoc;
   const navigation = await getAppNavigation({ sessionSub: sub, signedIn: !payload.sample });
-  const openSettings = Boolean(context.config) && query.settings === "site";
-  const sitePages = library?.sample === payload.sample ? library.pages.map(({ fileId: id, title, path }) => ({ fileId: id, title, path })) : undefined;
+  const openSettings = Boolean(context.config) && firstQuery(query.settings) === "site";
+  const switcherPages = payload.sample
+    ? sampleLibrary?.pages.map(({ fileId: id, title, path }) => ({ fileId: id, title, path }))
+    : tree && !tree.sample
+      ? pagesInTree(tree.tree)
+      : undefined;
   return (
     <>
       <PageEditor
         key={payload.page.fileId}
         initial={payload.page}
         sample={payload.sample}
-        sitePages={sitePages}
+        sitePages={switcherPages}
         siteId={siteId}
+        siteName={siteName}
         theme={devTheme?.theme ?? context.theme}
         devMock={devMock}
         devSnapshot={devTheme ? devThemeSeed(devTheme) : null}
