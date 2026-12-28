@@ -43,3 +43,24 @@ test("a hidden insert plus stays out of the way until it is near or focused", ()
   assert.match(html, /pointer-events-none/);
   assert.doesNotMatch(html, /pointer-coarse:pointer-events-auto/);
 });
+
+test("a Columns cell plus stays visible and keeps the large hit box", () => {
+  const cellSlot: InsertionSlot = {
+    key: "cols:0:0:1",
+    sectionId: "s1",
+    index: 1,
+    y: 90,
+    left: 10,
+    right: 100,
+    label: "Add at the end of column 1 of 2 of Columns block",
+    cell: { blockId: "cols", row: 0, col: 0 },
+  };
+  const html = renderToStaticMarkup(
+    createElement(InsertionLayer, { slots: [cellSlot], nearKey: null, onInsert: () => undefined }),
+  );
+  assert.match(html, /aria-label="Add at the end of column 1 of 2 of Columns block"/);
+  assert.match(html, /h-10 w-10/);
+  assert.match(html, /pointer-coarse:h-11/);
+  assert.match(html, /opacity-100/);
+  assert.doesNotMatch(html, /opacity-0/);
+});

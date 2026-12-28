@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { InsertionSlot } from "@/lib/editor/insertion-slots";
 import { INSERT_MENU_OFFSET } from "@/lib/editor/insertion-hit";
 
-export type InsertKind = "text" | "hero" | "columns" | "cards" | "image";
+export type InsertKind = "text" | "heading" | "list" | "hero" | "columns" | "cards" | "image";
 
 const workspaceChoices: { kind: InsertKind; label: string; icon: string }[] = [
   { kind: "text", label: "Text", icon: "T" },
@@ -14,9 +14,21 @@ const workspaceChoices: { kind: InsertKind; label: string; icon: string }[] = [
   { kind: "image", label: "Image", icon: "▧" },
 ];
 
+/** Cell menus stay on Prose: blocks cannot nest inside a Columns cell. */
+const cellChoices: { kind: InsertKind; label: string; icon: string }[] = [
+  { kind: "text", label: "Text", icon: "T" },
+  { kind: "heading", label: "Heading", icon: "H" },
+  { kind: "list", label: "List", icon: "•" },
+  { kind: "image", label: "Image", icon: "▧" },
+];
+
 /** Image is offered in the workspace and the sandbox alike (#353). */
 export function insertChoices() {
   return workspaceChoices;
+}
+
+export function cellInsertChoices() {
+  return cellChoices;
 }
 
 /**
@@ -74,7 +86,7 @@ export function InsertionLayer({
     <div className="pointer-events-none absolute inset-0 z-10">
       {slots.map((slot) => {
         const active = slot.key === openKey;
-        const revealed = active || slot.key === nearKey;
+        const revealed = active || slot.key === nearKey || Boolean(slot.cell);
         return (
           <div
             key={slot.key}
@@ -118,7 +130,7 @@ export function InsertionLayer({
           <div
             ref={menuRef}
             role="menu"
-            aria-label="Insert a block"
+            aria-label={open.cell ? "Insert into column" : "Insert a block"}
             onKeyDown={onMenuKey}
             className="pointer-events-auto fixed inset-x-0 bottom-0 z-50 grid gap-1 rounded-t-lg border border-rule bg-paper p-3 pb-6 shadow-lg sm:absolute sm:inset-x-auto sm:bottom-auto sm:left-[max(0.5rem,calc(var(--pf-cx)-6rem))] sm:top-[calc(var(--pf-y)+var(--pf-menu-offset))] sm:w-48 sm:rounded-md sm:p-1.5"
             style={
@@ -129,7 +141,7 @@ export function InsertionLayer({
               } as React.CSSProperties
             }
           >
-            {insertChoices().map((choice) => (
+            {(open.cell ? cellInsertChoices() : insertChoices()).map((choice) => (
               <button
                 key={choice.kind}
                 type="button"

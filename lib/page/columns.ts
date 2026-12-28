@@ -144,6 +144,8 @@ export function moveInOrder(order: readonly number[], from: number, to: number):
 export function columnsLayoutCss(optionLists: readonly (readonly string[])[]): string {
   const seen = new Set<string>();
   let css = "";
+  // Grid items default to min-width:auto, so a wide image can blow out a column. Keep cells shrinkable.
+  if (optionLists.length > 0) css += `.columns>div{min-width:0}.columns img,.columns picture{max-width:100%;height:auto}`;
   // Equal columns write no width token, so they would take their layout only from the theme's
   // block CSS. A site locked to an older theme package may not have that rule: state it here.
   if (optionLists.some((options) => !options.some((option) => option.startsWith("cols-")))) {

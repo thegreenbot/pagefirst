@@ -225,6 +225,21 @@ function op(value: unknown, path: string): Op {
         index: index(raw.index, at("index")),
         node: prose(raw.node, at("node")),
       };
+    case "insertCellProse": {
+      onlyKeys(raw, path, ["op", "blockId", "row", "col", "index", "node"]);
+      const row = index(raw.row, at("row"));
+      const col = index(raw.col, at("col"));
+      if (row >= LIMITS.maxRows) throw new Invalid(at("row"), `must be a whole number from 0 to ${LIMITS.maxRows - 1}`);
+      if (col >= LIMITS.maxCellsPerRow) throw new Invalid(at("col"), `must be a whole number from 0 to ${LIMITS.maxCellsPerRow - 1}`);
+      return {
+        op: "insertCellProse",
+        blockId: id(raw.blockId, at("blockId")),
+        row,
+        col,
+        index: index(raw.index, at("index")),
+        node: prose(raw.node, at("node")),
+      };
+    }
     case "insertSection":
       onlyKeys(raw, path, ["op", "index", "id"]);
       return {

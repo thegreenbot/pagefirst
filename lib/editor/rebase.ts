@@ -17,6 +17,8 @@ export function unitsOfOp(op: Op): string[] {
     case "removeNode":
     case "moveNode":
       return [`node:${op.nodeId}`];
+    case "insertCellProse":
+      return [`node:${op.blockId}`];
     default:
       return [];
   }
