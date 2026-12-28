@@ -45,6 +45,15 @@ export type DashboardSite = {
 function mockDashboardSites(): DashboardSite[] {
   return [
     {
+      id: MARKETING_SITE_ID,
+      name: "pagefirst.io (marketing)",
+      role: "owner",
+      pageCount: 0,
+      pages: [],
+      publishedUrl: "https://pagefirst.io/",
+      settingsPath: "/sites/site_pagefirst/pages",
+    },
+    {
       id: DEV_MOCK_SITE_ID,
       name: "Personal site",
       role: "owner",

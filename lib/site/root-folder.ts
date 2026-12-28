@@ -1,7 +1,7 @@
 import { databaseConfigured, query } from "@/lib/db/client";
 import { isProviderFolderId } from "@/lib/content/ids";
 import { GOOGLE_PROVIDER } from "@/lib/content/provider";
-import { DEV_MOCK_SITE_ID, DEV_MOCK_STUDIO_SITE_ID } from "@/lib/dev/identity";
+import { DEV_MOCK_MARKETING_FOLDER_ID, DEV_MOCK_SITE_ID, DEV_MOCK_STUDIO_SITE_ID } from "@/lib/dev/identity";
 import { isDevMockSiteId } from "@/lib/dev/sites";
 import { devMockMemory } from "@/lib/dev/memory";
 import { FOLDER_ID, FOLDER_MIME, type DriveFileMeta } from "@/lib/google/docs";
@@ -63,6 +63,9 @@ export async function siteDisplayName(siteId: string): Promise<string> {
 export async function readRootFolder(siteId: string): Promise<SiteRootFolder> {
   if (devMockMemory() || !databaseConfigured()) {
     const row = memoryRoots().get(siteId);
+    if (!row && siteId === MARKETING_SITE_ID) {
+      return { siteId, folderId: DEV_MOCK_MARKETING_FOLDER_ID, folderName: "pagefirst.io" };
+    }
     return { siteId, folderId: row?.folderId ?? null, folderName: row?.folderName ?? null };
   }
   const rows = await query<{ drive_root_folder_id: string | null; drive_root_folder_name: string | null }>(

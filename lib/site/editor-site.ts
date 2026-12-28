@@ -1,5 +1,5 @@
 import { databaseConfigured, query } from "@/lib/db/client";
-import { DEV_MOCK_SITE_ID, DEV_MOCK_STUDIO_SITE_ID, DEV_MOCK_SUB } from "@/lib/dev/identity";
+import { mockSiteIdsFor } from "@/lib/dev/sites";
 import { devMockMemory } from "@/lib/dev/memory";
 import { canAccessSite } from "@/lib/tenant/orgs";
 import { isSiteId } from "./ids";
@@ -8,13 +8,8 @@ import { siteForOwner } from "./theme-config";
 
 export type EditorSite = { siteId: string; siteName: string };
 
-function mockSitesFor(sub: string): string[] {
-  if (sub !== DEV_MOCK_SUB) return [];
-  return [DEV_MOCK_SITE_ID, DEV_MOCK_STUDIO_SITE_ID];
-}
-
 async function accessibleSiteIds(sub: string): Promise<string[]> {
-  if (devMockMemory()) return mockSitesFor(sub);
+  if (devMockMemory()) return mockSiteIdsFor(sub);
   if (!databaseConfigured()) return [];
   const rows = await query<{ id: string }>(
     `SELECT s.id
@@ -83,7 +78,7 @@ export async function resolveEditorSite(
 }
 
 export async function canEditSite(sub: string, siteId: string): Promise<boolean> {
-  if (devMockMemory()) return mockSitesFor(sub).includes(siteId);
+  if (devMockMemory()) return mockSiteIdsFor(sub).includes(siteId);
   if (!databaseConfigured()) return false;
   return canAccessSite(sub, siteId, "editor");
 }

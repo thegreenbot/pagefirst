@@ -1,6 +1,7 @@
 /**
- * Marketing site pages as Page First documents. These are the source of truth
- * for the published snapshot; React marketing components are not.
+ * Marketing site pages as Page First documents. These seed `/`, `/pricing` and
+ * `/docs` into Google Docs (#355) and remain the fallback snapshot for a fresh
+ * environment with no `site_pages` rows. `/privacy` and `/terms` stay Next.js.
  */
 
 import { prose, section, page, block, cell } from "@/lib/dev/seed/helpers";

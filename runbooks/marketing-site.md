@@ -22,4 +22,11 @@ An owner who already had a personal site keeps its pages published, but the app 
 
 ## After binding
 
-Stop running `publishMarketingSite()`: it would overwrite pages edited in the app with the code seeds. `/privacy` and `/terms` remain Next pages.
+Bind a Google Drive folder on `/sites/site_pagefirst/pages`, then seed `/`, `/pricing` and `/docs` into that folder:
+
+```
+POST /api/admin/marketing-seed
+{}
+```
+
+The marketing site owner runs this once, signed in, with a live `drive.file` token. The call is idempotent per path. After `site_pages` rows exist, `publishMarketingSite()` still writes `hosts/` records but skips any path that already has a Drive-backed row, so deploys do not overwrite live edits. `/privacy` and `/terms` remain Next pages.

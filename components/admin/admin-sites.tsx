@@ -32,6 +32,7 @@ export function AdminSites() {
   const [blockReason, setBlockReason] = useState("");
   const [unblockingId, setUnblockingId] = useState<string | null>(null);
   const [confirmBindMarketing, setConfirmBindMarketing] = useState(false);
+  const [seedMessage, setSeedMessage] = useState("");
 
   const load = useCallback(async () => {
     setError("");
@@ -80,6 +81,26 @@ export function AdminSites() {
     }
     setConfirmBindMarketing(false);
     setMessage("Bound pagefirst.io (marketing) to your account.");
+    await load();
+  }
+
+  async function seedMarketing() {
+    setBusy(true);
+    setSeedMessage("");
+    setError("");
+    const response = await fetch("/api/admin/marketing-seed", {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    setBusy(false);
+    if (!response.ok) {
+      setError(body.error ?? "Could not seed pagefirst.io into Google Docs.");
+      return;
+    }
+    setSeedMessage("Seeded /, /pricing and /docs into Google Docs.");
     await load();
   }
 
@@ -161,6 +182,24 @@ export function AdminSites() {
               </button>
             )}
           </div>
+        </div>
+      ) : null}
+
+      {data && !data.marketingSiteUnowned ? (
+        <div className="mt-6 border border-rule bg-paper-2 px-4 py-3 text-sm text-ink">
+          <p className="font-medium">Seed pagefirst.io into Google Docs</p>
+          <p className="mt-1 text-ink-soft">
+            Copies `/`, `/pricing` and `/docs` into the marketing site&apos;s bound Drive folder so live edits are not overwritten on deploy. `/privacy` and `/terms` stay on Next.js. The marketing site owner must be signed in, and the site must have a Drive folder.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button type="button" disabled={busy} onClick={() => void seedMarketing()} className={buttonClass}>
+              Seed marketing pages
+            </button>
+            <a href="/sites/site_pagefirst/pages" className="text-sm text-ink underline">
+              Open marketing pages
+            </a>
+          </div>
+          {seedMessage ? <p role="status" className="mt-2">{seedMessage}</p> : null}
         </div>
       ) : null}
 
