@@ -1,1 +1,7 @@
-.hero{display:flex;flex-direction:column}
+.hero p>a:only-child{background:var(--pf-color-brand);color:var(--pf-color-paper)}
+.hero{display:flex;flex-wrap:wrap;gap:3rem;align-items:center;padding:4rem 0}
+.hero>div:first-child{flex:3 1 28rem;min-width:0}
+.hero>div:nth-child(2){flex:2 1 18rem;min-width:0}
+.hero>div:first-child p{font-size:1.25rem;color:var(--pf-color-muted)}
+.hero p:first-child:has(+h1){font:600 .8125rem/1.4 var(--pf-font-body);letter-spacing:.14em;text-transform:uppercase;color:var(--pf-color-brand)}
+.hero img{border-radius:6px}

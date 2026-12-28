@@ -2,13 +2,13 @@
   "themes": {
     "default": {
       "repository": "thegreenbot/pagefirst-theme-default",
-      "commit": "dee38416d098e1cb0979abf0983d850411cbbec1",
-      "integrity": "sha256-on80vQ4tw/ERSTUY308i1d/rPRNshHyCgL0NHqrZuvk="
+      "commit": "902d1e073028a3d9e50f3ce0e36178770ca26c5f",
+      "integrity": "sha256-6DxkjEMwY2LWizKCTnMI16dFx+QtKGqnM7Dp/fnXsEI="
     },
     "editorial": {
       "repository": "thegreenbot/pagefirst-theme-editorial",
-      "commit": "e70a31fddb2fad8358e4c06571db2f7632cb674e",
-      "integrity": "sha256-m+AE+VlRbOCDw/E2HVLx4As5OhUAUYMI7U2HUVkYR0w="
+      "commit": "f0e18602263cd491d6148b2984c56109c857743b",
+      "integrity": "sha256-9QNWQ/ZwWbUHUaJ3hsNKiIyZvZiFNSsh7jZW7gkb9+Q="
     }
   }
 }

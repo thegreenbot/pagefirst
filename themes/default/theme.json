@@ -3,7 +3,7 @@
   "name": "@pagefirst/default",
   "version": "1.0.0",
   "engine": 1,
-  "description": "The first-party default theme. Plain, fast, and close to the EDS markup.",
+  "description": "The first-party default theme (Field Notes): warm paper and ink, a serif display face, numbered cards, callouts and a full-width dark band.",
   "templates": {
     "page": {
       "label": "Page"
