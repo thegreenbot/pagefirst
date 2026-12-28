@@ -218,3 +218,37 @@ test("inserts, clamps, and removes nested prose or the only section", () => {
   assert.deepEqual(cleared.sections[0].children, []);
   assert.equal(only.sections[0].children.length, 2);
 });
+
+test("insertCellProse adds prose inside a columns cell and clamps the index", () => {
+  const page = aboutFixture();
+  const columns = blockAt(page, 2, 0);
+  const image: Prose = { kind: "prose", id: "cell-img", tag: "img", image: { driveFileId: "m_abcd1234", alt: "Left" } };
+  const heading: Prose = { kind: "prose", id: "cell-h", tag: "h3", text: "Caption" };
+  const next = applyOps(page, [
+    { op: "insertCellProse", blockId: columns.id, row: 0, col: 0, index: 0, node: image },
+    { op: "insertCellProse", blockId: columns.id, row: 0, col: 0, index: 99, node: heading },
+  ]);
+  const left = blockAt(next, 2, 0).rows[0]![0]!.children;
+  assert.equal(left[0]!.id, "cell-img");
+  assert.equal(left[left.length - 1]!.text, "Caption");
+  assert.equal(blockAt(page, 2, 0).rows[0]![0]!.children[0]!.id, columns.rows[0]![0]!.children[0]!.id);
+  image.image!.alt = "changed";
+  assert.equal(left[0]!.image?.alt, "Left");
+});
+
+test("insertCellProse fills an empty cell and rejects a missing cell", () => {
+  const page = aboutFixture();
+  const columns = blockAt(page, 2, 0);
+  columns.rows[0]![1]!.children = [];
+  const filled = applyOps(page, [
+    { op: "insertCellProse", blockId: columns.id, row: 0, col: 1, index: 0, node: { kind: "prose", id: "fresh", tag: "p", text: "Now filled" } },
+  ]);
+  assert.deepEqual(
+    blockAt(filled, 2, 0).rows[0]![1]!.children.map((item) => item.text),
+    ["Now filled"],
+  );
+  assert.throws(
+    () => applyOps(page, [{ op: "insertCellProse", blockId: columns.id, row: 3, col: 0, index: 0, node: { kind: "prose", id: "x", tag: "p", text: "x" } }]),
+    { message: `Unknown cell ${columns.id}[3][0]` },
+  );
+});

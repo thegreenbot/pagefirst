@@ -93,6 +93,27 @@ describe("renderPage with the default theme", () => {
     assert.ok(html.includes('<img src="/api/media/sample-studio" alt="Studio"'));
   });
 
+  test("images and mixed prose inside columns cells render in edit and publish", () => {
+    const page = aboutFixture();
+    const columns = page.sections[2]!.children[0]!;
+    assert.equal(columns.kind, "block");
+    if (columns.kind !== "block") return;
+    columns.rows[0]![0]!.children = [
+      { kind: "prose", id: "img-left", tag: "img", image: { driveFileId: "sample-studio", alt: "Studio" } },
+    ];
+    columns.rows[0]![1]!.children = [
+      { kind: "prose", id: "h-right", tag: "h3", text: "Right" },
+      { kind: "prose", id: "p-right", tag: "p", text: "Copy beside the picture." },
+    ];
+    const edited = renderPage(page, theme, { mode: "edit" }).html;
+    const published = renderPage(page, theme, { mode: "publish" }).html;
+    assert.ok(edited.includes('<img src="/api/media/sample-studio" alt="Studio"'));
+    assert.ok(edited.includes('data-pf-id="img-left"'));
+    assert.ok(published.includes('<img src="/api/media/sample-studio" alt="Studio"'));
+    assert.ok(published.includes("<h3>Right</h3>"));
+    assert.match(published, /\.columns>div\{min-width:0\}/);
+  });
+
   test("ships CSS only for the blocks on the page", () => {
     const { html } = renderPage(aboutFixture(), theme);
     assert.match(html, /\.hero\{/);

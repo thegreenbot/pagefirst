@@ -4,7 +4,7 @@ import type { Block, DocsDocument, DocsStructuralElement, Op, Prose } from "@/li
 import { markRequests } from "./commit";
 
 /**
- * Live commit of inserted nodes (insertProse, insertBlock). Pure: each builder
+ * Live commit of inserted nodes (insertProse, insertCellProse, insertBlock). Pure: each builder
  * takes the Doc as Google last returned it and returns Docs requests.
  *
  * Insertion works from the Doc's top-level paragraphs. New paragraphs go in front
@@ -241,6 +241,160 @@ export function insertProseRequests(
     ...nameRequests(op.node.id, at, plans),
     ...(op.node.tag === "ul" || op.node.tag === "ol" ? [] : markRequests(at, plans[0]!.text, op.node.marks)),
   ];
+}
+
+/** The table a block's named range covers. */
+export function blockTable(doc: DocsDocument, blockId: string): DocsStructuralElement {
+  const { start, end } = nodeBounds(doc, blockId);
+  const table = (doc.body?.content ?? []).find((el) => el.table && el.startIndex === start)
+    ?? (doc.body?.content ?? []).find(
+      (el) => el.table && el.startIndex != null && el.endIndex != null && start >= el.startIndex && end <= el.endIndex,
+    );
+  if (!table?.table) throw new Error(`Live commit could not find the table for ${blockId}`);
+  return table;
+}
+
+/** Content of one body cell. Row 0 of the table is the block label, so body row `row` is table row `row + 1`. */
+export function cellContent(doc: DocsDocument, blockId: string, row: number, col: number): DocsStructuralElement[] {
+  const table = blockTable(doc, blockId);
+  const content = table.table?.rows?.[row + 1]?.tableCells?.[col]?.content;
+  if (!content?.length) throw new Error(`Live commit could not find cell ${blockId}[${row}][${col}]`);
+  return content;
+}
+
+function cellIsBlank(content: DocsStructuralElement[]): boolean {
+  return content.every((el) => {
+    if (!el.paragraph) return true;
+    if (el.paragraph.bullet) return false;
+    if (el.paragraph.elements?.some((part) => part.inlineObjectElement)) return false;
+    const text = (el.paragraph.elements ?? []).map((part) => part.textRun?.content ?? "").join("");
+    return text.replace(/\n/g, "").length === 0;
+  });
+}
+
+function paragraphBullet(el: DocsStructuralElement | undefined): boolean {
+  return !!el?.paragraph?.bullet;
+}
+
+/** Every named range stored for a node, in document order. Lists keep one range per item. */
+function nodeRanges(doc: DocsDocument, nodeId: string): Span[] {
+  const wanted = `pg/node/${nodeId}`;
+  const ranges: Span[] = [];
+  for (const [key, group] of Object.entries(doc.namedRanges ?? {})) {
+    if (key !== wanted && group?.name !== wanted) continue;
+    for (const named of group?.namedRanges ?? []) {
+      for (const range of named.ranges ?? []) {
+        if (range.startIndex == null || range.endIndex == null || range.endIndex <= range.startIndex) continue;
+        ranges.push({ start: range.startIndex, end: range.endIndex });
+      }
+    }
+  }
+  if (ranges.length === 0) throw new Error(`Missing named range for ${nodeId}`);
+  return ranges.sort((a, b) => a.start - b.start);
+}
+
+/** Restore a node's named ranges after an append inside the cell widened them. */
+function renameNodeRequests(doc: DocsDocument, nodeId: string): object[] {
+  return [
+    { deleteNamedRange: { name: `pg/node/${nodeId}` } },
+    ...nodeRanges(doc, nodeId).map((range) => ({
+      createNamedRange: { name: `pg/node/${nodeId}`, range: { startIndex: range.start, endIndex: range.end } },
+    })),
+  ];
+}
+
+/**
+ * Inserts a Prose node into an existing block cell. The cell's mandatory trailing
+ * newline is never deleted: an empty cell is filled in place, and a later insert
+ * goes in front of the following child or before that last newline.
+ *
+ * Designed so drag-and-drop reparenting (#433) can reuse the same cell lookup
+ * (`blockTable` / `cellContent`) and this writer.
+ */
+export function insertCellProseRequests(
+  doc: DocsDocument,
+  op: Extract<Op, { op: "insertCellProse" }>,
+  options: { mediaBase?: string; imageUri?: string; mediaQuery?: (id: string) => string } = {},
+): object[] {
+  const page = parseDocument(doc);
+  let block: Block | undefined;
+  for (const section of page.sections) {
+    for (const child of section.children) {
+      if (child.kind === "block" && child.id === op.blockId) block = child;
+    }
+  }
+  if (!block) throw new Error(`Missing named range for ${op.blockId}`);
+  const cell = block.rows[op.row]?.[op.col];
+  if (!cell) throw new Error(`Live commit could not find cell ${op.blockId}[${op.row}][${op.col}]`);
+  const content = cellContent(doc, op.blockId, op.row, op.col);
+  const first = content[0];
+  const last = content[content.length - 1];
+  if (first?.startIndex == null || last?.endIndex == null) {
+    throw new Error(`Live commit could not find cell ${op.blockId}[${op.row}][${op.col}]`);
+  }
+
+  const picture =
+    op.node.tag === "img"
+      ? resolveImageUri(options.mediaBase, op.node.image?.driveFileId ?? "", { doc, imageUri: options.imageUri, mediaQuery: options.mediaQuery })
+      : null;
+  const plans = paragraphsOf(op.node);
+  const children = cell.children;
+  const at = Math.min(Math.max(Number.isFinite(op.index) ? Math.trunc(op.index) : 0, 0), children.length);
+  const blank = children.length === 0 && cellIsBlank(content);
+
+  const writePicture = (start: number): object[] => [
+    { insertInlineImage: { uri: picture!, location: { index: start } } },
+    { createNamedRange: { name: `pg/node/${op.node.id}`, range: { startIndex: start, endIndex: start + 2 } } },
+  ];
+
+  const writePlans = (start: number, inheritedBullet: boolean): object[] => [
+    ...styleRequests(start, plans, inheritedBullet),
+    ...nameRequests(op.node.id, start, plans),
+    ...(op.node.tag === "ul" || op.node.tag === "ol" ? [] : markRequests(start, plans[0]!.text, op.node.marks)),
+  ];
+
+  if (blank) {
+    const start = first.startIndex;
+    if (picture) {
+      return [...styleRequests(start, plans, paragraphBullet(first)), ...writePicture(start)];
+    }
+    const typed = plans.map((plan) => plan.text).join("\n");
+    return [
+      ...(typed ? [{ insertText: { text: typed, location: { index: start } } }] : []),
+      ...writePlans(start, paragraphBullet(first)),
+    ];
+  }
+
+  if (at < children.length) {
+    const start = nodeBounds(doc, children[at]!.id).start;
+    const neighbor = content.find((el) => el.startIndex === start);
+    if (picture) {
+      return [
+        { insertText: { text: "\n", location: { index: start } } },
+        ...styleRequests(start, plans, paragraphBullet(neighbor)),
+        ...writePicture(start),
+      ];
+    }
+    const typed = plans.map((plan) => `${plan.text}\n`).join("");
+    return [{ insertText: { text: typed, location: { index: start } } }, ...writePlans(start, paragraphBullet(neighbor))];
+  }
+
+  // Append: type after the last paragraph's text so the cell's trailing newline stays put.
+  const insertAt = last.endIndex - 1;
+  const previous = children[children.length - 1];
+  const restorePrevious = previous ? renameNodeRequests(doc, previous.id) : [];
+  if (picture) {
+    const start = last.endIndex; // after the `\n` that closes the previous paragraph, once `\n` is typed
+    return [
+      { insertText: { text: "\n", location: { index: insertAt } } },
+      ...restorePrevious,
+      ...styleRequests(start, plans, false),
+      ...writePicture(start),
+    ];
+  }
+  const typed = `\n${plans.map((plan) => plan.text).join("\n")}`;
+  const start = last.endIndex;
+  return [{ insertText: { text: typed, location: { index: insertAt } } }, ...restorePrevious, ...writePlans(start, paragraphBullet(last))];
 }
 
 /** Step one for a block: the table itself, empty. Returns where to look for it after the refetch. */

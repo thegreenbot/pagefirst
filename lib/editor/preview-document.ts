@@ -188,6 +188,7 @@ export function themeSignalHtml(html: string, error: string | null, issues = "")
 const EDITOR_STYLE = `[data-pf-id]{cursor:default}
 [contenteditable]{cursor:text;outline:none}
 [contenteditable]:empty{min-height:1.4em;outline:1px dashed #b9ad97}
+.columns>div:empty{min-height:3rem}
 .section > [data-pf-id]:hover,[data-pf-id][data-pf-selected]:hover{outline:1px dashed rgba(26,71,56,0.45);outline-offset:2px}
 [data-pf-selected]{outline:2px solid #1a4738!important;outline-offset:2px}
 img[data-pf-src]:not([src]){min-height:6rem;background:#ebe4d6}`;

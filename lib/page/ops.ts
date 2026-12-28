@@ -149,6 +149,14 @@ function applyOp(page: Page, op: Op): void {
       );
       return;
     }
+    case "insertCellProse": {
+      const block = blockById(page, op.blockId);
+      const row = block.rows[op.row];
+      const cell = row?.[op.col];
+      if (!cell) throw new Error(`Unknown cell ${op.blockId}[${op.row}][${op.col}]`);
+      cell.children.splice(clampIndex(op.index, cell.children.length), 0, structuredClone(op.node));
+      return;
+    }
     case "insertSection":
       page.sections.splice(clampIndex(op.index, page.sections.length), 0, {
         id: op.id ?? createId("s"),

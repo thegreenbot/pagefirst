@@ -53,6 +53,8 @@ export type Op =
   | { op: "setMetadata"; key: string; value: string }
   | { op: "insertBlock"; sectionId: string; index: number; block: Block }
   | { op: "insertProse"; sectionId: string; index: number; node: Prose }
+  /** Insert a Prose node into a block cell. `row`/`col` are 0-based in `Block.rows`. */
+  | { op: "insertCellProse"; blockId: string; row: number; col: number; index: number; node: Prose }
   /** `id` names the new section so later ops can use it; one is made when it is left out. */
   | { op: "insertSection"; index: number; id?: string }
   | { op: "removeNode"; nodeId: string }

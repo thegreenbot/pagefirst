@@ -21,7 +21,7 @@ import { useCompactChrome } from "@/components/editor/use-viewport";
 import { useDevThemeLive } from "@/components/dev-theme-live";
 import { sameMarks } from "@/lib/page/marks";
 import type { CropRect } from "@/lib/editor/crop";
-import { insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
+import { cellInsertionSlots, insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
 import { applyOps } from "@/lib/page/ops";
 import { rebaseOps } from "@/lib/editor/rebase";
 import { STUDIO_IMAGE_ID, STUDIO_IMAGE_SVG } from "@/lib/page/fixture-media";
@@ -367,8 +367,11 @@ export function PageEditor({
   const inlineError = fatalError || (devMock ? rendered.error || null : null);
   const themeSignal = sandbox ? sandboxTheme.manifest.name : devMock && liveTheme ? `${liveTheme.revision}:${inlineError ?? ""}:${themeNote ?? ""}` : undefined;
   const located = locate(draft, selectedId);
-  const slots = useMemo(() => insertionSlots(draft.sections, rects), [draft.sections, rects]);
+  const sectionSlots = useMemo(() => insertionSlots(draft.sections, rects), [draft.sections, rects]);
   const topNode = located ? (located.block ?? located.prose ?? null) : null;
+  const columnsId = topNode?.kind === "block" && topNode.name === "columns" ? topNode.id : null;
+  const cellSlots = cellInsertionSlots(draft.sections, rects, columnsId);
+  const slots = [...sectionSlots, ...cellSlots];
   const topRect = topNode ? rects.find((rect) => rect.id === topNode.id) : undefined;
   const topSection = located?.section;
   const topIndex = topNode && topSection ? topSection.children.findIndex((child) => child.id === topNode.id) : -1;
@@ -384,7 +387,7 @@ export function PageEditor({
   }, [needsDeepSettings, selectedId]);
   // Where the Editor chip's Insert block goes: after the selected block, else the end of the page.
   const chipSlot =
-    (topNode && topSection ? slots.find((slot) => slot.sectionId === topSection.id && slot.index === topIndex + 1) : undefined) ?? slots[slots.length - 1] ?? null;
+    (topNode && topSection ? sectionSlots.find((slot) => slot.sectionId === topSection.id && slot.index === topIndex + 1) : undefined) ?? sectionSlots[sectionSlots.length - 1] ?? null;
   const history = useRef({ undo: () => {}, redo: () => {} });
   history.current = { undo, redo };
   useEffect(() => {
@@ -428,13 +431,28 @@ export function PageEditor({
   }
 
   /** Inserts at a boundary and moves the caret to the first thing the author can type in. */
+  function insertProseAt(slot: InsertionSlot, node: Prose): boolean {
+    if (slot.cell) {
+      return edit({
+        op: "insertCellProse",
+        blockId: slot.cell.blockId,
+        row: slot.cell.row,
+        col: slot.cell.col,
+        index: slot.index,
+        node,
+      });
+    }
+    return edit({ op: "insertProse", sectionId: slot.sectionId, index: slot.index, node });
+  }
+
   function insertAt(slot: InsertionSlot, kind: InsertKind) {
     if (!findSection(modelRef.current.draft, slot.sectionId)) return;
+    if (slot.cell && (kind === "hero" || kind === "columns" || kind === "cards")) return;
     if (kind === "image") {
       const place = (driveFileId: string, alt: string) => {
         if (!findSection(modelRef.current.draft, slot.sectionId)) return;
         const node: Prose = { kind: "prose", id: createId("p"), tag: "img", image: { driveFileId, alt } };
-        if (edit({ op: "insertProse", sectionId: slot.sectionId, index: slot.index, node })) setSelectedId(node.id);
+        if (insertProseAt(slot, node)) setSelectedId(node.id);
       };
       if (sandbox) {
         place(STUDIO_IMAGE_ID, "Studio");
@@ -453,9 +471,14 @@ export function PageEditor({
       });
       return;
     }
-    if (kind === "text") {
-      const node = paragraphNode();
-      if (edit({ op: "insertProse", sectionId: slot.sectionId, index: slot.index, node })) {
+    if (kind === "text" || kind === "heading" || kind === "list") {
+      const node: Prose =
+        kind === "heading"
+          ? { kind: "prose", id: createId("p"), tag: "h2", text: "" }
+          : kind === "list"
+            ? { kind: "prose", id: createId("p"), tag: "ul", items: [""] }
+            : paragraphNode();
+      if (insertProseAt(slot, node)) {
         setSelectedId(node.id);
         setFocusToken((token) => token + 1);
       }
@@ -992,7 +1015,7 @@ export function PageEditor({
                     <BlockActions
                       label={nodeLabel(topNode)}
                       rect={topRect}
-                      slots={slots}
+                      slots={sectionSlots}
                       canMoveUp={topIndex > 0}
                       canMoveDown={topIndex >= 0 && topIndex < topSection.children.length - 1}
                       canDrop={(slot) => moveTarget(draft.sections, topNode.id, slot) !== null}
