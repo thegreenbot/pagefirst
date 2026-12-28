@@ -4,6 +4,7 @@ import { callerKey, checkRateLimit, editorSignInRequired, tooManyRequests, withR
 import { isSafeId, type CommitResult } from "@/lib/page/types";
 import { LIMITS, validateCommitRequest } from "@/lib/page/validate";
 import { getEditorSession } from "@/lib/session";
+import { ServiceError } from "@/lib/service/context";
 import { commitPage, sessionContext } from "@/lib/store";
 import { auditRequest } from "@/lib/audit-request";
 
@@ -24,7 +25,15 @@ export async function POST(
     return NextResponse.json({ error: "Invalid id" }, { status: 400 });
   }
 
-  const ctx = await sessionContext(undefined, session);
+  let ctx;
+  try {
+    ctx = await sessionContext(request, session);
+  } catch (error) {
+    if (error instanceof ServiceError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    throw error;
+  }
   const limit = await checkRateLimit("commit", callerKey(ctx.source.accessToken, request, ctx.actor.sub), COMMIT_LIMIT);
   if (!limit.ok) {
     await auditRequest(request, { event: "request.denied", outcome: "denied", fileId, status: 429, errorCode: "rate_limited:commit" });

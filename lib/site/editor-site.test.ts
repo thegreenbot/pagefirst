@@ -1,0 +1,56 @@
+import { after, before, beforeEach, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { closeDatabase, query } from "@/lib/db/client";
+import { resetTestDatabase, testDatabaseUrl } from "@/lib/db/test-db";
+import { bindMarketingSite } from "@/lib/marketing/owner";
+import { MARKETING_SITE_ID } from "@/lib/marketing/site";
+import { canEditSite, resolveEditorSite } from "./editor-site";
+import { canAccessSite } from "@/lib/tenant/orgs";
+import { siteForOwner } from "./theme-config";
+
+const url = testDatabaseUrl();
+
+describe("editor site resolution (#440)", { skip: url ? false : "set TEST_DATABASE_URL to run Postgres tests" }, () => {
+  before(async () => {
+    process.env.DATABASE_URL = url!;
+    await resetTestDatabase(url!);
+  });
+  beforeEach(async () => {
+    await query("TRUNCATE users, organizations, sites, site_pages CASCADE");
+  });
+  after(closeDatabase);
+
+  test("an explicit Personal siteId wins over siteForOwner's marketing preference", async () => {
+    const personal = await siteForOwner("owner-440");
+    await bindMarketingSite("owner-440");
+    assert.equal(await siteForOwner("owner-440"), MARKETING_SITE_ID);
+    const resolved = await resolveEditorSite("owner-440", "docPersonal1", personal);
+    assert.equal(resolved?.siteId, personal);
+    assert.notEqual(resolved?.siteId, MARKETING_SITE_ID);
+  });
+
+  test("legacy links do not fall back to site_pagefirst when the page belongs to Personal", async () => {
+    const personal = await siteForOwner("owner-440b");
+    await bindMarketingSite("owner-440b");
+    await query("INSERT INTO site_pages (site_id, file_id, path) VALUES ($1, 'docPersonal1', 'about')", [personal]);
+    const resolved = await resolveEditorSite("owner-440b", "docPersonal1", null);
+    assert.equal(resolved?.siteId, personal);
+  });
+
+  test("an unauthorized siteId is refused", async () => {
+    await siteForOwner("owner-440c");
+    assert.equal(await resolveEditorSite("owner-440c", "docX", "site_not_theirs_01"), null);
+    assert.equal(await resolveEditorSite("stranger-440", "docX", MARKETING_SITE_ID), null);
+  });
+
+  test("a viewer can open a site but cannot edit it", async () => {
+    const personal = await siteForOwner("owner-440d");
+    await query("INSERT INTO users (sub, email) VALUES ('viewer-440d', 'viewer-440d@example.test')");
+    const [{ org_id }] = await query<{ org_id: string }>("SELECT org_id FROM sites WHERE id = $1", [personal]);
+    await query("INSERT INTO org_members (org_id, sub, role) VALUES ($1, 'viewer-440d', 'viewer')", [org_id]);
+    assert.equal(await canAccessSite("viewer-440d", personal, "viewer"), true);
+    assert.equal(await canEditSite("viewer-440d", personal), false);
+    const resolved = await resolveEditorSite("viewer-440d", "docX", personal);
+    assert.equal(resolved?.siteId, personal);
+  });
+});

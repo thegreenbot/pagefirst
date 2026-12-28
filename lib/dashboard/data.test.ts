@@ -71,7 +71,8 @@ describe("dashboard data", { skip: !url }, () => {
     assert.equal(afterPages[0]!.name, "pagefirst.io (marketing)");
     assert.equal(afterPages[0]!.publishedUrl, "https://pagefirst.io/");
     assert.deepEqual(afterPages[0]!.pages.map((p) => p.fileId), ["fileMkt000001"]);
-    assert.equal(afterPages[0]!.settingsPath, "/edit/fileMkt000001?settings=site");
+    assert.equal(afterPages[0]!.settingsPath, "/edit/fileMkt000001?siteId=site_pagefirst&settings=site");
+    assert.equal(afterPages[0]!.role, "owner");
     assert.equal(afterPages[1]!.id, "site-owner");
   });
 

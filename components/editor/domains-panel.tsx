@@ -24,7 +24,8 @@ async function call(url: string, init?: RequestInit): Promise<{ ok: boolean; dat
 }
 
 /** Custom domains for the published site (#188): add one, see the DNS records to create, check, remove. */
-export function DomainsPanel() {
+export function DomainsPanel({ siteId }: { siteId?: string }) {
+  const headers = siteId ? { "X-Pagefirst-Site": siteId } : undefined;
   const [domains, setDomains] = useState<Domain[] | null>(null);
   const [records, setRecords] = useState<Record<string, DnsRecord[]>>({});
   const [hostname, setHostname] = useState("");
@@ -32,7 +33,7 @@ export function DomainsPanel() {
   const [busy, setBusy] = useState(false);
 
   async function load() {
-    const { ok, data } = await call("/api/site/domains");
+    const { ok, data } = await call("/api/site/domains", { headers });
     if (ok && Array.isArray(data.domains)) setDomains(data.domains as Domain[]);
   }
 
@@ -64,7 +65,7 @@ export function DomainsPanel() {
   async function add() {
     const value = hostname.trim();
     if (!value) return;
-    if (await run(() => call("/api/site/domains", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hostname: value }) }))) setHostname("");
+    if (await run(() => call("/api/site/domains", { method: "POST", headers: { "Content-Type": "application/json", ...(headers ?? {}) }, body: JSON.stringify({ hostname: value }) }))) setHostname("");
   }
 
   const live = (domains ?? []).filter((domain) => domain.status !== "removed");
@@ -93,11 +94,11 @@ export function DomainsPanel() {
             ) : null}
             <p className="flex gap-4 text-xs">
               {domain.status !== "active" ? (
-                <button type="button" disabled={busy} className="underline underline-offset-2" onClick={() => void run(() => call(`/api/site/domains/${domain.id}/check`, { method: "POST" }))}>
+                <button type="button" disabled={busy} className="underline underline-offset-2" onClick={() => void run(() => call(`/api/site/domains/${domain.id}/check`, { method: "POST", headers }))}>
                   Check now
                 </button>
               ) : null}
-              <button type="button" disabled={busy} className="underline underline-offset-2" onClick={() => void run(() => call(`/api/site/domains/${domain.id}`, { method: "DELETE" }), "Domain removed.")}>
+              <button type="button" disabled={busy} className="underline underline-offset-2" onClick={() => void run(() => call(`/api/site/domains/${domain.id}`, { method: "DELETE", headers }), "Domain removed.")}>
                 Remove
               </button>
             </p>

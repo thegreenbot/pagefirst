@@ -1,11 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { OpenDocPicker } from "@/components/open-doc-picker";
 import { FolderPicker } from "@/components/site/folder-picker";
 import { filterPageTree, folderChoices, type PageStatus, type TreeNode } from "@/lib/site/page-tree";
+import { editorHref } from "@/lib/site/ids";
 
 type Payload = {
   total: number;
@@ -31,8 +30,8 @@ function Badge({ status }: { status: PageStatus }) {
   return <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${TONE[status]}`}>{LABEL[status]}</span>;
 }
 
-/** Link target for a page: the editor, in site mode so the page switcher loads. */
-export const pageHref = (fileId: string) => `/edit/${encodeURIComponent(fileId)}?site=1`;
+/** Link target for a page: the editor, scoped to this site so publish cannot hit another site. */
+export const pageHref = (fileId: string, siteId?: string) => editorHref(fileId, siteId);
 
 type Folder = { id: string; name: string };
 
@@ -66,12 +65,12 @@ function MoveMenu({ fileId, folders, onMoved }: { fileId: string; folders: Folde
   );
 }
 
-function PageRow({ node, current, depth, folders, onMoved }: { node: Extract<TreeNode, { type: "page" }>; current?: string; depth: number; folders: Folder[]; onMoved: () => void }) {
+function PageRow({ node, current, depth, folders, onMoved, siteId }: { node: Extract<TreeNode, { type: "page" }>; current?: string; depth: number; folders: Folder[]; onMoved: () => void; siteId?: string }) {
   const selected = node.fileId === current;
   return (
     <li className="flex items-center">
       <Link
-        href={pageHref(node.fileId)}
+        href={pageHref(node.fileId, siteId)}
         prefetch={false}
         aria-current={selected ? "page" : undefined}
         style={{ paddingLeft: 12 + depth * 18 }}
@@ -85,16 +84,16 @@ function PageRow({ node, current, depth, folders, onMoved }: { node: Extract<Tre
   );
 }
 
-function Nodes({ nodes, current, depth, folders, onMoved }: { nodes: TreeNode[]; current: string | undefined; depth: number; folders: Folder[]; onMoved: () => void }) {
+function Nodes({ nodes, current, depth, folders, onMoved, siteId }: { nodes: TreeNode[]; current: string | undefined; depth: number; folders: Folder[]; onMoved: () => void; siteId?: string }) {
   return (
     <ul className="grid gap-0.5">
       {nodes.map((node) =>
         node.type === "page" ? (
-          <PageRow key={node.fileId} node={node} {...(current ? { current } : {})} depth={depth} folders={folders} onMoved={onMoved} />
+          <PageRow key={node.fileId} node={node} {...(current ? { current } : {})} depth={depth} folders={folders} onMoved={onMoved} siteId={siteId} />
         ) : (
           <li key={node.id}>
             <p style={{ paddingLeft: 12 + depth * 18 }} className="pb-1 pr-3 pt-3 text-xs uppercase tracking-wide text-ink-soft">{node.name}</p>
-            <Nodes nodes={node.children} current={current} depth={depth + 1} folders={folders} onMoved={onMoved} />
+            <Nodes nodes={node.children} current={current} depth={depth + 1} folders={folders} onMoved={onMoved} siteId={siteId} />
           </li>
         ),
       )}
@@ -102,25 +101,20 @@ function Nodes({ nodes, current, depth, folders, onMoved }: { nodes: TreeNode[];
   );
 }
 
-function DriveFileNote({ onOpened }: { onOpened: (fileId: string) => void }) {
+function DriveFileNote() {
   return (
-    <div className="mt-4 border-t border-rule pt-4">
-      <p className="text-sm text-ink-soft">
-        Pagefirst only sees Docs it created or Docs you&apos;ve opened here. Have existing Docs in this folder?
-      </p>
-      <OpenDocPicker label="Open a Google Doc" className="mt-3" onPicked={onOpened} />
-    </div>
+    <p className="mt-4 border-t border-rule pt-4 text-sm text-ink-soft">
+      Pagefirst only sees Docs it created or Docs you&apos;ve opened here. Use Open a Google Doc above for an existing Doc in this folder.
+    </p>
   );
 }
 
 /** The site's pages: folders as sections, status badges, and search (#410). `current` highlights the open page. */
 export function PagesTree({ current, compact = false, siteId, workspace = false }: { current?: string; compact?: boolean; siteId?: string; workspace?: boolean }) {
-  const router = useRouter();
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [reload, setReload] = useState(0);
-  const [openedOutside, setOpenedOutside] = useState("");
 
   const pagesUrl = siteId
     ? `/api/site/pages?siteId=${encodeURIComponent(siteId)}${workspace ? "" : "&scope=editor"}`
@@ -151,23 +145,6 @@ export function PagesTree({ current, compact = false, siteId, workspace = false 
     setReload((n) => n + 1);
   }
 
-  async function openDoc(fileId: string) {
-    if (data?.folderId) {
-      const moved = await fetch(`/api/pages/${encodeURIComponent(fileId)}/move`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folderId: data.folderId }),
-      });
-      if (!moved.ok) {
-        setOpenedOutside("This Doc is open, but it is outside this site's Drive folder until you move it there.");
-      } else {
-        setOpenedOutside("");
-      }
-    }
-    refresh();
-    router.push(`/edit/${encodeURIComponent(fileId)}?site=1`);
-  }
-
   if (error) return <p role="alert" className="text-sm text-ink-soft">{error}</p>;
   if (!data) return <p className="text-sm text-ink-soft">Loading pages…</p>;
 
@@ -177,11 +154,10 @@ export function PagesTree({ current, compact = false, siteId, workspace = false 
 
   return (
     <div className="grid gap-2">
-      {workspace && data.siteName ? (
+      {workspace ? (
         <div className="mb-2">
-          <p className="text-sm text-ink-soft">{data.siteName}</p>
           {bound ? (
-            <p className="mt-1 text-sm text-ink">
+            <p className="text-sm text-ink">
               Drive folder: <span className="font-medium">{data.folderName ?? data.folderId}</span>
             </p>
           ) : null}
@@ -216,8 +192,6 @@ export function PagesTree({ current, compact = false, siteId, workspace = false 
         </div>
       ) : null}
 
-      {openedOutside ? <p role="alert" className="text-sm text-ink-soft">{openedOutside}</p> : null}
-
       {!showSetup || data.total > 0 ? (
         <>
           <label className="sr-only" htmlFor="pages-search">Search pages</label>
@@ -232,12 +206,12 @@ export function PagesTree({ current, compact = false, siteId, workspace = false 
           {shown.length === 0 ? (
             <p className="px-1 text-sm text-ink-soft">{data.total === 0 ? (bound ? "No pages in this folder yet." : "No pages yet. Create one from your library.") : "No pages match."}</p>
           ) : (
-            <Nodes nodes={shown} current={current} depth={0} folders={folders} onMoved={refresh} />
+            <Nodes nodes={shown} current={current} depth={0} folders={folders} onMoved={refresh} siteId={siteId ?? data.siteId} />
           )}
         </>
       ) : null}
 
-      {workspace && bound && !data.needsPicker ? <DriveFileNote onOpened={(fileId) => void openDoc(fileId)} /> : null}
+      {workspace && bound && !data.needsPicker ? <DriveFileNote /> : null}
     </div>
   );
 }

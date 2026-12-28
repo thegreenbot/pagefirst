@@ -1,7 +1,8 @@
 import { databaseConfigured, query } from "@/lib/db/client";
 import { isProviderFolderId } from "@/lib/content/ids";
 import { GOOGLE_PROVIDER } from "@/lib/content/provider";
-import { DEV_MOCK_SITE_ID } from "@/lib/dev/identity";
+import { DEV_MOCK_SITE_ID, DEV_MOCK_STUDIO_SITE_ID } from "@/lib/dev/identity";
+import { isDevMockSiteId } from "@/lib/dev/sites";
 import { devMockMemory } from "@/lib/dev/memory";
 import { FOLDER_ID, FOLDER_MIME, type DriveFileMeta } from "@/lib/google/docs";
 import { MARKETING_SITE_ID } from "@/lib/marketing/site";
@@ -38,6 +39,7 @@ export function isFolderId(value: unknown): value is string {
 function memorySiteName(siteId: string): string {
   if (siteId === MARKETING_SITE_ID) return "pagefirst.io (marketing)";
   if (siteId === DEV_MOCK_SITE_ID) return "Personal site";
+  if (siteId === DEV_MOCK_STUDIO_SITE_ID) return "Studio";
   return siteId;
 }
 
@@ -106,7 +108,7 @@ export function checkPickedFolder(meta: DriveFileMeta | null, status?: number): 
 }
 
 export async function callerRoleAtLeast(sub: string, siteId: string, minimum: Role): Promise<boolean> {
-  if (devMockMemory()) return siteId === DEV_MOCK_SITE_ID;
+  if (devMockMemory()) return isDevMockSiteId(siteId);
   if (!databaseConfigured()) return false;
   return canAccessSite(sub, siteId, minimum);
 }

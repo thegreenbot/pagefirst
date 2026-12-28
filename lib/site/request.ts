@@ -6,11 +6,12 @@ import { callerKey, checkRateLimit, requireGoogleWriter, tooManyRequests } from 
 import { readTextCapped } from "@/lib/http/body";
 import { canAccessSite, type Role } from "@/lib/tenant/orgs";
 import { PlanError } from "@/lib/tenant/plans";
+import { isDevMockSiteId } from "@/lib/dev/sites";
+import { isSiteId } from "./ids";
 import { ConfigError, siteForOwner } from "./theme-config";
 
 const MAX_BODY = 512 * 1024;
 
-const SITE_ID = /^[\w-]{1,64}$/;
 
 /** Explicit site from `?siteId=` or `X-Pagefirst-Site`. Query wins when both are set. */
 export function requestedSiteId(request: Request): string | null {
@@ -47,12 +48,12 @@ export async function requireSite(
   if (memory) {
     const siteId = await siteForOwner(writer.sub);
     if (!requested) return { ok: true, siteId, sub: writer.sub };
-    if (requested !== siteId) return { ok: false, response: NextResponse.json({ error: "Site not found" }, { status: 404 }) };
-    return { ok: true, siteId, sub: writer.sub };
+    if (!isDevMockSiteId(requested)) return { ok: false, response: NextResponse.json({ error: "Site not found" }, { status: 404 }) };
+    return { ok: true, siteId: requested, sub: writer.sub };
   }
   if (!requested) return { ok: true, siteId: await siteForOwner(writer.sub), sub: writer.sub };
   // A site the caller can't use looks the same as one that doesn't exist.
-  if (!SITE_ID.test(requested) || !(await canAccessSite(writer.sub, requested, "viewer"))) {
+  if (!isSiteId(requested) || !(await canAccessSite(writer.sub, requested, "viewer"))) {
     return { ok: false, response: NextResponse.json({ error: "Site not found" }, { status: 404 }) };
   }
   if (!(await canAccessSite(writer.sub, requested, minimum))) {

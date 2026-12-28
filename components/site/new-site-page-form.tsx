@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { editorHref } from "@/lib/site/ids";
 
 /** Creates a page in this site, inside its bound Drive folder when one is set (#439). */
 export function NewSitePageForm({ siteId }: { siteId: string }) {
@@ -25,7 +26,7 @@ export function NewSitePageForm({ siteId }: { siteId: string }) {
       setError(body.error ?? "Could not create the page.");
       return;
     }
-    router.push(`/edit/${encodeURIComponent(body.page.fileId)}?site=1`);
+    router.push(editorHref(body.page.fileId, siteId));
   }
 
   return (
@@ -36,11 +37,12 @@ export function NewSitePageForm({ siteId }: { siteId: string }) {
           name="title"
           type="text"
           value={title}
+          placeholder="Page title"
           onChange={(event) => setTitle(event.target.value)}
           className="mt-2 w-full border border-rule bg-paper px-3 py-2 text-ink focus:border-ink focus:outline-none"
         />
       </label>
-      <button type="submit" disabled={busy} className="border border-ink bg-ink px-4 py-2 text-sm text-paper disabled:opacity-60">
+      <button type="submit" disabled={busy} className="shrink-0 whitespace-nowrap border border-ink bg-ink px-4 py-2 text-sm text-paper disabled:opacity-60">
         {busy ? "Creating…" : "New page"}
       </button>
       {error ? <p role="alert" className="text-sm text-ink-soft">{error}</p> : null}

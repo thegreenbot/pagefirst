@@ -45,6 +45,8 @@ import { withPresentation } from "@/lib/theme/presentation";
 import { resolveTokens, tokenDefs, tokensCss as compileTokens, type TokenValues } from "@/lib/theme/tokens";
 import type { DevThemeSeed } from "@/lib/dev/theme-types";
 import type { AvailableTheme, PagePresentation, SiteThemeConfig } from "@/lib/site/theme-config";
+import { siteFetch } from "@/lib/site/client";
+import { editorHref } from "@/lib/site/ids";
 import type { ThemePackage } from "@/lib/theme/package";
 
 const buttonClass =
@@ -249,6 +251,7 @@ export function PageEditor({
   sample,
   sitePages,
   siteId,
+  siteName,
   theme,
   nonce,
   siteConfig,
@@ -269,6 +272,8 @@ export function PageEditor({
   sitePages?: { fileId: string; title: string; path: string }[];
   /** Site whose pages the switcher lists (#439). */
   siteId?: string;
+  /** Active site name shown in the editor bar so publish cannot be ambiguous (#440). */
+  siteName?: string;
   theme: ThemePackage;
   nonce: string;
   /** Null when there is no stored site (sample mode or no database). */
@@ -602,7 +607,7 @@ export function PageEditor({
     brandSave.current = setTimeout(() => {
       void (async () => {
         try {
-          const response = await fetch("/api/site/theme", {
+          const response = await siteFetch(siteId, "/api/site/theme", {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(next),
@@ -621,7 +626,7 @@ export function PageEditor({
     setPresentation(next);
     if (sandbox) return;
     try {
-      const response = await fetch(`/api/pages/${modelRef.current.draft.fileId}/presentation`, {
+      const response = await siteFetch(siteId, `/api/pages/${modelRef.current.draft.fileId}/presentation`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(next),
@@ -649,7 +654,7 @@ export function PageEditor({
     committingRef.current = true;
     setCommitting(true);
     try {
-      const response = await fetch(`/api/pages/${current.draft.fileId}/commit`, {
+      const response = await siteFetch(siteId, `/api/pages/${current.draft.fileId}/commit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -711,7 +716,7 @@ export function PageEditor({
     if (sandbox) return;
     const fileId = modelRef.current.draft.fileId;
     try {
-      const response = await fetch(`/api/pages/${fileId}`, { cache: "no-store" });
+      const response = await siteFetch(siteId, `/api/pages/${fileId}`, { cache: "no-store" });
       const data = await readJson(response);
       const page = isRecord(data) ? asPage(data.page) : null;
       if (page) {
@@ -730,7 +735,7 @@ export function PageEditor({
 
   async function loadUsage() {
     try {
-      const response = await fetch("/api/site/usage");
+      const response = await siteFetch(siteId, "/api/site/usage");
       const data = await readJson(response);
       if (response.ok && isRecord(data) && isRecord(data.limits)) setUsage(data as unknown as PublishUsage);
     } catch {
@@ -752,7 +757,7 @@ export function PageEditor({
     publishingRef.current = true;
     setPublishing(true);
     try {
-      const response = await fetch(`/api/pages/${current.draft.fileId}/publish`, {
+      const response = await siteFetch(siteId, `/api/pages/${current.draft.fileId}/publish`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ public: publicCopy }),
@@ -845,7 +850,7 @@ export function PageEditor({
       setStatus(sitePages ? `/${target.path} is not a page in this site yet.` : "Open the site's pages to follow links between them.");
     } else if (target.kind === "page" && target.fileId !== draft.fileId) {
       if (dirty && !window.confirm("Leave this page with uncommitted edits?")) return;
-      router.push(`/edit/${encodeURIComponent(target.fileId)}?site=1`);
+      router.push(editorHref(target.fileId, siteId));
     }
   }
 
@@ -854,7 +859,7 @@ export function PageEditor({
   }
 
   return (
-    <div className="min-h-screen bg-paper text-ink">
+    <div className="min-h-screen bg-paper text-ink" data-site-id={siteId ?? ""} data-site-name={siteName ?? ""}>
       {sandbox ? (
         <AppHeaderView
           navigation={navigation}
@@ -880,7 +885,7 @@ export function PageEditor({
                     {sitePages.map(({ fileId, title }) => fileId === draft.fileId ? (
                       <span key={fileId} aria-current="page" className="break-words rounded-sm bg-paper-2 px-3 py-2 text-sm font-medium">{title}</span>
                     ) : (
-                      <Link key={fileId} href={`/edit/${encodeURIComponent(fileId)}?site=1`} onClick={confirmNavigation} className="break-words rounded-sm px-3 py-2 text-sm hover:bg-paper-2">{title}</Link>
+                      <Link key={fileId} href={editorHref(fileId, siteId)} onClick={confirmNavigation} className="break-words rounded-sm px-3 py-2 text-sm hover:bg-paper-2">{title}</Link>
                     ))}
                   </nav>
                 </details>
@@ -914,6 +919,7 @@ export function PageEditor({
       ) : (
         <SiteBar
           navigation={navigation}
+          siteName={siteName}
           title={`${sitePages?.find((entry) => entry.fileId === draft.fileId)?.title ?? draft.metadata.title ?? "Untitled"} · ${draft.path === "index" ? "/" : `/${draft.path}`}${sample ? " · Sample" : ""}`}
           pagesOpen={pagesOpen}
           onTogglePages={togglePages}
@@ -951,6 +957,7 @@ export function PageEditor({
       {!sandbox && reviewing ? (
         <ImportReview
           fileId={draft.fileId}
+          siteId={siteId}
           baseRevisionId={model.savedRevision}
           ops={model.pending}
           onApply={onApplyImport}
@@ -1163,10 +1170,10 @@ export function PageEditor({
                 </label>
               ) : null}
               {!sandbox && hasSite && themes.length > 1 ? (
-                <ThemePicker current={theme.manifest.name} themes={themes} disabled={dirty} onStatus={setStatus} />
+                <ThemePicker current={theme.manifest.name} themes={themes} disabled={dirty} onStatus={setStatus} siteId={siteId} />
               ) : null}
               {hasSite ? <BrandPanel theme={previewTheme} brand={brand} onChange={changeBrand} /> : null}
-              {!sandbox && hasSite ? <DomainsPanel /> : null}
+              {!sandbox && hasSite ? <DomainsPanel siteId={siteId} /> : null}
               <MetadataEditor metadata={draft.metadata} onEdit={edit} />
             </div>
           </aside>
@@ -1461,12 +1468,12 @@ type ChangeReportView = {
 };
 
 /** Republishes pages one by one, waiting out the publish rate limit. Returns the paths that failed. */
-async function republish(pages: { fileId: string; path: string }[], onStatus: (message: string) => void): Promise<string[]> {
+async function republish(pages: { fileId: string; path: string }[], onStatus: (message: string) => void, siteId?: string): Promise<string[]> {
   const failed: string[] = [];
   for (const [index, page] of pages.entries()) {
     onStatus(`Republishing ${index + 1} of ${pages.length}: ${page.path}`);
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const response = await fetch(`/api/pages/${encodeURIComponent(page.fileId)}/publish`, {
+      const response = await siteFetch(siteId, `/api/pages/${encodeURIComponent(page.fileId)}/publish`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ public: true }),
@@ -1497,11 +1504,13 @@ function ThemePicker({
   themes,
   disabled,
   onStatus,
+  siteId,
 }: {
   current: string;
   themes: AvailableTheme[];
   disabled: boolean;
   onStatus: (message: string) => void;
+  siteId?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ id: string; report: ChangeReportView } | null>(null);
@@ -1510,7 +1519,7 @@ function ThemePicker({
     if (themeName === current) return;
     setBusy(true);
     try {
-      const response = await fetch("/api/site/theme/previews", {
+      const response = await siteFetch(siteId, "/api/site/theme/previews", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ themeName }),
@@ -1528,7 +1537,7 @@ function ThemePicker({
     if (!preview) return;
     setBusy(true);
     try {
-      const response = await fetch(`/api/site/theme/previews/${encodeURIComponent(preview.id)}/${action}`, { method: "POST" });
+      const response = await siteFetch(siteId, `/api/site/theme/previews/${encodeURIComponent(preview.id)}/${action}`, { method: "POST" });
       const body = await readJson(response);
       if (!response.ok) {
         onStatus(errorText(body, response));
@@ -1542,7 +1551,7 @@ function ThemePicker({
         return;
       }
       const pages = (body as { republish: { fileId: string; path: string }[] }).republish;
-      const failed = await republish(pages, onStatus);
+      const failed = await republish(pages, onStatus, siteId);
       if (failed.length) {
         // Keep the message on screen; the editor picks up the new theme on the next load.
         onStatus(`Theme applied. These pages did not republish; publish them again: ${failed.join(", ")}`);
