@@ -30,9 +30,60 @@ async function bodyText(init, input) {
   return "";
 }
 
-function liveDoc(id) {
-  return { documentId: id, title: "Live doc", revisionId: "rev-2", body: { content: [] } };
+function emptyCell(start) {
+  return { content: [{ startIndex: start, endIndex: start + 1, paragraph: { elements: [{ startIndex: start, endIndex: start + 1, textRun: { content: "\n" } }] } }] };
 }
+
+function fakeTable(start, rows, columns) {
+  const tableRows = [];
+  let pos = start + 1;
+  for (let r = 0; r < rows; r += 1) {
+    const tableCells = [];
+    for (let c = 0; c < columns; c += 1) {
+      tableCells.push(emptyCell(pos));
+      pos += 2;
+    }
+    tableRows.push({ tableCells });
+  }
+  return { startIndex: start, endIndex: pos, table: { rows: tableRows } };
+}
+
+function liveDoc(id, title = "Live doc", sections = 1, namedRanges = undefined, tables = []) {
+  const content = [{ endIndex: 1, sectionBreak: { sectionStyle: {} } }];
+  let pos = 1;
+  for (let i = 0; i < sections; i += 1) {
+    if (i > 0) {
+      content.push({
+        startIndex: pos,
+        endIndex: pos + 4,
+        paragraph: { elements: [{ startIndex: pos, endIndex: pos + 4, textRun: { content: "---\n" } }], paragraphStyle: { namedStyleType: "NORMAL_TEXT" } },
+      });
+      pos += 4;
+    }
+    content.push({
+      startIndex: pos,
+      endIndex: pos + 1,
+      paragraph: { elements: [{ startIndex: pos, endIndex: pos + 1, textRun: { content: "\n" } }], paragraphStyle: { namedStyleType: "NORMAL_TEXT" } },
+    });
+    pos += 1;
+  }
+  for (const table of tables) {
+    const built = fakeTable(pos, table.rows, table.columns);
+    content.push(built);
+    pos = built.endIndex;
+    content.push({
+      startIndex: pos,
+      endIndex: pos + 1,
+      paragraph: { elements: [{ startIndex: pos, endIndex: pos + 1, textRun: { content: "\n" } }], paragraphStyle: { namedStyleType: "NORMAL_TEXT" } },
+    });
+    pos += 1;
+  }
+  return { documentId: id, title, revisionId: "rev-2", body: { content }, ...(namedRanges ? { namedRanges } : {}) };
+}
+
+let createdSeq = 0;
+/** @type {Map<string, { title: string, parent: string | null, sections: number, tables: { rows: number, columns: number }[], namedRanges: Record<string, { name: string, namedRanges: { ranges: { startIndex: number, endIndex: number }[] }[] }> }>} */
+const createdDocs = new Map();
 
 globalThis.fetch = async function fakeGoogleFetch(input, init) {
   const url = new URL(input instanceof Request ? input.url : String(input));
@@ -78,13 +129,20 @@ globalThis.fetch = async function fakeGoogleFetch(input, init) {
         const files = [];
         if (q.includes("'folderSiteRoot01' in parents")) files.push({ id: "doc1", name: "Doc one", parents: ["folderSiteRoot01"] });
         if (q.includes("'folderSiteBlog01' in parents")) files.push({ id: "docBlog0001", name: "Blog post", parents: ["folderSiteBlog01"] });
+        for (const [id, doc] of createdDocs) {
+          if (doc.parent && q.includes(`'${doc.parent}' in parents`)) files.push({ id, name: doc.title, parents: [doc.parent] });
+        }
         return json({ files });
       }
       return json({ files: [{ id: "doc1", name: "Doc one" }] });
     }
 
     if (url.host === "www.googleapis.com" && url.pathname === "/drive/v3/files" && method === "POST") {
-      return json({ id: "createdinfolder" });
+      const body = JSON.parse((await bodyText(init, input)) || "{}");
+      createdSeq += 1;
+      const id = createdSeq === 1 ? "createdinfolder" : `created${String(createdSeq).padStart(8, "0")}`;
+      createdDocs.set(id, { title: typeof body.name === "string" ? body.name : "Untitled", parent: body.parents?.[0] ?? null, sections: 1, tables: [], namedRanges: {} });
+      return json({ id });
     }
 
     const driveFile = url.pathname.match(/^\/drive\/v3\/files\/([^/]+)$/);
@@ -109,8 +167,30 @@ globalThis.fetch = async function fakeGoogleFetch(input, init) {
       if (id === "missing") return json({ error: "not found" }, 404);
       if (id === "boom") return json({ error: "backend" }, 500);
       if (!id && method === "POST") return json(liveDoc("created"));
-      if (id && match[2]) return json({ replies: [] });
-      if (id) return json(liveDoc(id));
+      if (id && match[2]) {
+        const created = createdDocs.get(id);
+        if (created) {
+          const payload = JSON.parse((await bodyText(init, input)) || "{}");
+          for (const request of payload.requests ?? []) {
+            if (typeof request.insertText?.text === "string" && request.insertText.text.includes("---")) created.sections += 1;
+            const named = request.createNamedRange;
+            if (named?.name && named.range) {
+              created.namedRanges[named.name] = { name: named.name, namedRanges: [{ ranges: [named.range] }] };
+            }
+            if (request.insertTable) {
+              created.tables.push({
+                rows: Number(request.insertTable.rows) || 2,
+                columns: Number(request.insertTable.columns) || 1,
+              });
+            }
+          }
+        }
+        return json({ replies: [] });
+      }
+      if (id) {
+        const created = createdDocs.get(id);
+        return json(liveDoc(id, created?.title ?? "Live doc", created?.sections ?? 1, created?.namedRanges, created?.tables ?? []));
+      }
     }
     return json({ error: "unexpected Google call in test" }, 500);
   }

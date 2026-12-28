@@ -4,6 +4,7 @@ import { resetDevMedia } from "./media";
 import { runWithoutDevPersistSave, wipeDevPersist } from "./persist";
 import { seedMockLibrary } from "./seed";
 import { resetMemoryThemes } from "./theme-memory";
+import { resetMemorySitePages } from "@/lib/site/memory-pages";
 import { resetMemoryRootFolders } from "@/lib/site/root-folder";
 
 /** Clears the mock Docs, media, the in-memory site theme and any theme-change previews (#263, #265), then reloads the seed library (#264). Wipes `.pagefirst-dev` when persist is on (#268). */
@@ -17,6 +18,7 @@ export function resetDevMock(): void {
     resetDevMedia();
     resetMemoryThemes();
     resetMemoryRootFolders();
+    resetMemorySitePages();
     resetMemoryPreviews();
   });
 }

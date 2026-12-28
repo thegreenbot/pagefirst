@@ -15,3 +15,5 @@ export const DEV_MOCK_SITE_ID = "site_dev_mock";
 /** Seed Drive folders for the mock site picker (#439). Ids match Drive's folder-id rule. */
 export const DEV_MOCK_ROOT_FOLDER_ID = "mockfolder_site01";
 export const DEV_MOCK_BLOG_FOLDER_ID = "mockfolder_blog01";
+/** Bound Drive folder for `site_pagefirst` in mock, so the marketing seed can run (#355). */
+export const DEV_MOCK_MARKETING_FOLDER_ID = "mockfolder_mkt001";

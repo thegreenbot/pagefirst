@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { databaseConfigured } from "@/lib/db/client";
-import { DEV_MOCK_SUB } from "@/lib/dev/identity";
+import { DEV_MOCK_SITE_ID, DEV_MOCK_SUB } from "@/lib/dev/identity";
+import { MARKETING_SITE_ID } from "@/lib/marketing/site";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { callerKey, checkRateLimit, requireGoogleWriter, tooManyRequests } from "@/lib/guard";
 import { readTextCapped } from "@/lib/http/body";
@@ -47,8 +48,10 @@ export async function requireSite(
   if (memory) {
     const siteId = await siteForOwner(writer.sub);
     if (!requested) return { ok: true, siteId, sub: writer.sub };
-    if (requested !== siteId) return { ok: false, response: NextResponse.json({ error: "Site not found" }, { status: 404 }) };
-    return { ok: true, siteId, sub: writer.sub };
+    if (requested !== siteId && requested !== MARKETING_SITE_ID && requested !== DEV_MOCK_SITE_ID) {
+      return { ok: false, response: NextResponse.json({ error: "Site not found" }, { status: 404 }) };
+    }
+    return { ok: true, siteId: requested, sub: writer.sub };
   }
   if (!requested) return { ok: true, siteId: await siteForOwner(writer.sub), sub: writer.sub };
   // A site the caller can't use looks the same as one that doesn't exist.
