@@ -105,7 +105,7 @@ The hosted site is one Vercel project with two hostnames. The proxy reads the re
 | Host | What it serves |
 | --- | --- |
 | `pagefirst.io` | The dogfooded marketing **site** (`site_pagefirst`): `/`, `/pricing`, `/docs` as published pages via the site-worker pipeline, plus Next `/privacy` and `/terms` for OAuth legal URLs. |
-| `app.pagefirst.io` | The editor: the page library at `/`, `/edit/…`, `/orgs`, `/site/speed`, `/admin`, `/plan`, `/published/…`, and the editor APIs (`/api/auth`, `/api/v1`, `/api/mcp`, OAuth). |
+| `app.pagefirst.io` | The editor: the page library at `/`, `/edit/…`, `/orgs`, `/site/speed`, `/admin`, `/published/…`, and the editor APIs (`/api/auth`, `/api/v1`, `/api/mcp`, OAuth). |
 | `127.0.0.1:3847`, `*.vercel.app`, or any host when the two origins are not different | Both. `/` is the published marketing site and the library is `/library`. Editor paths stay `/edit/…`. |
 
 An editor path on the apex redirects (308) to the same path on the app host. A marketing path on the app host redirects to the apex. The app host's `/` is the library, so it stays. OAuth errors (`?google=`) land on that library. Session cookies stay host-only (`__Host-pf_session` on https) and are set on the app host. The marketing site does not read them. Other customer sites stay on `PUBLISH_DOMAIN` labels; `app` is reserved so a customer cannot claim `app.pagefirst.io`. Operator bootstrap: `publishMarketingSite()` in `lib/marketing/publish.ts` writes the marketing pages and `hosts/<marketing-host>` records when R2 is configured.

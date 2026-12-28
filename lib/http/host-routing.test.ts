@@ -76,7 +76,7 @@ test("the app host serves the editor and sends marketing paths to the apex", () 
   assert.deepEqual(route("app.pagefirst.io", "/edit/about", "", SPLIT), { kind: "continue", surface: "app", robots: true });
   assert.deepEqual(route("app.pagefirst.io", "/api/mcp", "", SPLIT), { kind: "continue", surface: "app", robots: true });
   assert.deepEqual(route("app.pagefirst.io", "/published/about", "", SPLIT), { kind: "continue", surface: "app", robots: true });
-  assert.deepEqual(route("app.pagefirst.io", "/plan", "", SPLIT), { kind: "continue", surface: "app", robots: true });
+  assert.deepEqual(route("app.pagefirst.io", "/orgs", "", SPLIT), { kind: "continue", surface: "app", robots: true });
   assert.deepEqual(route("app.pagefirst.io", "/library", "?google=unconfigured", SPLIT), {
     kind: "redirect",
     location: "https://app.pagefirst.io/?google=unconfigured",

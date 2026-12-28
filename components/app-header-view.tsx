@@ -4,7 +4,7 @@ import { AccountMenu } from "@/components/account-menu";
 import { BrandLink } from "@/components/brand-link";
 
 export type AppNavigation = {
-  active?: "pages" | "orgs" | "speed" | "dev" | "plan" | "sandbox" | "admin";
+  active?: "pages" | "orgs" | "speed" | "dev" | "sandbox" | "admin";
   homeHref: string;
   loginHref: string;
   signedIn: boolean;

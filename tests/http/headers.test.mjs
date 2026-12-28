@@ -18,7 +18,7 @@ describe("security headers", () => {
   }
 
   // `/` is the dogfooded marketing site (published CSP). Nonce CSP is on editor routes.
-  for (const path of ["/library", "/plan", "/edit/doc1"]) {
+  for (const path of ["/library", "/edit/doc1"]) {
     test(`${path} sends a nonce CSP and every script carries the nonce`, async () => {
       const res = await fetch(`${app.base}${path}`, { headers: signedIn });
       assert.equal(res.status, 200);
@@ -33,6 +33,11 @@ describe("security headers", () => {
       for (const script of scripts) assert.ok(script.includes(`nonce="${nonce}"`), script);
     });
   }
+
+  test("GET /plan is not a route", async () => {
+    const res = await fetch(`${app.base}/plan`, { headers: signedIn });
+    assert.equal(res.status, 404);
+  });
 
   test("each request gets a different nonce", async () => {
     const a = nonceOf(await fetch(`${app.base}/library`));
