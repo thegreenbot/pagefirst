@@ -312,7 +312,9 @@ test.describe("on a phone", () => {
 
 test("contextual insertion uses a bottom sheet", async ({ page }) => {
   await page.goto("/edit/about");
-  await page.getByRole("button", { name: /^Add at the end of section 1/ }).click();
+  const plus = page.getByRole("button", { name: /^Add at the end of section 1/ });
+  await plus.focus();
+  await plus.click();
   const menu = page.getByRole("menu", { name: "Insert a block" });
   const box = await menu.boundingBox();
   expect(box!.y + box!.height).toBeGreaterThan(780);

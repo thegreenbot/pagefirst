@@ -26,6 +26,7 @@ test("the insert plus keeps its screen-reader attributes and a large hit box", (
   assert.match(html, /pointer-coarse:h-11/);
   assert.match(html, /pointer-coarse:w-11/);
   assert.doesNotMatch(html, /<button[^>]*rounded-full/);
+  assert.match(html, /pointer-coarse:translate-x-2/);
   assert.match(html, /h-7 w-7/);
   assert.match(html, /pointer-coarse:h-8/);
   assert.match(html, /focus-visible:ring-2/);
@@ -40,4 +41,5 @@ test("a hidden insert plus stays out of the way until it is near or focused", ()
   assert.match(html, /opacity-0/);
   assert.match(html, /focus-within:opacity-100/);
   assert.match(html, /pointer-events-none/);
+  assert.doesNotMatch(html, /pointer-coarse:pointer-events-auto/);
 });

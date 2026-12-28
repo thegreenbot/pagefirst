@@ -93,7 +93,7 @@ export function InsertionLayer({
               aria-label={slot.label}
               aria-haspopup="menu"
               aria-expanded={active}
-              className={`group relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-md bg-transparent hover:bg-green/10 focus-visible:bg-green/10 focus-visible:outline-none pointer-coarse:pointer-events-auto pointer-coarse:h-11 pointer-coarse:w-11 ${
+              className={`group relative flex h-10 w-10 cursor-pointer items-center justify-center bg-transparent hover:bg-green/10 focus-visible:pointer-events-auto focus-visible:bg-green/10 focus-visible:outline-none pointer-coarse:h-11 pointer-coarse:w-11 pointer-coarse:translate-x-2 ${
                 revealed ? "pointer-events-auto" : "pointer-events-none"
               }`}
               onClick={() => setOpenKey(active ? null : slot.key)}

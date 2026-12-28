@@ -7,6 +7,7 @@ import {
   INSERT_MARK_FINE,
   INSERT_MENU_OFFSET,
   INSERT_REACH,
+  pickNearSlot,
 } from "./insertion-hit";
 import { nearestSlot } from "./reorder";
 import type { InsertionSlot } from "./insertion-slots";
@@ -41,4 +42,23 @@ test("nearestSlot with INSERT_REACH still sees a pointer on the hit-box edge", (
   assert.equal(nearestSlot(slots, 100 + INSERT_HIT_COARSE / 2, INSERT_REACH)?.key, "mid");
   assert.equal(nearestSlot(slots, 100 + INSERT_HIT_FINE / 2, INSERT_REACH)?.key, "mid");
   assert.equal(nearestSlot(slots, 100 + INSERT_REACH + 1, INSERT_REACH), null);
+});
+
+test("pickNearSlot keeps the current plus while the pointer stays in its hit box", () => {
+  const slot = (key: string, y: number): InsertionSlot => ({
+    key,
+    sectionId: "s1",
+    index: 0,
+    y,
+    left: 0,
+    right: 10,
+    label: key,
+  });
+  const slots = [slot("between", 100), slot("end", 134)];
+  assert.equal(pickNearSlot(slots, 100, null, INSERT_HIT_FINE), "between");
+  // Bottom of the 40px "between" box is closer to "end", but the pointer is still on "between".
+  assert.equal(pickNearSlot(slots, 100 + INSERT_HIT_FINE / 2, "between", INSERT_HIT_FINE), "between");
+  assert.equal(pickNearSlot(slots, 134, "between", INSERT_HIT_FINE), "end");
+  assert.equal(pickNearSlot(slots, 100, "between", INSERT_HIT_FINE), "between");
+  assert.equal(pickNearSlot(slots, null, "between", INSERT_HIT_FINE), null);
 });

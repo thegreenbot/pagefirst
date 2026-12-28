@@ -11,17 +11,17 @@ import { EditorChip } from "@/components/editor/editor-chip";
 import { EditorMenu } from "@/components/editor/editor-menu";
 import { ReorderSheet } from "@/components/editor/reorder-sheet";
 import { resolveLinkTarget } from "@/lib/editor/link-target";
-import { duplicateNode, moveTarget, nearestSlot, nodeLabel, nodeSnippet } from "@/lib/editor/reorder";
+import { duplicateNode, moveTarget, nodeLabel, nodeSnippet } from "@/lib/editor/reorder";
 import { InsertionLayer, type InsertKind } from "@/components/editor/insertion-layer";
 import { ImageControls, pickImageFile, uploadWorkspaceImage } from "@/components/editor/image-controls";
 import { PreviewFrame } from "@/components/editor/preview-frame";
 import { DEVICE_WIDTH, SiteBar, type Device, type EditorMode } from "@/components/editor/site-bar";
 import { PagesTree } from "@/components/site/pages-tree";
-import { useCompactChrome } from "@/components/editor/use-viewport";
+import { useCoarsePointer, useCompactChrome } from "@/components/editor/use-viewport";
 import { useDevThemeLive } from "@/components/dev-theme-live";
 import { sameMarks } from "@/lib/page/marks";
 import type { CropRect } from "@/lib/editor/crop";
-import { INSERT_REACH } from "@/lib/editor/insertion-hit";
+import { INSERT_HIT_COARSE, INSERT_HIT_FINE, pickNearSlot } from "@/lib/editor/insertion-hit";
 import { insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
 import { applyOps } from "@/lib/page/ops";
 import { rebaseOps } from "@/lib/editor/rebase";
@@ -379,6 +379,9 @@ export function PageEditor({
   const imageNode = located?.prose?.tag === "img" ? located.prose : null;
   const imageRect = imageNode ? rects.find((rect) => rect.id === imageNode.id) : undefined;
   const compactChrome = useCompactChrome();
+  const coarsePointer = useCoarsePointer();
+  const coarsePointerRef = useRef(coarsePointer);
+  coarsePointerRef.current = coarsePointer;
 
   useEffect(() => {
     if (needsDeepSettings) setSettingsOpen(true);
@@ -405,7 +408,8 @@ export function PageEditor({
   slotsRef.current = slots;
   const [nearKey, setNearKey] = useState<string | null>(null);
   function onPreviewPointer(y: number | null) {
-    setNearKey(y === null ? null : (nearestSlot(slotsRef.current, y, INSERT_REACH)?.key ?? null));
+    const hit = coarsePointerRef.current ? INSERT_HIT_COARSE : INSERT_HIT_FINE;
+    setNearKey((current) => pickNearSlot(slotsRef.current, y, current, hit));
   }
 
   function edit(op: Op, merge = false): boolean {

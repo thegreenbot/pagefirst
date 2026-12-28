@@ -1,3 +1,6 @@
+import type { InsertionSlot } from "@/lib/editor/insertion-slots";
+import { nearestSlot } from "@/lib/editor/reorder";
+
 /**
  * Hit-target sizes for the contextual `+` insertion button (#432).
  * The visible green mark stays smaller than the transparent button so the
@@ -27,3 +30,23 @@ export const INSERT_REACH = 24;
 
 /** Desktop flyout offset below the boundary, clearing the fine hit box. */
 export const INSERT_MENU_OFFSET = 28;
+
+/**
+ * Choose which insertion `+` the pointer is next to. Once a slot is showing,
+ * keep it while the pointer stays inside that hit box so a neighbour whose
+ * larger target overlaps cannot steal the click (#432).
+ */
+export function pickNearSlot(
+  slots: readonly InsertionSlot[],
+  y: number | null,
+  currentKey: string | null,
+  hit: number,
+  reach = INSERT_REACH,
+): string | null {
+  if (y === null) return null;
+  if (currentKey) {
+    const current = slots.find((slot) => slot.key === currentKey);
+    if (current && Math.abs(current.y - y) <= hit / 2) return currentKey;
+  }
+  return nearestSlot(slots, y, reach)?.key ?? null;
+}
