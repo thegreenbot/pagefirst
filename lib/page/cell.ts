@@ -1,7 +1,6 @@
 /**
- * Cell-targeted page helpers (#431, #433). Insert and lookup stay here so a
- * later cell-insert op can reuse the same bounds checks without touching
- * section-level `insertProse`.
+ * Cell-targeted page helpers (#431, #433). `insertCellProse` and reparenting
+ * share `insertProseIntoCell`; Google Docs writes go through `insertCellProseRequests`.
  */
 import type { Block, Cell, Node, Page, Prose, Section } from "./types";
 

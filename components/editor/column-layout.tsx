@@ -72,7 +72,7 @@ export function ColumnDividers({
   const labels = layout.widths.map((w) => `${w}%`).join(" | ");
 
   return (
-    <div ref={root} className="pointer-events-none absolute inset-0">
+    <div ref={root} className="pointer-events-none absolute inset-0 z-20">
       {active !== null ? (
         // A shield over the preview frame: the frame would swallow the pointer once it leaves the divider.
         <div aria-hidden className="pointer-events-auto absolute inset-0 cursor-col-resize" />

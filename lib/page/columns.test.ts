@@ -57,6 +57,7 @@ test("css is emitted only for valid tokens, scoped to the block", () => {
 
 test("equal columns get a side-by-side rule even though they write no width token", () => {
   const css = columnsLayoutCss([[]]);
+  assert.match(css, /\.columns>div\{min-width:0\}/);
   assert.match(css, /min-width:48rem\)\{\.columns:not\(\[class\*="cols-"\]\)\{display:grid;grid-auto-flow:column;grid-auto-columns:minmax\(0,1fr\)\}\}/);
   assert.doesNotMatch(columnsLayoutCss([["cols-60-40"]]), /:not\(/);
 });

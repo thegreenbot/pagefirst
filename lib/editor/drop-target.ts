@@ -37,7 +37,10 @@ function cellInsertIndex(cell: Box, children: { id: string }[], rects: Map<strin
 }
 
 function siblingDrop(slots: readonly InsertionSlot[], y: number, canDrop: (slot: InsertionSlot) => boolean): DropTarget | null {
-  const slot = nearestSlot(slots.filter(canDrop), y);
+  const slot = nearestSlot(
+    slots.filter((item) => !item.cell && canDrop(item)),
+    y,
+  );
   return slot ? { kind: "sibling", slot } : null;
 }
 

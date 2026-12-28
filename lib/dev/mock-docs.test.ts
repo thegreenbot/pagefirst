@@ -76,6 +76,41 @@ describe("mock Google Docs", () => {
     assert.equal(inserted.name, "columns");
     assert.deepEqual(inserted.options, ["contained"]);
     assert.deepEqual(inserted.rows[0]!.map((cell) => cell.children.map((c) => c.text)), [["Left"], ["Right"]]);
+
+    page = await run(page, [
+      { op: "insertCellProse", blockId: "blk", row: 0, col: 0, index: 1, node: prose("x3", "Under left") },
+      { op: "insertCellProse", blockId: "blk", row: 0, col: 1, index: 0, node: { kind: "prose", id: "x4", tag: "h3", text: "Right heading" } },
+    ]);
+    const withCell = flat(page).find((n): n is Block => n.kind === "block");
+    assert.deepEqual(withCell!.rows[0]!.map((cell) => cell.children.map((c) => `${c.tag}:${c.text}`)), [
+      ["p:Left", "p:Under left"],
+      ["h3:Right heading", "p:Right"],
+    ]);
+  });
+
+  test("insertCellProse fills an empty cell and can add a list beside existing text", async () => {
+    let page = await blank();
+    const section = page.sections[0]!.id;
+    const block: Block = {
+      kind: "block",
+      id: "blk",
+      name: "columns",
+      options: [],
+      rows: [[{ id: "c1", children: [] }, { id: "c2", children: [prose("keep", "Keep")] }]],
+    };
+    page = await run(page, [{ op: "insertBlock", sectionId: section, index: 0, block }]);
+    const inserted = flat(page).find((n): n is Block => n.kind === "block")!;
+    assert.deepEqual(inserted.rows[0]![0]!.children, []);
+    page = await run(page, [
+      { op: "insertCellProse", blockId: inserted.id, row: 0, col: 0, index: 0, node: prose("filled", "Filled") },
+      { op: "insertCellProse", blockId: inserted.id, row: 0, col: 1, index: 1, node: { kind: "prose", id: "lst", tag: "ul", items: ["one", "two"] } },
+    ]);
+    const next = flat(page).find((n): n is Block => n.kind === "block")!;
+    assert.deepEqual(next.rows[0]![0]!.children.map((c) => c.text), ["Filled"]);
+    assert.equal(next.rows[0]![1]!.children[0]!.text, "Keep");
+    assert.deepEqual(next.rows[0]![1]!.children[1]!.items, ["one", "two"]);
+    // Existing cell text kept its id after the append widened the table.
+    assert.equal(next.rows[0]![1]!.children[0]!.id, "keep");
   });
 
   test("moveNode reparents prose into a cell and back, keeping marks, lists and last-child cleanup", async () => {

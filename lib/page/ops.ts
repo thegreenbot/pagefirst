@@ -150,6 +150,9 @@ function applyOp(page: Page, op: Op): void {
       );
       return;
     }
+    case "insertCellProse":
+      insertProseIntoCell(page, op.blockId, op.row, op.col, op.index, op.node);
+      return;
     case "insertSection":
       page.sections.splice(clampIndex(op.index, page.sections.length), 0, {
         id: op.id ?? createId("s"),

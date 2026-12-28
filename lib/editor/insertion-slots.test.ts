@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Section } from "@/lib/page/types";
-import { insertionSlots, type NodeRect } from "./insertion-slots";
+import { cellInsertionSlots, insertionSlots, type NodeRect } from "./insertion-slots";
 
 const p = (id: string) => ({ kind: "prose" as const, id, tag: "p" as const, text: id });
 const rect = (id: string, top: number, bottom: number): NodeRect => ({ id, top, bottom, left: 10, right: 110 });
@@ -49,4 +49,47 @@ test("falls back to a child's width when the theme does not tag sections", () =>
       [1, 60, 10, 110],
     ],
   );
+});
+
+test("columns cells get start, between and end slots with column labels", () => {
+  const sections: Section[] = [
+    {
+      id: "s1",
+      style: [],
+      children: [
+        {
+          kind: "block",
+          id: "cols",
+          name: "columns",
+          options: [],
+          rows: [[{ id: "c1", children: [p("left")] }, { id: "c2", children: [] }]],
+        },
+      ],
+    },
+  ];
+  const rects: NodeRect[] = [
+    { id: "s1", top: 0, bottom: 200, left: 0, right: 200 },
+    {
+      id: "cols",
+      top: 20,
+      bottom: 120,
+      left: 0,
+      right: 200,
+      cells: [
+        { top: 20, bottom: 120, left: 0, right: 90 },
+        { top: 20, bottom: 120, left: 110, right: 200 },
+      ],
+    },
+    { id: "left", top: 30, bottom: 50, left: 0, right: 90 },
+  ];
+  const slots = cellInsertionSlots(sections, rects, "cols");
+  assert.deepEqual(
+    slots.map((slot) => [slot.cell?.col, slot.index, slot.y, slot.label]),
+    [
+      [0, 0, 30, "Add at the start of column 1 of 2 of Columns block"],
+      [0, 1, 50, "Add at the end of column 1 of 2 of Columns block"],
+      [1, 0, 70, "Add to empty column 2 of 2 of Columns block"],
+    ],
+  );
+  assert.deepEqual(cellInsertionSlots(sections, rects, null), []);
 });

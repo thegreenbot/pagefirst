@@ -19,11 +19,12 @@ import { ImageControls, pickImageFile, uploadWorkspaceImage } from "@/components
 import { PreviewFrame } from "@/components/editor/preview-frame";
 import { DEVICE_WIDTH, SiteBar, type Device, type EditorMode } from "@/components/editor/site-bar";
 import { PagesTree } from "@/components/site/pages-tree";
-import { useCompactChrome } from "@/components/editor/use-viewport";
+import { useCoarsePointer, useCompactChrome } from "@/components/editor/use-viewport";
 import { useDevThemeLive } from "@/components/dev-theme-live";
 import { sameMarks } from "@/lib/page/marks";
 import type { CropRect } from "@/lib/editor/crop";
-import { insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
+import { INSERT_HIT_COARSE, INSERT_HIT_FINE, pickNearSlot } from "@/lib/editor/insertion-hit";
+import { cellInsertionSlots, insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
 import { applyOps } from "@/lib/page/ops";
 import { rebaseOps } from "@/lib/editor/rebase";
 import { STUDIO_IMAGE_ID, STUDIO_IMAGE_SVG } from "@/lib/page/fixture-media";
@@ -369,8 +370,11 @@ export function PageEditor({
   const inlineError = fatalError || (devMock ? rendered.error || null : null);
   const themeSignal = sandbox ? sandboxTheme.manifest.name : devMock && liveTheme ? `${liveTheme.revision}:${inlineError ?? ""}:${themeNote ?? ""}` : undefined;
   const located = locate(draft, selectedId);
-  const slots = useMemo(() => insertionSlots(draft.sections, rects), [draft.sections, rects]);
+  const sectionSlots = useMemo(() => insertionSlots(draft.sections, rects), [draft.sections, rects]);
   const topNode = located ? (located.block ?? located.prose ?? null) : null;
+  const columnsId = topNode?.kind === "block" && topNode.name === "columns" ? topNode.id : null;
+  const cellSlots = cellInsertionSlots(draft.sections, rects, columnsId);
+  const slots = [...sectionSlots, ...cellSlots];
   const topRect = topNode ? rects.find((rect) => rect.id === topNode.id) : undefined;
   const topSection = located?.section;
   const topIndex = topNode && topSection ? topSection.children.findIndex((child) => child.id === topNode.id) : -1;
@@ -384,13 +388,16 @@ export function PageEditor({
   const imageNode = located?.prose?.tag === "img" ? located.prose : null;
   const imageRect = imageNode ? rects.find((rect) => rect.id === imageNode.id) : undefined;
   const compactChrome = useCompactChrome();
+  const coarsePointer = useCoarsePointer();
+  const coarsePointerRef = useRef(coarsePointer);
+  coarsePointerRef.current = coarsePointer;
 
   useEffect(() => {
     if (needsDeepSettings) setSettingsOpen(true);
   }, [needsDeepSettings, selectedId]);
   // Where the Editor chip's Insert block goes: after the selected block, else the end of the page.
   const chipSlot =
-    (topNode && topSection ? slots.find((slot) => slot.sectionId === topSection.id && slot.index === topIndex + 1) : undefined) ?? slots[slots.length - 1] ?? null;
+    (topNode && topSection ? sectionSlots.find((slot) => slot.sectionId === topSection.id && slot.index === topIndex + 1) : undefined) ?? sectionSlots[sectionSlots.length - 1] ?? null;
   const history = useRef({ undo: () => {}, redo: () => {} });
   history.current = { undo, redo };
   useEffect(() => {
@@ -410,13 +417,8 @@ export function PageEditor({
   slotsRef.current = slots;
   const [nearKey, setNearKey] = useState<string | null>(null);
   function onPreviewPointer(y: number | null) {
-    let best: InsertionSlot | null = null;
-    if (y !== null) {
-      for (const slot of slotsRef.current) {
-        if (Math.abs(slot.y - y) <= 16 && (!best || Math.abs(slot.y - y) < Math.abs(best.y - y))) best = slot;
-      }
-    }
-    setNearKey(best?.key ?? null);
+    const hit = coarsePointerRef.current ? INSERT_HIT_COARSE : INSERT_HIT_FINE;
+    setNearKey((current) => pickNearSlot(slotsRef.current, y, current, hit));
   }
 
   function edit(op: Op, merge = false): boolean {
@@ -434,13 +436,28 @@ export function PageEditor({
   }
 
   /** Inserts at a boundary and moves the caret to the first thing the author can type in. */
+  function insertProseAt(slot: InsertionSlot, node: Prose): boolean {
+    if (slot.cell) {
+      return edit({
+        op: "insertCellProse",
+        blockId: slot.cell.blockId,
+        row: slot.cell.row,
+        col: slot.cell.col,
+        index: slot.index,
+        node,
+      });
+    }
+    return edit({ op: "insertProse", sectionId: slot.sectionId, index: slot.index, node });
+  }
+
   function insertAt(slot: InsertionSlot, kind: InsertKind) {
     if (!findSection(modelRef.current.draft, slot.sectionId)) return;
+    if (slot.cell && (kind === "hero" || kind === "columns" || kind === "cards")) return;
     if (kind === "image") {
       const place = (driveFileId: string, alt: string) => {
         if (!findSection(modelRef.current.draft, slot.sectionId)) return;
         const node: Prose = { kind: "prose", id: createId("p"), tag: "img", image: { driveFileId, alt } };
-        if (edit({ op: "insertProse", sectionId: slot.sectionId, index: slot.index, node })) setSelectedId(node.id);
+        if (insertProseAt(slot, node)) setSelectedId(node.id);
       };
       if (sandbox) {
         place(STUDIO_IMAGE_ID, "Studio");
@@ -459,9 +476,14 @@ export function PageEditor({
       });
       return;
     }
-    if (kind === "text") {
-      const node = paragraphNode();
-      if (edit({ op: "insertProse", sectionId: slot.sectionId, index: slot.index, node })) {
+    if (kind === "text" || kind === "heading" || kind === "list") {
+      const node: Prose =
+        kind === "heading"
+          ? { kind: "prose", id: createId("p"), tag: "h2", text: "" }
+          : kind === "list"
+            ? { kind: "prose", id: createId("p"), tag: "ul", items: [""] }
+            : paragraphNode();
+      if (insertProseAt(slot, node)) {
         setSelectedId(node.id);
         setFocusToken((token) => token + 1);
       }
@@ -1047,7 +1069,7 @@ export function PageEditor({
                           x,
                           y,
                           rects,
-                          slots,
+                          slots: sectionSlots,
                           canDropSibling: (slot) => siblingMoveIndex(draft, actionNode.id, slot) !== null,
                         })
                       }

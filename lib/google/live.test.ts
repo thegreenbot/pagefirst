@@ -307,6 +307,29 @@ test("foldInserts drops a node inserted and removed in the same commit", () => {
   assert.deepEqual(folded, []);
 });
 
+test("foldInserts writes a cell insert and a later image pick into one insert", () => {
+  const folded = foldInserts([
+    { op: "insertCellProse", blockId: "b", row: 0, col: 0, index: 1, node: { kind: "prose", id: "pic", tag: "img", image: { driveFileId: "", alt: "" } } },
+    { op: "setImage", nodeId: "pic", driveFileId: "m_abcd1234", alt: "Side" },
+  ]);
+  assert.equal(folded.length, 1);
+  assert.deepEqual((folded[0] as { node: Prose }).node.image, { driveFileId: "m_abcd1234", alt: "Side" });
+});
+
+test("foldInserts puts a cell insert into a block inserted in the same commit", () => {
+  const block = columns();
+  const folded = foldInserts([
+    { op: "insertBlock", sectionId: "s_start", index: 0, block },
+    { op: "insertCellProse", blockId: "b", row: 0, col: 0, index: 1, node: prose("extra", "More") },
+    { op: "replaceText", nodeId: "extra", text: "More text" },
+  ]);
+  assert.equal(folded.length, 1);
+  assert.deepEqual(
+    (folded[0] as { block: Block }).block.rows[0]![0]!.children.map((child) => child.text),
+    ["Left", "More text"],
+  );
+});
+
 test("moveNode takes the paragraph out and writes it back at the new index", async () => {
   let doc = editDoc();
   const writes: string[] = [];

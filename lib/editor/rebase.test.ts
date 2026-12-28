@@ -50,6 +50,20 @@ describe("rebaseOps", () => {
     if (block.kind === "block") assert.equal(block.rows[0]![0]!.children[0]!.id, intro.id);
   });
 
+  test("drops a cell insert when the author keeps the Doc's block", () => {
+    const base = aboutFixture();
+    const columns = base.sections[2]!.children[0]!;
+    assert.equal(columns.kind, "block");
+    if (columns.kind !== "block") return;
+    const result = rebaseOps(
+      base,
+      [{ op: "insertCellProse", blockId: columns.id, row: 0, col: 0, index: 0, node: { kind: "prose", id: "n_new", tag: "p", text: "Hi" } }],
+      new Set([`node:${columns.id}`]),
+    );
+    assert.equal(result.dropped.length, 1);
+    assert.equal(result.kept.length, 0);
+  });
+
   test("a metadata choice drops only that key", () => {
     const base = aboutFixture();
     const result = rebaseOps(base, [{ op: "setMetadata", key: "title", value: "T" }, { op: "setMetadata", key: "description", value: "D" }], new Set(["meta:title"]));
