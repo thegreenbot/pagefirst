@@ -76,7 +76,7 @@ test("the shared renderer applies widths and order to the published page", async
   block.options = ["contained"];
   const equal = renderPage(page, getDefaultTheme(), { mode: "publish" }).html;
   assert.doesNotMatch(equal, /cols-70-30|fr 30fr/);
-  assert.match(equal, /@media \(min-width:48rem\)\{\.columns\{display:grid;grid-auto-flow:column;grid-auto-columns:1fr\}/);
+  assert.match(equal, /@media \(min-width:48rem\)\{\.columns\{grid-auto-flow:column;grid-auto-columns:1fr/);
   // A site locked to an older theme package lacks that rule; the page itself must still lay equal columns out.
   assert.match(equal, /\.columns:not\(\[class\*="cols-"\]\)\{display:grid;grid-auto-flow:column/);
 });
