@@ -199,6 +199,9 @@ export function PreviewFrame({
           if (message.cmd === "link") setLinkRequest((value) => value + 1);
           break;
         case "pointer":
+          // Ignore iframe mouseleave: moving onto the overlay `+` leaves the
+          // frame but stays inside this wrapper (#432). Wrapper mouseleave clears.
+          if (message.y === null) break;
           latest.current.onPointer?.(message.y);
           break;
         case "layout":
@@ -266,7 +269,17 @@ export function PreviewFrame({
   }
 
   return (
-    <div className="relative">
+    <div
+      className="relative"
+      onMouseMove={(event) => {
+        // Overlay controls sit above the iframe, so the frame never sees this pointer.
+        if (event.target === frameRef.current) return;
+        const frame = frameRef.current;
+        if (!frame) return;
+        latest.current.onPointer?.(event.clientY - frame.getBoundingClientRect().top);
+      }}
+      onMouseLeave={() => latest.current.onPointer?.(null)}
+    >
       <iframe
         ref={frameRef}
         title="Page preview"
