@@ -17,10 +17,11 @@ import { ImageControls, pickImageFile, uploadWorkspaceImage } from "@/components
 import { PreviewFrame } from "@/components/editor/preview-frame";
 import { DEVICE_WIDTH, SiteBar, type Device, type EditorMode } from "@/components/editor/site-bar";
 import { PagesTree } from "@/components/site/pages-tree";
-import { useCompactChrome } from "@/components/editor/use-viewport";
+import { useCoarsePointer, useCompactChrome } from "@/components/editor/use-viewport";
 import { useDevThemeLive } from "@/components/dev-theme-live";
 import { sameMarks } from "@/lib/page/marks";
 import type { CropRect } from "@/lib/editor/crop";
+import { INSERT_HIT_COARSE, INSERT_HIT_FINE, pickNearSlot } from "@/lib/editor/insertion-hit";
 import { cellInsertionSlots, insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
 import { applyOps } from "@/lib/page/ops";
 import { rebaseOps } from "@/lib/editor/rebase";
@@ -381,6 +382,9 @@ export function PageEditor({
   const imageNode = located?.prose?.tag === "img" ? located.prose : null;
   const imageRect = imageNode ? rects.find((rect) => rect.id === imageNode.id) : undefined;
   const compactChrome = useCompactChrome();
+  const coarsePointer = useCoarsePointer();
+  const coarsePointerRef = useRef(coarsePointer);
+  coarsePointerRef.current = coarsePointer;
 
   useEffect(() => {
     if (needsDeepSettings) setSettingsOpen(true);
@@ -407,13 +411,8 @@ export function PageEditor({
   slotsRef.current = slots;
   const [nearKey, setNearKey] = useState<string | null>(null);
   function onPreviewPointer(y: number | null) {
-    let best: InsertionSlot | null = null;
-    if (y !== null) {
-      for (const slot of slotsRef.current) {
-        if (Math.abs(slot.y - y) <= 16 && (!best || Math.abs(slot.y - y) < Math.abs(best.y - y))) best = slot;
-      }
-    }
-    setNearKey(best?.key ?? null);
+    const hit = coarsePointerRef.current ? INSERT_HIT_COARSE : INSERT_HIT_FINE;
+    setNearKey((current) => pickNearSlot(slotsRef.current, y, current, hit));
   }
 
   function edit(op: Op, merge = false): boolean {
