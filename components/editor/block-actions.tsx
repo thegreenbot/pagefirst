@@ -142,7 +142,7 @@ export function BlockActions({
   const item = "flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-ink hover:bg-rule focus:bg-rule focus:outline-none disabled:opacity-40 pointer-coarse:py-3";
 
   return (
-    <div ref={root} className="pointer-events-none absolute inset-0">
+    <div ref={root} className="pointer-events-none absolute inset-0 z-20">
       {drag ? (
         <div
           aria-hidden

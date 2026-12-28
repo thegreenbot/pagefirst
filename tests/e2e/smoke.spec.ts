@@ -203,6 +203,19 @@ test.describe("on a phone, reordering", () => {
   });
 });
 
+test("the insert plus hit target is large enough to click without pixel-hunting", async ({ page }) => {
+  await page.goto("/edit/about");
+  const plus = page.getByRole("button", { name: /^Add at the end of section 1/ });
+  await plus.focus();
+  await expect(plus).toBeVisible();
+  const box = await plus.boundingBox();
+  expect(box).toBeTruthy();
+  expect(box!.width).toBeGreaterThanOrEqual(36);
+  expect(box!.height).toBeGreaterThanOrEqual(36);
+  await expect(plus).toHaveAttribute("aria-haspopup", "menu");
+  await expect(plus).toHaveAttribute("aria-expanded", "false");
+});
+
 test("contextual insertion: plus between blocks opens a menu, Escape restores focus, choosing inserts", async ({ page }) => {
   await page.goto("/edit/about");
   await expectChip(page, "Commit", false);
@@ -304,6 +317,16 @@ test("contextual insertion uses a bottom sheet", async ({ page }) => {
   const box = await menu.boundingBox();
   expect(box!.y + box!.height).toBeGreaterThan(780);
   expect(box!.width).toBeGreaterThan(380);
+});
+
+test("the insert plus has a 44px touch target", async ({ page }) => {
+  await page.goto("/edit/about");
+  const plus = page.getByRole("button", { name: /^Add at the end of section 1/ });
+  await plus.focus();
+  const box = await plus.boundingBox();
+  expect(box).toBeTruthy();
+  expect(box!.width).toBeGreaterThanOrEqual(44);
+  expect(box!.height).toBeGreaterThanOrEqual(44);
 });
 
 test("the formatting bar sits at the bottom of the screen while editing text", async ({ page }) => {
