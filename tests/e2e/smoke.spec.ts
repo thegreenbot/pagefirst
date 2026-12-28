@@ -88,7 +88,7 @@ test("the preview renders after a client-side navigation, when the page nonce ha
   const pagesPanel = page.getByRole("complementary", { name: "Site pages" });
   await expect(page.getByRole("button", { name: /Pages/ })).toBeVisible();
   await pagesPanel.getByRole("link", { name: "Notes" }).click();
-  await expect(page).toHaveURL(/\/edit\/.+$/);
+  await expect(page).toHaveURL(/\/edit\/(?!about(?:\?|$))/);
   await expect(page.getByRole("banner")).toContainText("/notes");
   const preview = page.frameLocator('iframe[title="Page preview"]');
   // The first test renames this page, so wait for a heading and not for its text.

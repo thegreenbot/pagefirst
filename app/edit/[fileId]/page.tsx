@@ -47,7 +47,6 @@ export default async function EditPage({
     redirect(returnTo ? `${homeHref}?${new URLSearchParams({ return: returnTo })}` : homeHref);
   }
   if (!isSafeId(fileId)) notFound();
-  if (requestedSite && !isSiteId(requestedSite)) notFound();
   let payload: PagePayload | null;
   try {
     payload = await getPage(fileId, session);
@@ -57,12 +56,14 @@ export default async function EditPage({
     throw error;
   }
   if (!payload) return <CannotOpen code="not_found" detail="Page not found" />;
+  // Sample pages have no site. A leftover `?siteId=sample` from the pages tree must still open.
+  if (!payload.sample && requestedSite && !isSiteId(requestedSite)) notFound();
   // The preview frame inherits this page's CSP, so its bridge script needs this request's nonce.
   const nonce = (await headers()).get("x-nonce") ?? "";
   // The site's locked theme and stored presentation (#56); sample pages use the default theme.
   const sub = session.sub;
   const resolved = payload.sample ? null : await resolveEditorSite(sub, fileId, requestedSite);
-  if (requestedSite && !resolved) notFound();
+  if (!payload.sample && requestedSite && !resolved) notFound();
   if (!requestedSite && resolved && (siteFlag === "1" || siteFlag === undefined)) {
     const extra = firstQuery(query.settings) === "site" ? { settings: "site" } : undefined;
     redirect(editorHref(fileId, resolved.siteId, extra));

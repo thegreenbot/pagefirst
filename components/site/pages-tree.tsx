@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { FolderPicker } from "@/components/site/folder-picker";
 import { filterPageTree, folderChoices, type PageStatus, type TreeNode } from "@/lib/site/page-tree";
-import { editorHref } from "@/lib/site/ids";
+import { editorHref, isSiteId } from "@/lib/site/ids";
 
 type Payload = {
   total: number;
@@ -206,7 +206,7 @@ export function PagesTree({ current, compact = false, siteId, workspace = false 
           {shown.length === 0 ? (
             <p className="px-1 text-sm text-ink-soft">{data.total === 0 ? (bound ? "No pages in this folder yet." : "No pages yet. Create one from your library.") : "No pages match."}</p>
           ) : (
-            <Nodes nodes={shown} current={current} depth={0} folders={folders} onMoved={refresh} siteId={siteId ?? data.siteId} />
+            <Nodes nodes={shown} current={current} depth={0} folders={folders} onMoved={refresh} siteId={siteId ?? (isSiteId(data.siteId) ? data.siteId : undefined)} />
           )}
         </>
       ) : null}
