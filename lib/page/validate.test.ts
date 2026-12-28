@@ -22,6 +22,7 @@ const valid: Record<string, object> = {
   insertSection: { op: "insertSection", index: 1 },
   removeNode: { op: "removeNode", nodeId: "n_1" },
   moveNode: { op: "moveNode", nodeId: "n_1", toSectionId: "s_2", index: 0 },
+  moveNodeCell: { op: "moveNode", nodeId: "n_1", toBlockId: "b_1", row: 0, col: 1, index: 0 },
   setImage: { op: "setImage", nodeId: "n_1", driveFileId: "m_abc", alt: "A cat" },
 };
 
@@ -64,6 +65,12 @@ const invalid: Record<string, [object, string][]> = {
   insertSection: [[{ op: "insertSection", index: LIMITS.maxIndex + 1 }, "ops[0].index"]],
   removeNode: [[{ op: "removeNode" }, "ops[0].nodeId"]],
   moveNode: [[{ op: "moveNode", nodeId: "n_1", toSectionId: "", index: 0 }, "ops[0].toSectionId"]],
+  moveNodeCell: [
+    [{ op: "moveNode", nodeId: "n_1", toBlockId: "b_1", row: 0, col: 1 }, "ops[0].index"],
+    [{ op: "moveNode", nodeId: "n_1", toBlockId: "", row: 0, col: 0, index: 0 }, "ops[0].toBlockId"],
+    [{ op: "moveNode", nodeId: "n_1", toBlockId: "b_1", row: -1, col: 0, index: 0 }, "ops[0].row"],
+    [{ op: "moveNode", nodeId: "n_1", toSectionId: "s_2", toBlockId: "b_1", row: 0, col: 0, index: 0 }, "ops[0].toSectionId"],
+  ],
   setImage: [[{ op: "setImage", nodeId: "n_1", driveFileId: "m_1", alt: "x".repeat(LIMITS.maxAltLength + 1) }, "ops[0].alt"]],
 };
 

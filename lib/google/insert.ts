@@ -16,7 +16,7 @@ import { markRequests } from "./commit";
 
 type Span = { start: number; end: number };
 
-type ParagraphPlan = {
+export type ParagraphPlan = {
   text: string;
   style: string;
   list?: "ul" | "ol";
@@ -24,11 +24,11 @@ type ParagraphPlan = {
 
 const HEADING: Record<string, string> = { h1: "HEADING_1", h2: "HEADING_2", h3: "HEADING_3", h4: "HEADING_4" };
 
-function oneLine(text: string | undefined): string {
+export function oneLine(text: string | undefined): string {
   return (text ?? "").replace(/[\r\n]+/g, " ");
 }
 
-function paragraphsOf(node: Prose): ParagraphPlan[] {
+export function paragraphsOf(node: Prose): ParagraphPlan[] {
   if (node.tag === "img") return [{ text: "", style: "NORMAL_TEXT" }]; // the picture itself is added after the paragraph
   if (node.tag === "ul" || node.tag === "ol") {
     const items = node.items && node.items.length > 0 ? node.items : [""];
@@ -131,7 +131,7 @@ function anchorFor(doc: DocsDocument, at: number): Anchor {
 }
 
 /** Style requests for paragraphs laid out one after another from `start`. */
-function styleRequests(start: number, plans: ParagraphPlan[], inheritedBullet: boolean): object[] {
+export function styleRequests(start: number, plans: ParagraphPlan[], inheritedBullet: boolean): object[] {
   const requests: object[] = [];
   const bullets: object[] = [];
   let pos = start;
@@ -161,7 +161,7 @@ function styleRequests(start: number, plans: ParagraphPlan[], inheritedBullet: b
 }
 
 /** One named range per paragraph, so a list keeps every item addressable. */
-function nameRequests(nodeId: string, start: number, plans: ParagraphPlan[]): object[] {
+export function nameRequests(nodeId: string, start: number, plans: ParagraphPlan[]): object[] {
   const requests: object[] = [];
   let pos = start;
   for (const plan of plans) {
@@ -260,6 +260,21 @@ export function cellContent(doc: DocsDocument, blockId: string, row: number, col
   const content = table.table?.rows?.[row + 1]?.tableCells?.[col]?.content;
   if (!content?.length) throw new Error(`Live commit could not find cell ${blockId}[${row}][${col}]`);
   return content;
+}
+
+/** Confirms the destination block and cell exist before a source node is removed. */
+export function assertCellDest(doc: DocsDocument, dest: { blockId: string; row: number; col: number }): Block {
+  const page = parseDocument(doc);
+  let block: Block | undefined;
+  for (const section of page.sections) {
+    for (const child of section.children) {
+      if (child.kind === "block" && child.id === dest.blockId) block = child;
+    }
+  }
+  if (!block) throw new Error(`Missing named range for ${dest.blockId}`);
+  if (!block.rows[dest.row]?.[dest.col]) throw new Error(`Live commit could not find cell ${dest.blockId}[${dest.row}][${dest.col}]`);
+  cellContent(doc, dest.blockId, dest.row, dest.col);
+  return block;
 }
 
 function cellIsBlank(content: DocsStructuralElement[]): boolean {

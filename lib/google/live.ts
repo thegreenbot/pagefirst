@@ -5,13 +5,15 @@ import {
   findInsertedTable,
   insertBlockTable,
   imageUri,
+  assertCellDest,
   insertCellProseRequests,
   insertProseRequests,
   insertSectionRequests,
   resolveImageUri,
   setBlockImageRequests,
 } from "@/lib/google/insert";
-import type { Block, DocsDocument, Op, Prose } from "@/lib/page/types";
+import { isCellMove, type Block, type DocsDocument, type Op, type Prose } from "@/lib/page/types";
+import { parseDocument } from "@/lib/page/parse";
 
 /** The slice of the Google client a live commit needs. */
 export type DocsWriter = {
@@ -283,8 +285,17 @@ export async function commitOpsLive(
       // Take the node out, then put the same content back where it goes, under the same id.
       // Bold, italic and links carry over, in a paragraph and inside a block's cells.
       const found = await attempt((d) => findNode(d, op.nodeId));
-      if (found.inBlock) throw new Error("Live commit cannot move a paragraph out of a block");
       const node = found.node;
+      if (isCellMove(op)) {
+        if (node.kind !== "prose") throw new Error("Live commit cannot nest blocks");
+        await attempt((d) => assertCellDest(d, { blockId: op.toBlockId, row: op.row, col: op.col }));
+      } else {
+        const page = await attempt((d) => parseDocument(d));
+        if (!page.sections.some((section) => section.id === op.toSectionId)) {
+          throw new Error(`Missing named range for ${op.toSectionId}`);
+        }
+        if (node.kind === "block" && found.inBlock) throw new Error("Live commit cannot nest blocks");
+      }
       // Refuse before the removal: a node that cannot be written back must not be taken out.
       const inner = node.kind === "block" ? node.rows.flat().flatMap((cell) => cell.children) : [node];
       if (node.kind === "block" && inner.some((item) => item.tag === "img")) {
@@ -297,12 +308,30 @@ export async function commitOpsLive(
       }
       await write(await attempt((d) => removeRequests(d, op.nodeId)));
       doc = await google.fetchDocument(token, fileId);
-      await insert(
-        node.kind === "block"
-          ? { op: "insertBlock", sectionId: op.toSectionId, index: op.index, block: node }
-          : { op: "insertProse", sectionId: op.toSectionId, index: op.index, node },
-        movedImageUri ? { ...options, imageUri: movedImageUri } : options,
-      );
+      if (isCellMove(op)) {
+        if (node.kind !== "prose") throw new Error("Live commit cannot nest blocks");
+        const insertOptions = movedImageUri ? { ...options, imageUri: movedImageUri } : options;
+        const requests = await attempt((d) =>
+          insertCellProseRequests(
+            d,
+            { op: "insertCellProse", blockId: op.toBlockId, row: op.row, col: op.col, index: op.index, node },
+            insertOptions,
+          ),
+        );
+        const pictureId = node.tag === "img" ? (node.image?.driveFileId ?? "") : "";
+        if (pictureId && options.withTempShare) {
+          await options.withTempShare(pictureId, () => write(requests));
+        } else {
+          await write(requests);
+        }
+      } else {
+        await insert(
+          node.kind === "block"
+            ? { op: "insertBlock", sectionId: op.toSectionId, index: op.index, block: node }
+            : { op: "insertProse", sectionId: op.toSectionId, index: op.index, node },
+          movedImageUri ? { ...options, imageUri: movedImageUri } : options,
+        );
+      }
     } else {
       await write(await attempt((d) => buildCommitRequests(d, step).requests));
     }

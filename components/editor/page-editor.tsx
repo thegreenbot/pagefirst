@@ -11,7 +11,9 @@ import { EditorChip } from "@/components/editor/editor-chip";
 import { EditorMenu } from "@/components/editor/editor-menu";
 import { ReorderSheet } from "@/components/editor/reorder-sheet";
 import { resolveLinkTarget } from "@/lib/editor/link-target";
-import { duplicateNode, moveTarget, nodeLabel, nodeSnippet } from "@/lib/editor/reorder";
+import { duplicateNode, nodeLabel, nodeSnippet } from "@/lib/editor/reorder";
+import { resolveDropTarget, siblingMoveIndex, type DropTarget } from "@/lib/editor/drop-target";
+import { locateNode } from "@/lib/page/cell";
 import { InsertionLayer, type InsertKind } from "@/components/editor/insertion-layer";
 import { ImageControls, pickImageFile, uploadWorkspaceImage } from "@/components/editor/image-controls";
 import { PreviewFrame } from "@/components/editor/preview-frame";
@@ -376,6 +378,10 @@ export function PageEditor({
   const topRect = topNode ? rects.find((rect) => rect.id === topNode.id) : undefined;
   const topSection = located?.section;
   const topIndex = topNode && topSection ? topSection.children.findIndex((child) => child.id === topNode.id) : -1;
+  const innerProse = located?.block && located.prose ? located.prose : null;
+  const actionNode = innerProse ?? topNode;
+  const actionRect = actionNode ? rects.find((rect) => rect.id === actionNode.id) : undefined;
+  const innerPlace = innerProse ? locateNode(draft, innerProse.id) : null;
   const styleTag =
     located?.prose && styleTags.includes(located.prose.tag) ? located.prose.tag : null;
   const needsDeepSettings = Boolean(located?.prose && (located.prose.tag === "ul" || located.prose.tag === "ol"));
@@ -521,6 +527,22 @@ export function PageEditor({
     return true;
   }
 
+  function applyDrop(nodeId: string, target: DropTarget) {
+    if (target.kind === "blocked") return;
+    if (target.kind === "cell") {
+      const place = locateNode(modelRef.current.draft, nodeId);
+      if (place.kind === "cell" && place.block.id === target.blockId && place.row === target.row && place.col === target.col && place.index === target.index) {
+        return;
+      }
+      if (!edit({ op: "moveNode", nodeId, toBlockId: target.blockId, row: target.row, col: target.col, index: target.index })) return;
+      setSelectedId(nodeId);
+      setAnnouncement(`Moved ${nodeLabel(locate(modelRef.current.draft, nodeId)?.prose ?? { kind: "prose", id: nodeId, tag: "p" })}. ${target.label}.`);
+      return;
+    }
+    const to = siblingMoveIndex(modelRef.current.draft, nodeId, target.slot);
+    if (to) moveNodeTo(nodeId, to.toSectionId, to.index);
+  }
+
   function moveBlock(sectionId: string, nodeId: string, direction: -1 | 1) {
     const section = findSection(modelRef.current.draft, sectionId);
     if (!section) return;
@@ -528,6 +550,15 @@ export function PageEditor({
     const index = from + direction;
     if (from < 0 || index < 0 || index >= section.children.length) return;
     moveNodeTo(nodeId, sectionId, index);
+  }
+
+  function moveInner(nodeId: string, direction: -1 | 1) {
+    const place = locateNode(modelRef.current.draft, nodeId);
+    if (place.kind !== "cell") return;
+    const index = place.index + direction;
+    if (index < 0 || index >= place.block.rows[place.row]![place.col]!.children.length) return;
+    if (!edit({ op: "moveNode", nodeId, toBlockId: place.block.id, row: place.row, col: place.col, index })) return;
+    setAnnouncement(`Moved ${nodeLabel(place.node)} to position ${index + 1} of the cell.`);
   }
 
   function duplicateTopNode(sectionId: string, nodeId: string) {
@@ -1010,24 +1041,52 @@ export function PageEditor({
                       }}
                     />
                   ) : null}
-                  {topNode && topRect && topSection && !(imageNode && compactChrome) ? (
+                  {innerProse && topNode && topRect && topSection && !dragging ? (
                     <BlockActions
                       label={nodeLabel(topNode)}
                       rect={topRect}
-                      slots={sectionSlots}
+                      resolveDrop={() => null}
                       canMoveUp={topIndex > 0}
                       canMoveDown={topIndex >= 0 && topIndex < topSection.children.length - 1}
-                      canDrop={(slot) => moveTarget(draft.sections, topNode.id, slot) !== null}
                       onMove={(direction) => moveBlock(topSection.id, topNode.id, direction)}
                       onDuplicate={() => duplicateTopNode(topSection.id, topNode.id)}
                       onDelete={() => deleteTopNode(topNode.id)}
                       onReorder={() => setReordering(true)}
                       onColumnLayout={topNode.kind === "block" && topNode.name === "columns" ? () => setColumnSheet(true) : undefined}
-                      onDrop={(slot) => {
-                        const to = moveTarget(draft.sections, topNode.id, slot);
-                        if (to) moveNodeTo(topNode.id, to.toSectionId, to.index);
-                      }}
+                      onDrop={() => undefined}
                       onDragChange={setDragging}
+                      showGrip={false}
+                    />
+                  ) : null}
+                  {actionNode && actionRect && topSection && !(imageNode && compactChrome) ? (
+                    <BlockActions
+                      label={nodeLabel(actionNode)}
+                      rect={actionRect}
+                      resolveDrop={(x, y) =>
+                        resolveDropTarget({
+                          page: draft,
+                          node: actionNode,
+                          x,
+                          y,
+                          rects,
+                          slots: sectionSlots,
+                          canDropSibling: (slot) => siblingMoveIndex(draft, actionNode.id, slot) !== null,
+                        })
+                      }
+                      canMoveUp={innerPlace?.kind === "cell" ? innerPlace.index > 0 : topIndex > 0}
+                      canMoveDown={
+                        innerPlace?.kind === "cell"
+                          ? innerPlace.index < innerPlace.block.rows[innerPlace.row]![innerPlace.col]!.children.length - 1
+                          : topIndex >= 0 && topIndex < topSection.children.length - 1
+                      }
+                      onMove={(direction) => (innerProse ? moveInner(innerProse.id, direction) : moveBlock(topSection.id, actionNode.id, direction))}
+                      onDuplicate={() => duplicateTopNode(topSection.id, actionNode.id)}
+                      onDelete={() => deleteTopNode(actionNode.id)}
+                      onReorder={() => setReordering(true)}
+                      onColumnLayout={!innerProse && topNode?.kind === "block" && topNode.name === "columns" ? () => setColumnSheet(true) : undefined}
+                      onDrop={(target) => applyDrop(actionNode.id, target)}
+                      onDragChange={setDragging}
+                      showMenu={!innerProse}
                     />
                   ) : null}
                 </>

@@ -58,8 +58,21 @@ export type Op =
   /** `id` names the new section so later ops can use it; one is made when it is left out. */
   | { op: "insertSection"; index: number; id?: string }
   | { op: "removeNode"; nodeId: string }
+  /**
+   * Top-level reorder uses `toSectionId`. Reparenting a `Prose` into a block cell
+   * (#433) uses `toBlockId` + `row` + `col`. `index` is counted after the node is
+   * taken out, matching the original `moveNode` contract.
+   */
   | { op: "moveNode"; nodeId: string; toSectionId: string; index: number }
+  | { op: "moveNode"; nodeId: string; toBlockId: string; row: number; col: number; index: number }
   | { op: "setImage"; nodeId: string; driveFileId: string; alt: string };
+
+/** True when a `moveNode` targets a block cell rather than a section. */
+export function isCellMove(
+  op: Extract<Op, { op: "moveNode" }>,
+): op is Extract<Op, { op: "moveNode"; toBlockId: string }> {
+  return "toBlockId" in op && typeof op.toBlockId === "string";
+}
 
 export type DocsRange = { startIndex?: number; endIndex?: number };
 

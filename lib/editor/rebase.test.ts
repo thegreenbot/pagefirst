@@ -39,6 +39,17 @@ describe("rebaseOps", () => {
     assert.equal(result.kept.length, 1);
   });
 
+  test("keeps a reparent into a cell when the Doc still has the node and the block", () => {
+    const base = aboutFixture();
+    const intro = base.sections[0]!.children[1] as Prose;
+    const columns = base.sections[2]!.children[0]!;
+    const result = rebaseOps(base, [{ op: "moveNode", nodeId: intro.id, toBlockId: columns.id, row: 0, col: 0, index: 0 }], new Set());
+    assert.equal(result.dropped.length, 0);
+    const block = result.page.sections[2]!.children[0]!;
+    assert.equal(block.kind, "block");
+    if (block.kind === "block") assert.equal(block.rows[0]![0]!.children[0]!.id, intro.id);
+  });
+
   test("drops a cell insert when the author keeps the Doc's block", () => {
     const base = aboutFixture();
     const columns = base.sections[2]!.children[0]!;

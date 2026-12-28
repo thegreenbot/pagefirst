@@ -230,6 +230,42 @@ test("removeNode keeps the body's last newline", () => {
   assert.deepEqual(removeRequests(doc, "l"), [{ deleteContentRange: { range: { startIndex: 12, endIndex: 16 } } }]);
 });
 
+test("removeNode keeps a cell's last newline when the only paragraph leaves", () => {
+  const doc: DocsDocument = {
+    body: {
+      content: [
+        { startIndex: 0, endIndex: 1 },
+        {
+          startIndex: 1,
+          endIndex: 19,
+          table: {
+            rows: [
+              { tableCells: [{ content: [para(3, "columns")] }] },
+              { tableCells: [{ content: [para(13, "Only")] }] },
+            ],
+          },
+        },
+        para(19, ""),
+      ],
+    },
+    namedRanges: {
+      "pg/node/b": { name: "pg/node/b", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 19 }] }] },
+      "pg/node/only": { name: "pg/node/only", namedRanges: [{ ranges: [{ startIndex: 13, endIndex: 18 }] }] },
+    },
+  };
+  assert.deepEqual(removeRequests(doc, "only"), [{ deleteContentRange: { range: { startIndex: 13, endIndex: 17 } } }]);
+});
+
+test("moveNode into a missing cell refuses before any write", async () => {
+  const writes: unknown[] = [];
+  const google: DocsWriter = { fetchDocument: async () => editDoc(), batchUpdate: async (_t, _f, r) => writes.push(r) };
+  await assert.rejects(
+    commitOpsLive(google, "t", "d", editDoc(), [{ op: "moveNode", nodeId: "p", toBlockId: "missing", row: 0, col: 0, index: 0 }]),
+    /Missing named range/,
+  );
+  assert.equal(writes.length, 0);
+});
+
 test("setTag restyles a paragraph and lifts a list item out of its list", () => {
   assert.deepEqual(setTagRequests(editDoc(), "p", "h2"), [
     {

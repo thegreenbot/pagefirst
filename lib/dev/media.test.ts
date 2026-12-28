@@ -147,6 +147,43 @@ describe("dev-mock media store (#265)", () => {
     assert.equal(insert.insertInlineImage.uri, `http://127.0.0.1:3847/api/media/${id}`);
   });
 
+  test("moving an uploaded picture into a cell resolves the media URI before the source is removed", async () => {
+    enableMock();
+    const mock = new MockDocs();
+    const ctx: ServiceContext = {
+      actor: { sub: "dev-mock", client: "ui" },
+      source: googleSource("dev-mock-access-token", mock.client()),
+      requestId: "r-media-move",
+    };
+    const created = await createPage(ctx, "Photos");
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+    const { id } = await saveMedia(png, "image/png");
+    const img: Prose = { kind: "prose", id: "n_img", tag: "img", image: { driveFileId: id, alt: "A plant" } };
+    const block = {
+      kind: "block" as const,
+      id: "blk",
+      name: "columns",
+      options: [] as string[],
+      rows: [[{ id: "c1", children: [{ kind: "prose" as const, id: "t1", tag: "p" as const, text: "Left" }] }, { id: "c2", children: [{ kind: "prose" as const, id: "t2", tag: "p" as const, text: "Right" }] }]],
+    };
+    let result = await commit(ctx, created.page.fileId, created.page.revisionId, [
+      { op: "insertProse", sectionId: created.page.sections[0]!.id, index: 0, node: img },
+      { op: "insertBlock", sectionId: created.page.sections[0]!.id, index: 1, block },
+    ]);
+    assert.ok(result.ok, JSON.stringify(result));
+    if (!result.ok) return;
+    result = await commit(ctx, result.page.fileId, result.page.revisionId, [
+      { op: "moveNode", nodeId: "n_img", toBlockId: "blk", row: 0, col: 1, index: 1 },
+    ]);
+    assert.ok(result.ok, JSON.stringify(result));
+    if (!result.ok) return;
+    const columns = result.page.sections[0]!.children.find((n) => n.kind === "block");
+    assert.ok(columns && columns.kind === "block");
+    if (!columns || columns.kind !== "block") return;
+    assert.equal(columns.rows[0]![1]!.children.some((child) => child.tag === "img" && child.image?.driveFileId === id), true);
+    assert.equal(result.page.sections[0]!.children.some((child) => child.id === "n_img"), false);
+  });
+
   test("an image inserted into a columns cell is fetched with the mock media URL", async () => {
     enableMock();
     const mock = new MockDocs();
