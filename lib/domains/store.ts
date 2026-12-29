@@ -1,11 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { query } from "@/lib/db/client";
+import { publishDomain } from "@/lib/publish/sites";
 
 /**
  * A site's custom domains (#183). Only the site's owner can add or remove one,
  * and a hostname belongs to one site at a time. Whether a domain serves traffic
  * is decided by its status, which the domain service (#186) moves.
  */
+
+export const ADMIN_DIRECT_DOMAIN_REF = "admin:direct";
 
 export type DomainStatus = "pending" | "verifying" | "active" | "error" | "removed";
 
@@ -83,6 +86,23 @@ export async function createDomain(ownerSub: string, siteId: string, hostname: s
   }
 }
 
+/** Adds an active direct domain attached by a system administrator (no SaaS provider). */
+export async function createAdminDirectDomain(siteId: string, hostname: string): Promise<SiteDomain> {
+  const exists = await query("SELECT 1 FROM sites WHERE id = $1", [siteId]);
+  if (exists.length === 0) throw new DomainError("not_found", "Site not found");
+  try {
+    const rows = await query<Row>(
+      `INSERT INTO site_domains (site_id, hostname, status, verification_token, provider_ref, verified_at)
+       VALUES ($1, $2, 'active', $3, $4, now()) RETURNING ${COLUMNS}`,
+      [siteId, hostname, randomBytes(24).toString("hex"), ADMIN_DIRECT_DOMAIN_REF],
+    );
+    return toDomain(rows[0]!);
+  } catch (error) {
+    if ((error as { code?: string }).code === "23505") throw new DomainError("taken", "That domain is already in use");
+    throw error;
+  }
+}
+
 /** The site's domains that have not been removed, oldest first. */
 export async function listDomains(ownerSub: string, siteId: string): Promise<SiteDomain[]> {
   await requireOwnedSite(ownerSub, siteId);
@@ -133,6 +153,11 @@ export async function setDomainStatus(
 /** Marks the owner's domain removed, freeing the hostname. Returns it, or throws not_found. */
 export async function removeDomain(ownerSub: string, siteId: string, id: string): Promise<SiteDomain> {
   await requireOwnedSite(ownerSub, siteId);
+  return removeDomainById(siteId, id);
+}
+
+/** Marks a site's domain removed without checking owner_sub (system admin detach). */
+export async function removeDomainById(siteId: string, id: string): Promise<SiteDomain> {
   const rows = await query<Row>(
     `UPDATE site_domains SET status = 'removed', removed_at = now() WHERE id = $1 AND site_id = $2 AND status <> 'removed' RETURNING ${COLUMNS}`,
     [id, siteId],
@@ -144,6 +169,11 @@ export async function removeDomain(ownerSub: string, siteId: string, id: string)
 /** One of the site's domains that has not been removed, or null. */
 export async function getDomain(ownerSub: string, siteId: string, id: string): Promise<SiteDomain | null> {
   await requireOwnedSite(ownerSub, siteId);
+  return getDomainById(siteId, id);
+}
+
+/** One of the site's domains without checking owner_sub (system admin detach), or null. */
+export async function getDomainById(siteId: string, id: string): Promise<SiteDomain | null> {
   const rows = await query<Row>(`SELECT ${COLUMNS} FROM site_domains WHERE id = $1 AND site_id = $2 AND status <> 'removed'`, [id, siteId]);
   return rows[0] ? toDomain(rows[0]) : null;
 }
@@ -167,9 +197,12 @@ export async function setGraceUntil(id: string, until: Date | null): Promise<voi
   await query("UPDATE site_domains SET grace_until = $2 WHERE id = $1", [id, until]);
 }
 
-/** Active custom hostnames, so the cost of serving them is visible. */
+/** Active provider-backed custom hostnames, so the cost of serving them is visible. */
 export async function countActiveDomains(): Promise<number> {
-  const rows = await query<{ n: string }>("SELECT count(*)::text AS n FROM site_domains WHERE status = 'active'");
+  const rows = await query<{ n: string }>(
+    "SELECT count(*)::text AS n FROM site_domains WHERE status = 'active' AND provider_ref IS DISTINCT FROM $1",
+    [ADMIN_DIRECT_DOMAIN_REF],
+  );
   return Number(rows[0]?.n ?? 0);
 }
 
@@ -190,15 +223,26 @@ export async function unblockHostname(hostname: string): Promise<void> {
   await query("DELETE FROM blocked_domains WHERE hostname = $1", [hostname]);
 }
 
-/** Every domain row that isn't removed, with its hostname, for the sweeper. */
+/** Every domain row that isn't removed, plus active site subdomains, for the sweeper. */
 export async function heldHostnames(): Promise<Set<string>> {
   const rows = await query<{ hostname: string }>("SELECT hostname FROM site_domains WHERE status <> 'removed'");
-  return new Set(rows.map((row) => row.hostname));
+  const held = new Set(rows.map((row) => row.hostname));
+  const domain = publishDomain();
+  if (domain) {
+    const sites = await query<{ subdomain: string }>("SELECT subdomain FROM sites WHERE subdomain IS NOT NULL");
+    for (const row of sites) {
+      held.add(`${row.subdomain.toLowerCase()}.${domain}`);
+    }
+  }
+  return held;
 }
 
-/** Provider refs of domains that aren't removed. */
+/** Provider refs of domains that aren't removed and live at an external domain provider. */
 export async function heldProviderRefs(): Promise<Set<string>> {
-  const rows = await query<{ provider_ref: string }>("SELECT provider_ref FROM site_domains WHERE status <> 'removed' AND provider_ref IS NOT NULL");
+  const rows = await query<{ provider_ref: string }>(
+    "SELECT provider_ref FROM site_domains WHERE status <> 'removed' AND provider_ref IS NOT NULL AND provider_ref <> $1",
+    [ADMIN_DIRECT_DOMAIN_REF],
+  );
   return new Set(rows.map((row) => row.provider_ref));
 }
 

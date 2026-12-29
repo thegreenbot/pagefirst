@@ -39,7 +39,15 @@ describe("admin site access API (#390)", { skip: dbUrl ? false : "set TEST_DATAB
     await sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     app = await startApp({
       google: true,
-      env: { DATABASE_URL: dbUrl, TOKEN_ENCRYPTION_KEY: tokenKey, PAGEFIRST_SYSTEM_ADMINS: "fake-sub" },
+      env: {
+        DATABASE_URL: dbUrl,
+        TOKEN_ENCRYPTION_KEY: tokenKey,
+        PAGEFIRST_SYSTEM_ADMINS: "fake-sub",
+        PUBLISH_DOMAIN: "sites-dogfood.com",
+        CLOUDFLARE_ACCOUNT_ID: "acct",
+        R2_BUCKET: "pagefirst-sites",
+        R2_API_TOKEN: "fake-r2-token",
+      },
     });
     cookie = await signIn(app.base);
     await sql(
@@ -56,7 +64,7 @@ describe("admin site access API (#390)", { skip: dbUrl ? false : "set TEST_DATAB
     await app?.stop();
   });
 
-  test("reassigns owner, manages members, unbinds, binds marketing site, and audits before/after", async () => {
+  test("reassigns owner, manages members, unbinds, attaches/detaches domains directly, and audits before/after", async () => {
     const [{ max_id: sinceId }] = await sql("SELECT COALESCE(max(id), 0)::text AS max_id FROM audit_events");
     const jsonHeaders = { cookie, "content-type": "application/json", "sec-fetch-site": "same-origin" };
 
@@ -132,17 +140,47 @@ describe("admin site access API (#390)", { skip: dbUrl ? false : "set TEST_DATAB
     assert.equal(unboundSite.owner_sub, null);
     assert.equal(unboundSite.org_id, null);
 
-    // Marketing owner route remains compatible
-    const bindMkt = await fetch(`${app.base}/api/admin/marketing-owner`, {
+    // Direct admin domain attach/detach
+    const refusedApp = await fetch(`${app.base}/api/admin/sites/site-target/domains`, {
       method: "POST",
       headers: jsonHeaders,
-      body: JSON.stringify({}),
+      body: JSON.stringify({ hostname: "app.sites-dogfood.com" }),
     });
-    assert.equal(bindMkt.status, 200);
-    const bindMktBody = await bindMkt.json();
-    assert.equal(bindMktBody.siteId, "site_pagefirst");
-    assert.equal(bindMktBody.ownerSub, "fake-sub");
-    assert.equal(bindMktBody.created, true);
+    assert.equal(refusedApp.status, 400);
+
+    const attachApex = await fetch(`${app.base}/api/admin/sites/site-target/domains`, {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ hostname: "sites-dogfood.com" }),
+    });
+    assert.equal(attachApex.status, 201);
+    const apexBody = await attachApex.json();
+    assert.equal(apexBody.domain.hostname, "sites-dogfood.com");
+    assert.equal(apexBody.domain.providerRef, "admin:direct");
+    assert.equal(apexBody.domain.status, "active");
+
+    const attachWww = await fetch(`${app.base}/api/admin/sites/site-target/domains`, {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ hostname: "www.sites-dogfood.com" }),
+    });
+    assert.equal(attachWww.status, 201);
+    const wwwBody = await attachWww.json();
+    assert.equal(wwwBody.domain.hostname, "www.sites-dogfood.com");
+
+    const detachApex = await fetch(`${app.base}/api/admin/sites/site-target/domains/${encodeURIComponent(apexBody.domain.id)}`, {
+      method: "DELETE",
+      headers: { cookie, "sec-fetch-site": "same-origin" },
+    });
+    assert.equal(detachApex.status, 200);
+    assert.deepEqual(await detachApex.json(), { ok: true, hostname: "sites-dogfood.com" });
+
+    const detachWww = await fetch(`${app.base}/api/admin/sites/site-target/domains/${encodeURIComponent(wwwBody.domain.id)}`, {
+      method: "DELETE",
+      headers: { cookie, "sec-fetch-site": "same-origin" },
+    });
+    assert.equal(detachWww.status, 200);
+    assert.deepEqual(await detachWww.json(), { ok: true, hostname: "www.sites-dogfood.com" });
 
     const audits = await sql(
       "SELECT event, actor_sub, site_id, page_path FROM audit_events WHERE id > $1::bigint ORDER BY id",
@@ -154,5 +192,7 @@ describe("admin site access API (#390)", { skip: dbUrl ? false : "set TEST_DATAB
     assert.match(byEvent["admin.site.member_added"].page_path, /^member:.*:member-c:none->editor$/);
     assert.match(byEvent["admin.site.member_removed"].page_path, /^member:.*:member-c:editor->none$/);
     assert.match(byEvent["admin.site.unbound"].page_path, /^unbind:owner-b\/.*->none\/none$/);
+    assert.ok(audits.some((a) => a.event === "admin.site.domain_attached" && a.site_id === "site-target" && a.page_path === "sites-dogfood.com"));
+    assert.ok(audits.some((a) => a.event === "admin.site.domain_detached" && a.site_id === "site-target" && a.page_path === "sites-dogfood.com"));
   });
 });

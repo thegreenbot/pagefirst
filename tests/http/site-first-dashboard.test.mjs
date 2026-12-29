@@ -35,6 +35,7 @@ describe("site-first dashboard and siteId propagation", { skip: dbUrl ? false : 
   let app;
   let cookie;
   let personalId;
+  let studioId;
 
   before(async () => {
     await sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
@@ -52,14 +53,12 @@ describe("site-first dashboard and siteId propagation", { skip: dbUrl ? false : 
     });
     cookie = await signIn(app.base);
     await fetch(`${app.base}/api/site/theme`, { headers: { cookie } });
-    const [personal] = await sql("SELECT id FROM sites WHERE owner_sub = 'fake-sub' AND id <> 'site_pagefirst' ORDER BY created_at, id LIMIT 1");
+    const [personal] = await sql("SELECT id FROM sites WHERE owner_sub = 'fake-sub' ORDER BY created_at, id LIMIT 1");
     personalId = personal.id;
-    const bind = await fetch(`${app.base}/api/admin/marketing-owner`, {
-      method: "POST",
-      headers: { cookie, "content-type": "application/json", "sec-fetch-site": "same-origin" },
-      body: JSON.stringify({}),
-    });
-    assert.equal(bind.status, 200);
+    studioId = "site_studio_440";
+    await sql("INSERT INTO organizations (id, name, plan) VALUES ('org_studio_440', 'Studio', 'pro')");
+    await sql("INSERT INTO org_members (org_id, sub, role) VALUES ('org_studio_440', 'fake-sub', 'owner')");
+    await sql("INSERT INTO sites (id, owner_sub, org_id, subdomain) VALUES ($1, 'fake-sub', 'org_studio_440', 'studio440')", [studioId]);
   });
 
   after(async () => {
@@ -67,26 +66,26 @@ describe("site-first dashboard and siteId propagation", { skip: dbUrl ? false : 
   });
 
   test("dashboard drops the global Pages bar and scopes actions to each site", async () => {
-    const library = await fetch(`${app.base}/library`, { headers: { cookie } });
+    const library = await fetch(`${app.base}/`, { headers: { cookie } });
     assert.equal(library.status, 200);
     const html = await library.text();
     assert.equal(html.includes("dashboard-page-actions"), false);
     assert.equal(html.includes("Browse all pages"), false);
     assert.match(html, /Personal site|Personal/);
-    assert.match(html, /pagefirst\.io \(marketing\)/);
+    assert.match(html, /Studio/);
     assert.match(html, new RegExp(`/sites/${personalId}/pages`));
-    assert.match(html, /\/sites\/site_pagefirst\/pages/);
+    assert.match(html, new RegExp(`/sites/${studioId}/pages`));
     assert.match(html, /New page in /);
   });
 
   test("legacy ?view=all does not open an unscoped library", async () => {
-    const res = await fetch(`${app.base}/library?view=all`, { headers: { cookie }, redirect: "manual" });
+    const res = await fetch(`${app.base}/?view=all`, { headers: { cookie }, redirect: "manual" });
     assert.ok(res.status === 307 || res.status === 302 || res.status === 303);
     const location = res.headers.get("location") ?? "";
     assert.equal(location.includes("view=all"), false);
   });
 
-  test("creating and publishing from Personal sends that site and never site_pagefirst", async () => {
+  test("creating and publishing from Personal sends that site and never the other site", async () => {
     const created = await fetch(`${app.base}/api/site/pages?siteId=${encodeURIComponent(personalId)}`, {
       method: "POST",
       headers: { cookie, "content-type": "application/json", "sec-fetch-site": "same-origin" },
@@ -101,7 +100,7 @@ describe("site-first dashboard and siteId propagation", { skip: dbUrl ? false : 
     const editorHtml = await editor.text();
     assert.match(editorHtml, /Personal site/);
     assert.match(editorHtml, new RegExp(`data-site-id="${personalId}"`));
-    assert.equal(editorHtml.includes(`data-site-id="site_pagefirst"`), false);
+    assert.equal(editorHtml.includes(`data-site-id="${studioId}"`), false);
 
     const published = await fetch(`${app.base}/api/pages/${encodeURIComponent(fileId)}/publish`, {
       method: "POST",
@@ -118,7 +117,7 @@ describe("site-first dashboard and siteId propagation", { skip: dbUrl ? false : 
     assert.equal(body.warning, undefined, body.warning);
     const [event] = await sql("SELECT site_id FROM audit_events WHERE event = 'page.publish' AND file_id = $1 ORDER BY id DESC LIMIT 1", [fileId]);
     assert.equal(event.site_id, personalId);
-    assert.notEqual(event.site_id, "site_pagefirst");
+    assert.notEqual(event.site_id, studioId);
     const rows = await sql("SELECT site_id FROM site_pages WHERE file_id = $1", [fileId]);
     assert.deepEqual(rows.map((row) => row.site_id), [personalId]);
   });

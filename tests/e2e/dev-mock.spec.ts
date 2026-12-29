@@ -27,8 +27,7 @@ test("site workspace prepares a managed asset folder inside the bound Drive root
 });
 
 test("dev-mock signs in implicitly and lists the seed library", async ({ page }) => {
-  // On one origin (local / preview) the library is `/library`; `/` is marketing (#301).
-  await page.goto("/library");
+  await page.goto("/");
   await expect(page.getByRole("status").filter({ hasText: "Local mock" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await expect(page.getByText("These are sample pages.")).toHaveCount(0);

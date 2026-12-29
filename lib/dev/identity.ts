@@ -19,5 +19,3 @@ export const DEV_MOCK_STUDIO_SITE_ID = "site_dev_studio";
 export const DEV_MOCK_ROOT_FOLDER_ID = "mockfolder_site01";
 export const DEV_MOCK_BLOG_FOLDER_ID = "mockfolder_blog01";
 export const DEV_MOCK_STUDIO_FOLDER_ID = "mockfolder_studio1";
-/** Bound Drive folder for `site_pagefirst` in mock, so the marketing seed can run (#355). */
-export const DEV_MOCK_MARKETING_FOLDER_ID = "mockfolder_mkt001";

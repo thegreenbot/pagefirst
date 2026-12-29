@@ -4,7 +4,7 @@ import { editorHref, isSiteId } from "./ids";
 
 describe("site ids and editor links (#440)", () => {
   test("accepts the site id format used by requireSite", () => {
-    assert.equal(isSiteId("site_pagefirst"), true);
+    assert.equal(isSiteId("site_custom"), true);
     assert.equal(isSiteId("site-alice"), true);
     assert.equal(isSiteId("../etc"), false);
     assert.equal(isSiteId(""), false);

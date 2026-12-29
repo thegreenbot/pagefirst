@@ -12,7 +12,6 @@ import { ServiceError } from "@/lib/service/context";
 import { getPage, listPages, sessionContext } from "@/lib/store";
 import type { PagePayload } from "@/lib/page/types";
 import { availableThemes, renderContextFor } from "@/lib/site/theme-config";
-import { editorHomeHref } from "@/lib/http/request-surface";
 import { getEditorSession, safeReturnPath } from "@/lib/session";
 import { resolveEditorSite } from "@/lib/site/editor-site";
 import { editorHref, isSiteId } from "@/lib/site/ids";
@@ -38,13 +37,12 @@ export default async function EditPage({
   const siteFlag = firstQuery(query.site);
   const requestedSite = firstQuery(query.siteId)?.trim() || null;
   const session = await getEditorSession();
-  const homeHref = await editorHomeHref();
   if (!session) {
     const next = requestedSite && isSiteId(requestedSite)
       ? editorHref(fileId, requestedSite)
       : `/edit/${fileId}${siteFlag === "1" ? "?site=1" : ""}`;
     const returnTo = safeReturnPath(next);
-    redirect(returnTo ? `${homeHref}?${new URLSearchParams({ return: returnTo })}` : homeHref);
+    redirect(returnTo ? `/?${new URLSearchParams({ return: returnTo })}` : "/");
   }
   if (!isSafeId(fileId)) notFound();
   let payload: PagePayload | null;
@@ -126,7 +124,6 @@ export default async function EditPage({
 }
 
 async function CannotOpen({ code, detail }: { code: string; detail: string }) {
-  const homeHref = await editorHomeHref();
   return (
     <>
       <AppHeader />
@@ -138,7 +135,7 @@ async function CannotOpen({ code, detail }: { code: string; detail: string }) {
         <p className="mt-4 text-sm text-ink-soft">
           Google said: {detail} ({code})
         </p>
-        <Link href={homeHref} className="mt-8 inline-block border border-ink px-4 py-2 text-sm text-ink">
+        <Link href="/" className="mt-8 inline-block border border-ink px-4 py-2 text-sm text-ink">
           Back to pages
         </Link>
       </main>

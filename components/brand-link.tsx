@@ -1,10 +1,7 @@
 import Link from "next/link";
 
-/**
- * Editor wordmark. Defaults to `/library`, which the app host redirects to `/`
- * and a single-host deploy serves as the page list.
- */
-export function BrandLink({ href = "/library", className = "", prefetch }: { href?: string; className?: string; prefetch?: boolean }) {
+/** Editor wordmark. Defaults to the app home (`/`). */
+export function BrandLink({ href = "/", className = "", prefetch }: { href?: string; className?: string; prefetch?: boolean }) {
   return (
     <Link
       href={href}

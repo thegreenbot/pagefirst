@@ -362,7 +362,7 @@ export function ImageCropDialog({
               <p className="mt-1 text-xs text-ink-soft">
                 Crops are temporary in the Sandbox and discarded on reload.{" "}
                 {sandboxSignedIn ? (
-                  <Link href="/library" prefetch={false} className="text-green underline underline-offset-2">
+                  <Link href="/" prefetch={false} className="text-green underline underline-offset-2">
                     Open your workspace
                   </Link>
                 ) : (

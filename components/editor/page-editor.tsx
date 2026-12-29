@@ -1112,7 +1112,7 @@ export function PageEditor({
                                 initialCrop: info.crop,
                                 isCropped: info.isCropped,
                                 sandboxSignedIn,
-                                loginHref: "/api/auth/google?return=%2Flibrary",
+                                loginHref: "/api/auth/google",
                                 onApplyCrop: (blob: Blob, crop: CropRect) => {
                                   try {
                                     const newId = storeSandboxImage(blob);
