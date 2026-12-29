@@ -2,6 +2,8 @@ import { Liquid, Tag, Value, type Context, type Emitter, type TagToken, type Top
 import { appliedTokens, columnsLayoutCss, isLayoutToken } from "@/lib/page/columns";
 import { marksToHtml } from "@/lib/page/marks";
 import type { Block, Page, Prose } from "@/lib/page/types";
+import { DATA_TABLE_CSS, renderDataTableHtml } from "@/lib/data-tables/render";
+import { isDataTableName } from "@/lib/data-tables/limits";
 import { CRITICAL_CSS_BUDGET_BYTES, minifyCss, pruneUnusedOptions } from "./css";
 import { beaconScript, type Beacon } from "./beacon";
 import { ISLAND_CSS, ISLAND_LOADER, JS_BUDGET_BYTES } from "./islands";
@@ -421,10 +423,11 @@ function planCss(
   const customer = layer("customer", customCss);
   // Column widths and order (#229) come from the page, not the theme, and follow the theme's block CSS.
   const layout = layer("blocks", layoutCss);
-  const all = themeCss + layer("blocks", blocks.map((block) => block.css).join("")) + layout + customer;
+  const tables = usedBlocks.has("data-table") ? layer("blocks", DATA_TABLE_CSS) : "";
+  const all = themeCss + layer("blocks", blocks.map((block) => block.css).join("")) + layout + tables + customer;
   if (!optimizer || optimizer.gzipSize(tokens + all) <= CRITICAL_CSS_BUDGET_BYTES) return { critical: all, deferred: null };
 
-  const critical = themeCss + layer("blocks", blocks.filter((block) => firstSection.has(block.name)).map((block) => block.css).join("")) + layout + customer;
+  const critical = themeCss + layer("blocks", blocks.filter((block) => firstSection.has(block.name)).map((block) => block.css).join("")) + layout + tables + customer;
   const rest = layer("blocks", blocks.filter((block) => !firstSection.has(block.name)).map((block) => block.css).join(""));
   if (!rest) return { critical, deferred: null };
   return {
@@ -468,7 +471,10 @@ export function renderPage(page: Page, theme: ThemePackage, options: RenderOptio
   const blockView = (node: Block, sectionIndex: number, index: number): BlockView => {
     const declared = Object.hasOwn(manifest.blocks, node.name) ? manifest.blocks[node.name] : null;
     let options = [...node.options];
-    if (declared) {
+    if (isDataTableName(node.name)) {
+      usedBlocks.add(node.name);
+      if (sectionIndex === 0) firstSectionBlocks.add(node.name);
+    } else if (declared) {
       const allowed = new Set(declared.options ?? []);
       // Column layout tokens (#229) belong to the page, not the theme: they are checked against the block's cells below.
       const dropped = options.filter((option) => !allowed.has(option) && !(node.name === "columns" && isLayoutToken(option)));
@@ -492,7 +498,7 @@ export function renderPage(page: Page, theme: ThemePackage, options: RenderOptio
       index,
       section: sectionIndex,
       aboveFold: sectionIndex === 0,
-      declared: !!declared,
+      declared: !!declared || isDataTableName(node.name),
     };
     blocks.push({ view });
     return view;
@@ -543,7 +549,13 @@ export function renderPage(page: Page, theme: ThemePackage, options: RenderOptio
   const globals = { [STATE]: renderState };
 
   // Blocks render first, so the head knows which islands the page mounts.
+  const dataTables = new Map(page.sections.flatMap((section) => section.children.flatMap((child) => (child.kind === "block" && isDataTableName(child.name) ? [[child.id, child.dataTable] as const] : []))));
   for (const { view } of blocks) {
+    if (isDataTableName(view.name)) {
+      const table = dataTables.get(view.id) ?? { caption: "Data table", headerRow: true, rows: [[""]], truncated: false, sourceRows: 0, sourceCols: 0 };
+      html.set(view, renderDataTableHtml(table, { id: mode === "edit" ? view.id : undefined }));
+      continue;
+    }
     if (!view.declared) {
       html.set(view, fallbackBlock(view, mode, html));
       continue;

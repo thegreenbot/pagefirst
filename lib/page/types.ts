@@ -32,12 +32,32 @@ export type Prose = {
   image?: { driveFileId: string; alt: string };
 };
 
+/** Hydrated Sheets grid for a `data-table` block. Never stored in the Doc. */
+export type DataTableView = {
+  caption: string;
+  headerRow: boolean;
+  rows: string[][];
+  truncated: boolean;
+  sourceRows: number;
+  sourceCols: number;
+  truncationMessage?: string | null;
+  sheetFileId?: string;
+  sheetUrl?: string;
+  modifiedTime?: string | null;
+  gridHash?: string;
+  unavailable?: boolean;
+  changedSincePublish?: boolean;
+  editable?: boolean;
+};
+
 export type Block = {
   kind: "block";
   id: string;
   name: string;
   options: string[];
   rows: Cell[][];
+  /** Present after the server hydrates a bound Sheet. Clients must not send this on commit. */
+  dataTable?: DataTableView;
 };
 
 export type Cell = {
@@ -164,6 +184,10 @@ export type PagePayload = {
   changedInDoc?: ChangedInDoc;
   /** Suggested edits in the Doc that no one has accepted or rejected (live Docs only). */
   pendingSuggestions?: number;
+  /** Whether this site's plan may create or edit data tables. */
+  dataTablesAllowed?: boolean;
+  /** True when a bound Sheet changed since the last publish. */
+  changedInSheet?: boolean;
 };
 
 export type CommitSuccess = {

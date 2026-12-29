@@ -224,7 +224,7 @@ test("contextual insertion: plus between blocks opens a menu, Escape restores fo
   await plus.focus();
   await plus.press("Enter");
   const menu = page.getByRole("menu", { name: "Insert a block" });
-  await expect(menu.getByRole("menuitem")).toHaveText([/Text$/, /Hero$/, /Columns$/, /Cards$/, /Image$/]);
+  await expect(menu.getByRole("menuitem")).toHaveText([/Text$/, /Hero$/, /Columns$/, /Cards$/, /Data table$/, /Image$/]);
   await expect(menu.getByRole("menuitem", { name: "Text" })).toBeFocused();
 
   // Dismissing changes nothing and returns focus to the trigger.

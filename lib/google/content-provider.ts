@@ -7,6 +7,17 @@ import { databaseConfigured } from "@/lib/db/client";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { planAdopt } from "@/lib/google/adopt";
 import { batchUpdate, createDocument, createDriveFolder, driveMeta, fetchDocument, findDriveFoldersByAppProperties, getDriveFile, getDriveFolder, listChildFolders, listDocuments, listFolderTree, folderNames, moveFile, parentsOf, type DriveFileMeta, type DriveFolderMeta, type DriveMeta, type FolderInfo } from "@/lib/google/docs";
+import {
+  batchGetSheetValues,
+  batchUpdateSpreadsheet,
+  copySpreadsheet,
+  createSpreadsheet,
+  getSheetValues,
+  getSpreadsheet,
+  trashSpreadsheet,
+  updateSheetValues,
+  type SpreadsheetMeta,
+} from "@/lib/google/sheets";
 import { contentUriFor, fetchInlineImageBytes } from "@/lib/google/inline-images";
 import { commitOpsLive } from "@/lib/google/live";
 import { countSuggestions } from "@/lib/google/suggestions";
@@ -31,9 +42,20 @@ export type GoogleClient = {
   fetchDocument(token: string, fileId: string): Promise<DocsDocument>;
   createDocument(token: string, title: string, folderId?: string): Promise<DocsDocument>;
   batchUpdate(token: string, fileId: string, requests: object[]): Promise<unknown>;
+  createSpreadsheet?(token: string, input: { name: string; parentId: string; appProperties: Record<string, string> }): Promise<{ id: string }>;
+  copySpreadsheet?(token: string, fileId: string, input: { name: string; parentId: string; appProperties: Record<string, string> }): Promise<{ id: string }>;
+  trashSpreadsheet?(token: string, fileId: string): Promise<void>;
+  getSpreadsheet?(token: string, fileId: string): Promise<SpreadsheetMeta>;
+  getSheetValues?(token: string, fileId: string, range: string): Promise<string[][]>;
+  batchGetSheetValues?(token: string, requests: { fileId: string; range: string }[]): Promise<string[][][]>;
+  updateSheetValues?(token: string, fileId: string, range: string, values: string[][]): Promise<void>;
+  batchUpdateSpreadsheet?(token: string, fileId: string, requests: object[]): Promise<void>;
 };
 
-export const googleTransport: GoogleClient = { listDocuments, fetchDocument, createDocument, batchUpdate, parentsOf, driveMeta, folderNames, moveFile, getDriveFile, getDriveFolder, findDriveFoldersByAppProperties, createDriveFolder, listChildFolders, listFolderTree };
+export const googleTransport: GoogleClient = {
+  listDocuments, fetchDocument, createDocument, batchUpdate, parentsOf, driveMeta, folderNames, moveFile, getDriveFile, getDriveFolder, findDriveFoldersByAppProperties, createDriveFolder, listChildFolders, listFolderTree,
+  createSpreadsheet, copySpreadsheet, trashSpreadsheet, getSpreadsheet, getSheetValues, batchGetSheetValues, updateSheetValues, batchUpdateSpreadsheet,
+};
 
 function parse(doc: DocsDocument) {
   return parseDocument(doc, slugify(doc.title ?? ""));

@@ -107,6 +107,39 @@ export const openapi = {
         responses: { "200": { description: "Unpublished; removed is false when the page was not live" }, default: error },
       },
     },
+    "/pages/{fileId}/data-tables": {
+      post: {
+        operationId: "createDataTable",
+        summary: "Create a Sheets-backed data table on a page",
+        description: "Paid plans only. Creates a private Sheet in the site's managed asset folder and stores the binding server-side. Caps are 50 rows by 12 columns.",
+        parameters: [fileId, idempotencyKey],
+        requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["nodeId"], properties: { nodeId: { type: "string" }, caption: { type: "string" }, pageTitle: { type: "string" } } } } } },
+        responses: { "200": { description: "Created" }, default: error },
+      },
+    },
+    "/pages/{fileId}/data-tables/{nodeId}": {
+      get: { operationId: "getDataTable", summary: "Read a bound data table", parameters: [fileId, { name: "nodeId", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "OK" }, default: error } },
+      put: {
+        operationId: "writeDataTable",
+        summary: "Write the in-app grid through to the linked Sheet",
+        parameters: [fileId, { name: "nodeId", in: "path", required: true, schema: { type: "string" } }, idempotencyKey],
+        requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["rows"], properties: { headerRow: { type: "boolean" }, rows: { type: "array" }, baseModifiedTime: { type: "string" }, baseGridHash: { type: "string" }, force: { type: "boolean" } } } } } },
+        responses: { "200": { description: "Saved" }, "409": { description: "The Sheet changed since the last sync" }, default: error },
+      },
+      post: {
+        operationId: "syncDataTable",
+        summary: "Refresh, duplicate, recreate or relink a data table",
+        parameters: [fileId, { name: "nodeId", in: "path", required: true, schema: { type: "string" } }, idempotencyKey],
+        requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["action"], properties: { action: { type: "string", enum: ["refresh", "duplicate", "recreate", "relink"] }, newNodeId: { type: "string" }, sheetFileId: { type: "string" }, editorDirty: { type: "boolean" }, editorGridHash: { type: "string" } } } } } },
+        responses: { "200": { description: "OK" }, default: error },
+      },
+      delete: {
+        operationId: "unlinkDataTable",
+        summary: "Unlink a data table, optionally trashing the Sheet",
+        parameters: [fileId, { name: "nodeId", in: "path", required: true, schema: { type: "string" } }],
+        responses: { "200": { description: "Unlinked" }, default: error },
+      },
+    },
     "/pages/{fileId}/imports": {
       post: {
         operationId: "importPage",

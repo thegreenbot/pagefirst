@@ -1,6 +1,7 @@
 import type { DocsDocument } from "@/lib/page/types";
 import { FOLDER_MIME, FOLDER_TREE_CAP, type DriveFileMeta, type DriveFolderMeta, type DriveMeta, type FolderInfo } from "@/lib/google/docs";
 import type { GoogleClient } from "@/lib/google/content-provider";
+import type { SpreadsheetMeta } from "@/lib/google/sheets";
 
 /**
  * An in-memory Google Docs backend for local development (#262). It keeps a Doc as paragraphs and tables of
@@ -34,6 +35,19 @@ type MockDoc = {
 };
 
 type MockFolder = { id: string; name: string; parent?: string; trashed?: boolean; hidden?: boolean; appProperties?: Record<string, string> };
+
+type MockSheet = {
+  id: string;
+  name: string;
+  parent: string;
+  trashed: boolean;
+  modifiedTime: string;
+  appProperties: Record<string, string>;
+  tabName: string;
+  values: string[][];
+  hiddenRows: number[];
+  hiddenCols: number[];
+};
 
 export class MockDocsError extends Error {
   constructor(status: number, message: string) {
@@ -584,6 +598,7 @@ export type MockBatchLogEntry = {
 export class MockDocs {
   private docs = new Map<string, MockDoc>();
   private folders = new Map<string, MockFolder>();
+  private sheets = new Map<string, MockSheet>();
   /** Base revision ids for "changed in Doc" without Postgres (#264 seed, #267 panel). */
   private bases = new Map<string, string>();
   private readonly now: () => Date;
@@ -743,6 +758,7 @@ export class MockDocs {
   reset(): void {
     this.docs.clear();
     this.folders.clear();
+    this.sheets.clear();
     this.bases.clear();
     this.log.length = 0;
     this.clearSim();
@@ -884,6 +900,8 @@ export class MockDocs {
       getDriveFile: async (_token, fileId): Promise<DriveFileMeta> => {
         await this.gate();
         if (this.folders.has(fileId) || [...this.folders.values()].some((folder) => folder.id === fileId)) return this.folderMeta(fileId);
+        const sheet = this.sheets.get(fileId);
+        if (sheet) return { id: sheet.id, name: sheet.name, mimeType: "application/vnd.google-apps.spreadsheet", trashed: sheet.trashed };
         const doc = this.docs.get(fileId);
         if (!doc) throw new Error("Drive read failed (404)");
         return { id: doc.id, name: doc.title, mimeType: "application/vnd.google-apps.document", trashed: doc.trashed === true };
@@ -998,12 +1016,98 @@ export class MockDocs {
       },
       parentsOf: async (_token, fileId) => {
         await this.gate();
+        const sheet = this.sheets.get(fileId);
+        if (sheet) return sheet.trashed ? [] : [sheet.parent];
+        const folder = this.folders.get(fileId);
+        if (folder) return folder.parent ? [folder.parent] : [];
         return [...this.get(fileId).folders];
       },
       driveMeta: async (_token, fileId): Promise<DriveMeta> => {
         await this.gate();
+        const sheet = this.sheets.get(fileId);
+        if (sheet) return { modifiedTime: sheet.modifiedTime, lastModifiedBy: { name: this.user.name, email: this.user.email } };
         const doc = this.get(fileId);
         return { modifiedTime: doc.modifiedTime, lastModifiedBy: { name: doc.modifiedBy.name, email: doc.modifiedBy.email } };
+      },
+      createSpreadsheet: async (_token, input) => {
+        await this.gate();
+        this.folderMeta(input.parentId);
+        const id = `mocksheet${String(++sequence).padStart(6, "0")}`;
+        this.sheets.set(id, {
+          id,
+          name: input.name,
+          parent: input.parentId,
+          trashed: false,
+          modifiedTime: this.now().toISOString(),
+          appProperties: { ...input.appProperties },
+          tabName: "Sheet1",
+          values: [],
+          hiddenRows: [],
+          hiddenCols: [],
+        });
+        this.changed();
+        return { id };
+      },
+      copySpreadsheet: async (_token, fileId, input) => {
+        await this.gate();
+        const source = this.sheets.get(fileId);
+        if (!source || source.trashed) throw new Error("Drive write failed (404)");
+        this.folderMeta(input.parentId);
+        const id = `mocksheet${String(++sequence).padStart(6, "0")}`;
+        this.sheets.set(id, {
+          ...structuredClone(source),
+          id,
+          name: input.name,
+          parent: input.parentId,
+          trashed: false,
+          modifiedTime: this.now().toISOString(),
+          appProperties: { ...input.appProperties },
+        });
+        this.changed();
+        return { id };
+      },
+      trashSpreadsheet: async (_token, fileId) => {
+        await this.gate();
+        const sheet = this.sheets.get(fileId);
+        if (sheet) {
+          sheet.trashed = true;
+          this.changed();
+        }
+      },
+      getSpreadsheet: async (_token, fileId): Promise<SpreadsheetMeta> => {
+        await this.gate();
+        const sheet = this.sheets.get(fileId);
+        if (!sheet || sheet.trashed) throw new Error("Sheets read failed (404)");
+        return {
+          spreadsheetId: sheet.id,
+          tabs: [{ sheetId: 0, title: sheet.tabName, hidden: false, hiddenRows: [...sheet.hiddenRows], hiddenCols: [...sheet.hiddenCols] }],
+        };
+      },
+      getSheetValues: async (_token, fileId) => {
+        await this.gate();
+        const sheet = this.sheets.get(fileId);
+        if (!sheet || sheet.trashed) throw new Error("Sheets read failed (404)");
+        return sheet.values.map((row) => [...row]);
+      },
+      batchGetSheetValues: async (_token, requests) => {
+        await this.gate();
+        return requests.map((request) => {
+          const sheet = this.sheets.get(request.fileId);
+          if (!sheet || sheet.trashed) throw new Error("Sheets read failed (404)");
+          return sheet.values.map((row) => [...row]);
+        });
+      },
+      updateSheetValues: async (_token, fileId, range, values) => {
+        await this.gate();
+        void range;
+        const sheet = this.sheets.get(fileId);
+        if (!sheet || sheet.trashed) throw new Error("Sheets write failed (404)");
+        sheet.values = values.map((row) => row.map((cell) => String(cell)));
+        sheet.modifiedTime = this.now().toISOString();
+        this.changed();
+      },
+      batchUpdateSpreadsheet: async () => {
+        await this.gate();
       },
     };
   }

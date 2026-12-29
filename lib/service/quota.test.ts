@@ -96,6 +96,28 @@ describe("Google quota", () => {
     assert.equal(calls, 3);
   });
 
+  test("Sheets calls use a separate bucket capped at 60 reads and 50 writes", async () => {
+    const clock = virtualClock();
+    let reads = 0;
+    const google = withGoogleQuota(
+      fake({ getSheetValues: async () => { reads++; return [[""]]; } }),
+      "u1",
+      config(clock, { sheetsReadsPerMinute: 2, maxWaitMs: 1_000 }),
+    );
+    await google.getSheetValues!("t", "sheetfile01", "'Sheet1'!A1:A1");
+    await google.getSheetValues!("t", "sheetfile01", "'Sheet1'!A1:A1");
+    await assert.rejects(google.getSheetValues!("t", "sheetfile01", "'Sheet1'!A1:A1"), (err: unknown) => err instanceof ServiceError && err.code === "upstream_quota");
+    assert.equal(reads, 2);
+  });
+
+  test("a Sheets 429 retries when the error uses the failed (429) shape", async () => {
+    const clock = virtualClock();
+    let calls = 0;
+    const google = withGoogleQuota(fake({ updateSheetValues: async () => { if (++calls < 3) throw new Error("Sheets write failed (429)"); } }), "u1", config(clock));
+    await google.updateSheetValues!("t", "sheetfile01", "'Sheet1'!A1:A1", [["x"]]);
+    assert.equal(calls, 3);
+  });
+
   test("backoff grows and is jittered; the subject never contains the token", () => {
     assert.equal(backoffMs(1, 500, () => 1), 1000);
     assert.equal(backoffMs(3, 500, () => 1), 4000);

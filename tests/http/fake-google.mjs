@@ -86,6 +86,8 @@ let createdSeq = 0;
 const createdDocs = new Map();
 /** @type {Map<string, { name: string, parent: string | null, appProperties: Record<string, string>, trashed: boolean }>} */
 const createdFolders = new Map();
+/** @type {Map<string, { name: string, parent: string | null, appProperties: Record<string, string>, trashed: boolean, values: string[][], modifiedTime: string }>} */
+const createdSheets = new Map();
 
 globalThis.fetch = async function fakeGoogleFetch(input, init) {
   const url = new URL(input instanceof Request ? input.url : String(input));
@@ -118,7 +120,7 @@ globalThis.fetch = async function fakeGoogleFetch(input, init) {
     return json({ sub: "fake-sub", email: "Author@Example.com", email_verified: true });
   }
 
-  if (url.host === "docs.googleapis.com" || url.host === "www.googleapis.com") {
+  if (url.host === "docs.googleapis.com" || url.host === "www.googleapis.com" || url.host === "sheets.googleapis.com") {
     if (bearer(init, input) !== `Bearer ${FAKE_TOKEN}`) return json({ error: "unauthenticated" }, 401);
 
     if (url.host === "www.googleapis.com" && url.pathname === "/drive/v3/files" && method === "GET") {
@@ -151,6 +153,13 @@ globalThis.fetch = async function fakeGoogleFetch(input, init) {
     if (url.host === "www.googleapis.com" && url.pathname === "/drive/v3/files" && method === "POST") {
       const body = JSON.parse((await bodyText(init, input)) || "{}");
       createdSeq += 1;
+      if (body.mimeType === "application/vnd.google-apps.spreadsheet") {
+        const id = `sheet${String(createdSeq).padStart(10, "0")}`;
+        const parent = body.parents?.[0] ?? null;
+        const appProperties = body.appProperties && typeof body.appProperties === "object" ? body.appProperties : {};
+        createdSheets.set(id, { name: typeof body.name === "string" ? body.name : "Sheet", parent, appProperties, trashed: false, values: [], modifiedTime: new Date().toISOString() });
+        return json({ id });
+      }
       if (body.mimeType === "application/vnd.google-apps.folder") {
         const id = `createdfolder${String(createdSeq).padStart(4, "0")}`;
         const parent = body.parents?.[0] ?? null;
@@ -172,6 +181,10 @@ globalThis.fetch = async function fakeGoogleFetch(input, init) {
       if (id === "folderNoAccess1") return json({ error: "forbidden" }, 403);
       if (id === "notAFolder01") return json({ id, name: "Doc one", mimeType: "application/vnd.google-apps.document", trashed: false });
       if (id === "trashedFolder1") return json({ id, name: "Trash", mimeType: "application/vnd.google-apps.folder", trashed: true });
+      const createdSheet = createdSheets.get(id);
+      if (createdSheet) {
+        return json({ id, name: createdSheet.name, mimeType: "application/vnd.google-apps.spreadsheet", trashed: createdSheet.trashed, parents: createdSheet.parent ? [createdSheet.parent] : [], appProperties: createdSheet.appProperties, modifiedTime: createdSheet.modifiedTime });
+      }
       const createdFolder = createdFolders.get(id);
       if (createdFolder) {
         if (createdFolder.trashed) return json({ id, name: createdFolder.name, mimeType: "application/vnd.google-apps.folder", trashed: true, parents: createdFolder.parent ? [createdFolder.parent] : [], appProperties: createdFolder.appProperties });
@@ -182,7 +195,54 @@ globalThis.fetch = async function fakeGoogleFetch(input, init) {
     }
 
     if (url.host === "www.googleapis.com" && driveFile && method === "PATCH") {
-      return json({ id: decodeURIComponent(driveFile[1]) });
+      const id = decodeURIComponent(driveFile[1]);
+      const sheet = createdSheets.get(id);
+      if (sheet) {
+        const body = JSON.parse((await bodyText(init, input)) || "{}");
+        if (body.trashed === true) sheet.trashed = true;
+      }
+      return json({ id });
+    }
+
+    const driveCopy = url.pathname.match(/^\/drive\/v3\/files\/([^/]+)\/copy$/);
+    if (url.host === "www.googleapis.com" && driveCopy && method === "POST") {
+      const source = createdSheets.get(decodeURIComponent(driveCopy[1]));
+      if (!source) return json({ error: "not found" }, 404);
+      createdSeq += 1;
+      const id = `sheet${String(createdSeq).padStart(10, "0")}`;
+      const body = JSON.parse((await bodyText(init, input)) || "{}");
+      createdSheets.set(id, { ...source, name: typeof body.name === "string" ? body.name : source.name, parent: body.parents?.[0] ?? source.parent, appProperties: body.appProperties ?? source.appProperties, values: source.values.map((row) => [...row]), modifiedTime: new Date().toISOString(), trashed: false });
+      return json({ id });
+    }
+
+    if (url.host === "sheets.googleapis.com") {
+      if (bearer(init, input) !== `Bearer ${FAKE_TOKEN}`) return json({ error: "unauthenticated" }, 401);
+      const batch = url.pathname.match(/^\/v4\/spreadsheets\/([^/]+)\/values:batchGet$/);
+      if (batch && method === "GET") {
+        const sheet = createdSheets.get(decodeURIComponent(batch[1]));
+        if (!sheet || sheet.trashed) return json({ error: "not found" }, 404);
+        return json({ valueRanges: [{ values: sheet.values }] });
+      }
+      const values = url.pathname.match(/^\/v4\/spreadsheets\/([^/]+)\/values\/(.+)$/);
+      if (values && method === "GET") {
+        const sheet = createdSheets.get(decodeURIComponent(values[1]));
+        if (!sheet || sheet.trashed) return json({ error: "not found" }, 404);
+        return json({ values: sheet.values });
+      }
+      if (values && method === "PUT") {
+        const sheet = createdSheets.get(decodeURIComponent(values[1]));
+        if (!sheet || sheet.trashed) return json({ error: "not found" }, 404);
+        const body = JSON.parse((await bodyText(init, input)) || "{}");
+        sheet.values = Array.isArray(body.values) ? body.values : [];
+        sheet.modifiedTime = new Date().toISOString();
+        return json({ updatedCells: sheet.values.flat().length });
+      }
+      const book = url.pathname.match(/^\/v4\/spreadsheets\/([^/:]+)$/);
+      if (book && method === "GET") {
+        const sheet = createdSheets.get(decodeURIComponent(book[1]));
+        if (!sheet || sheet.trashed) return json({ error: "not found" }, 404);
+        return json({ spreadsheetId: decodeURIComponent(book[1]), sheets: [{ properties: { sheetId: 0, title: "Sheet1", hidden: false }, data: [{ rowMetadata: [], columnMetadata: [] }] }] });
+      }
     }
 
     const match = url.pathname.match(/^\/v1\/documents(?:\/([^/:]+))?(:batchUpdate)?$/);
