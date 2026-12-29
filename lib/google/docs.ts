@@ -91,6 +91,51 @@ export const FOLDER_MIME = "application/vnd.google-apps.folder";
 
 export type DriveFileMeta = { id: string; name: string; mimeType: string; trashed: boolean };
 
+/** Drive folder metadata used by the managed asset-folder seam (#319). */
+export type DriveFolderMeta = {
+  id: string;
+  name: string;
+  mimeType: string;
+  trashed: boolean;
+  parents: string[];
+  appProperties: Record<string, string>;
+};
+
+const APP_PROPERTY_TOKEN = /^[\w.-]{1,128}$/;
+
+function driveQueryLiteral(value: string): string {
+  if (!APP_PROPERTY_TOKEN.test(value)) throw new Error("Invalid folder");
+  return value;
+}
+
+function asAppProperties(value: unknown): Record<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof entry === "string") out[key] = entry;
+  }
+  return out;
+}
+
+function folderMetaFromJson(json: {
+  id?: string;
+  name?: string;
+  mimeType?: string;
+  trashed?: boolean;
+  parents?: string[];
+  appProperties?: unknown;
+}): DriveFolderMeta | null {
+  if (!json.id || !FOLDER_ID.test(json.id)) return null;
+  return {
+    id: json.id,
+    name: json.name ?? "",
+    mimeType: json.mimeType ?? "",
+    trashed: json.trashed === true,
+    parents: Array.isArray(json.parents) ? json.parents.filter((id) => FOLDER_ID.test(id)) : [],
+    appProperties: asAppProperties(json.appProperties),
+  };
+}
+
 /** Drive metadata for a picked file or folder. Throws with the HTTP status on 403/404. */
 export async function getDriveFile(token: string, fileId: string): Promise<DriveFileMeta> {
   if (!FOLDER_ID.test(fileId)) throw new Error("Invalid folder");
@@ -102,6 +147,83 @@ export async function getDriveFile(token: string, fileId: string): Promise<Drive
   const json = (await res.json()) as { id?: string; name?: string; mimeType?: string; trashed?: boolean };
   if (!json.id) throw new Error("Drive read failed (404)");
   return { id: json.id, name: json.name ?? "", mimeType: json.mimeType ?? "", trashed: json.trashed === true };
+}
+
+/**
+ * Drive folder metadata including parents and appProperties. Throws with the
+ * HTTP status on 403/404 so callers can distinguish a missing drive.file grant.
+ */
+export async function getDriveFolder(token: string, folderId: string): Promise<DriveFolderMeta> {
+  if (!FOLDER_ID.test(folderId)) throw new Error("Invalid folder");
+  const res = await authorized(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}?fields=id%2Cname%2CmimeType%2Ctrashed%2Cparents%2CappProperties`,
+    token,
+  );
+  if (!res.ok) throw new Error(`Drive read failed (${res.status})`);
+  const meta = folderMetaFromJson((await res.json()) as Parameters<typeof folderMetaFromJson>[0]);
+  if (!meta) throw new Error("Drive read failed (404)");
+  return meta;
+}
+
+/**
+ * Folders under `parentId` whose private appProperties match every given pair.
+ * Includes trashed folders so callers can skip them. Values are restricted to
+ * Drive-safe tokens so they cannot break out of the query.
+ */
+export async function findDriveFoldersByAppProperties(
+  token: string,
+  props: Record<string, string>,
+  parentId: string,
+): Promise<DriveFolderMeta[]> {
+  if (!FOLDER_ID.test(parentId)) return [];
+  const clauses = Object.entries(props).map(
+    ([key, value]) => `appProperties has { key='${driveQueryLiteral(key)}' and value='${driveQueryLiteral(value)}' }`,
+  );
+  if (clauses.length === 0) return [];
+  const q = `mimeType='${FOLDER_MIME}' and '${parentId}' in parents and ${clauses.join(" and ")}`;
+  const files: DriveFolderMeta[] = [];
+  let pageToken = "";
+  for (let i = 0; i < 5; i++) {
+    const res = await authorized(
+      `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=nextPageToken%2Cfiles(id%2Cname%2CmimeType%2Ctrashed%2Cparents%2CappProperties)&pageSize=100${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`,
+      token,
+    );
+    if (!res.ok) throw new Error(`Drive list failed (${res.status})`);
+    const json = (await res.json()) as { files?: Parameters<typeof folderMetaFromJson>[0][]; nextPageToken?: string };
+    for (const file of json.files ?? []) {
+      const meta = folderMetaFromJson(file);
+      if (meta) files.push(meta);
+    }
+    if (!json.nextPageToken) break;
+    pageToken = json.nextPageToken;
+  }
+  return files;
+}
+
+/** Creates a Drive folder inside `parentId` with private appProperties (#319). */
+export async function createDriveFolder(
+  token: string,
+  input: { name: string; parentId: string; appProperties: Record<string, string> },
+): Promise<DriveFolderMeta> {
+  if (!FOLDER_ID.test(input.parentId)) throw new Error("Invalid folder");
+  const name = input.name.trim().slice(0, 200) || "Pagefirst Assets";
+  const res = await authorized(
+    "https://www.googleapis.com/drive/v3/files?fields=id%2Cname%2CmimeType%2Ctrashed%2Cparents%2CappProperties",
+    token,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        name,
+        mimeType: FOLDER_MIME,
+        parents: [input.parentId],
+        appProperties: input.appProperties,
+      }),
+    },
+  );
+  if (!res.ok) throw new Error(`Drive write failed (${res.status})`);
+  const meta = folderMetaFromJson((await res.json()) as Parameters<typeof folderMetaFromJson>[0]);
+  if (!meta) throw new Error("Drive write failed (500)");
+  return meta;
 }
 
 /** Immediate child folders of `parentId` that are not in the trash. */

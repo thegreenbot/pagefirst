@@ -6,7 +6,7 @@ import { mockMediaBase, withSimulatedTempShare } from "@/lib/dev/media";
 import { databaseConfigured } from "@/lib/db/client";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { planAdopt } from "@/lib/google/adopt";
-import { batchUpdate, createDocument, driveMeta, fetchDocument, getDriveFile, listChildFolders, listDocuments, listFolderTree, folderNames, moveFile, parentsOf, type DriveFileMeta, type DriveMeta, type FolderInfo } from "@/lib/google/docs";
+import { batchUpdate, createDocument, createDriveFolder, driveMeta, fetchDocument, findDriveFoldersByAppProperties, getDriveFile, getDriveFolder, listChildFolders, listDocuments, listFolderTree, folderNames, moveFile, parentsOf, type DriveFileMeta, type DriveFolderMeta, type DriveMeta, type FolderInfo } from "@/lib/google/docs";
 import { contentUriFor, fetchInlineImageBytes } from "@/lib/google/inline-images";
 import { commitOpsLive } from "@/lib/google/live";
 import { countSuggestions } from "@/lib/google/suggestions";
@@ -23,6 +23,9 @@ export type GoogleClient = {
   parentsOf?(token: string, fileId: string): Promise<string[]>;
   driveMeta?(token: string, fileId: string): Promise<DriveMeta>;
   getDriveFile?(token: string, fileId: string): Promise<DriveFileMeta>;
+  getDriveFolder?(token: string, folderId: string): Promise<DriveFolderMeta>;
+  findDriveFoldersByAppProperties?(token: string, props: Record<string, string>, parentId: string): Promise<DriveFolderMeta[]>;
+  createDriveFolder?(token: string, input: { name: string; parentId: string; appProperties: Record<string, string> }): Promise<DriveFolderMeta>;
   listChildFolders?(token: string, parentId: string): Promise<{ id: string; name: string }[]>;
   listFolderTree?(token: string, rootId: string): Promise<{ folderIds: string[]; folders: Record<string, FolderInfo> }>;
   fetchDocument(token: string, fileId: string): Promise<DocsDocument>;
@@ -30,7 +33,7 @@ export type GoogleClient = {
   batchUpdate(token: string, fileId: string, requests: object[]): Promise<unknown>;
 };
 
-export const googleTransport: GoogleClient = { listDocuments, fetchDocument, createDocument, batchUpdate, parentsOf, driveMeta, folderNames, moveFile, getDriveFile, listChildFolders, listFolderTree };
+export const googleTransport: GoogleClient = { listDocuments, fetchDocument, createDocument, batchUpdate, parentsOf, driveMeta, folderNames, moveFile, getDriveFile, getDriveFolder, findDriveFoldersByAppProperties, createDriveFolder, listChildFolders, listFolderTree };
 
 function parse(doc: DocsDocument) {
   return parseDocument(doc, slugify(doc.title ?? ""));

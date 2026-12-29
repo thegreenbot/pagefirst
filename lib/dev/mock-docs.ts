@@ -1,5 +1,5 @@
 import type { DocsDocument } from "@/lib/page/types";
-import { FOLDER_MIME, FOLDER_TREE_CAP, type DriveFileMeta, type DriveMeta, type FolderInfo } from "@/lib/google/docs";
+import { FOLDER_MIME, FOLDER_TREE_CAP, type DriveFileMeta, type DriveFolderMeta, type DriveMeta, type FolderInfo } from "@/lib/google/docs";
 import type { GoogleClient } from "@/lib/google/content-provider";
 
 /**
@@ -33,7 +33,7 @@ type MockDoc = {
   trashed?: boolean;
 };
 
-type MockFolder = { id: string; name: string; parent?: string; trashed?: boolean; hidden?: boolean };
+type MockFolder = { id: string; name: string; parent?: string; trashed?: boolean; hidden?: boolean; appProperties?: Record<string, string> };
 
 export class MockDocsError extends Error {
   constructor(status: number, message: string) {
@@ -750,8 +750,8 @@ export class MockDocs {
   }
 
   /** Adds or replaces a mock Drive folder the Picker and site listing can use (#439). */
-  putFolder(folder: { id: string; name: string; parent?: string; trashed?: boolean; hidden?: boolean }): void {
-    this.folders.set(folder.id, { ...folder });
+  putFolder(folder: { id: string; name: string; parent?: string; trashed?: boolean; hidden?: boolean; appProperties?: Record<string, string> }): void {
+    this.folders.set(folder.id, { ...folder, ...(folder.appProperties ? { appProperties: { ...folder.appProperties } } : {}) });
     this.changed();
   }
 
@@ -774,6 +774,25 @@ export class MockDocs {
     if (!folder) throw new MockDocsError(404, `Requested entity was not found: ${folderId}`);
     folder.hidden = hidden;
     this.changed();
+  }
+
+  /** Marks a mock folder trashed so managed-folder recovery can be tested. */
+  trashFolder(folderId: string, trashed = true): void {
+    const folder = this.folders.get(folderId);
+    if (!folder) throw new MockDocsError(404, `Requested entity was not found: ${folderId}`);
+    folder.trashed = trashed;
+    this.changed();
+  }
+
+  private managedFolderMeta(folder: MockFolder): DriveFolderMeta {
+    return {
+      id: folder.id,
+      name: folder.name,
+      mimeType: FOLDER_MIME,
+      trashed: folder.trashed === true,
+      parents: folder.parent ? [folder.parent] : [],
+      appProperties: { ...(folder.appProperties ?? {}) },
+    };
   }
 
   private folderMeta(folderId: string): DriveFileMeta {
@@ -868,6 +887,36 @@ export class MockDocs {
         const doc = this.docs.get(fileId);
         if (!doc) throw new Error("Drive read failed (404)");
         return { id: doc.id, name: doc.title, mimeType: "application/vnd.google-apps.document", trashed: doc.trashed === true };
+      },
+      getDriveFolder: async (_token, folderId): Promise<DriveFolderMeta> => {
+        await this.gate();
+        const folder = this.folders.get(folderId);
+        if (!folder || folder.hidden) throw new Error("Drive read failed (404)");
+        return this.managedFolderMeta(folder);
+      },
+      findDriveFoldersByAppProperties: async (_token, props, parentId) => {
+        await this.gate();
+        this.folderMeta(parentId);
+        const entries = Object.entries(props);
+        return [...this.folders.values()]
+          .filter((folder) => folder.parent === parentId && !folder.hidden)
+          .filter((folder) => entries.every(([key, value]) => folder.appProperties?.[key] === value))
+          .map((folder) => this.managedFolderMeta(folder));
+      },
+      createDriveFolder: async (_token, input) => {
+        await this.gate();
+        this.folderMeta(input.parentId);
+        const id = `mockasset${String(++sequence).padStart(6, "0")}`;
+        const folder: MockFolder = {
+          id,
+          name: input.name,
+          parent: input.parentId,
+          trashed: false,
+          appProperties: { ...input.appProperties },
+        };
+        this.folders.set(id, folder);
+        this.changed();
+        return this.managedFolderMeta(folder);
       },
       listChildFolders: async (_token, parentId) => {
         await this.gate();

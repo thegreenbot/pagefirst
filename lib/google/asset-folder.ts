@@ -1,18 +1,23 @@
 import { isProviderFolderId } from "@/lib/content/ids";
 import { GOOGLE_PROVIDER, type ProviderId } from "@/lib/content/provider";
+import { isSafeId } from "@/lib/page/types";
 import { ServiceError } from "@/lib/service/context";
+import { isSiteId } from "@/lib/site/ids";
 
 /**
- * Prototype seam for per-site managed Google Drive asset folders under `drive.file` (#319).
+ * Per-site managed Google Drive asset folders under `drive.file` (#319).
  *
- * Production wiring (schema migration, route integration, and Picker handoff UI)
- * remains gated on the staging spike (#318). Nothing in this module reads cookies,
- * calls live Google APIs, or widens a credential's `folderIds` allow-list.
+ * Each folder is created as a subfolder of the site's bound Drive root (#439).
+ * Nothing in this module reads cookies or widens a credential's `folderIds`
+ * allow-list.
  */
 
 export const MANAGED_FOLDER_APP_PROPERTY = "pagefirstManaged";
 export const MANAGED_FOLDER_APP_PROPERTY_VALUE = "1";
 export const SITE_ID_APP_PROPERTY = "pagefirstSiteId";
+
+export const ROOT_FOLDER_UNBOUND_MESSAGE =
+  "Bind this site's Google Drive root folder before creating the managed asset folder.";
 
 /** Stable Drive `appProperties` identifying a Pagefirst-managed asset folder. */
 export function managedFolderAppProperties(siteId: string): Record<string, string> {
@@ -29,7 +34,7 @@ export function managedFolderName(siteId: string): string {
 
 /** Validates a managed folder id against the Google provider folder id rule. */
 export function isValidManagedFolderId(id: unknown): id is string {
-  return typeof id === "string" && isProviderFolderId(GOOGLE_PROVIDER, id);
+  return typeof id === "string" && isSafeId(id) && isProviderFolderId(GOOGLE_PROVIDER, id);
 }
 
 export type AssetFolderRecord = {
@@ -47,13 +52,14 @@ export type DriveFolderMeta = {
   name: string;
   appProperties: Record<string, string>;
   trashed?: boolean;
+  parents?: string[];
 };
 
 export type DriveFolderClient = {
-  findByAppProperty(token: string, props: Record<string, string>): Promise<DriveFolderMeta[]>;
+  findByAppProperty(token: string, props: Record<string, string>, parentId: string): Promise<DriveFolderMeta[]>;
   createFolder(
     token: string,
-    input: { name: string; appProperties: Record<string, string> },
+    input: { name: string; parentId: string; appProperties: Record<string, string> },
   ): Promise<DriveFolderMeta>;
   getFolder(token: string, folderId: string): Promise<DriveFolderMeta | null>;
 };
@@ -75,7 +81,14 @@ export type EnsureAssetFolderResult =
     }
   | {
       ok: false;
-      code: "invalid_folder_id" | "folder_trashed" | "forbidden" | "not_found" | "upstream_error";
+      code:
+        | "invalid_folder_id"
+        | "folder_trashed"
+        | "folder_moved"
+        | "forbidden"
+        | "not_found"
+        | "upstream_error"
+        | "root_folder_unbound";
       message: string;
     };
 
@@ -101,27 +114,50 @@ function cloneRecord(record: AssetFolderRecord): AssetFolderRecord {
 }
 
 function cloneFolderMeta(meta: DriveFolderMeta): DriveFolderMeta {
-  return { ...meta, appProperties: { ...meta.appProperties } };
+  return { ...meta, appProperties: { ...meta.appProperties }, ...(meta.parents ? { parents: [...meta.parents] } : {}) };
+}
+
+function pickerHandoff(folderId: string, ownerSub: string): EnsureAssetFolderResult {
+  return {
+    ok: false,
+    code: "picker_handoff_required",
+    folderId,
+    ownerSub,
+    message:
+      "This Google account does not yet have drive.file access to the site asset folder; open Google Picker to grant access.",
+  };
+}
+
+function outsideRoot(meta: DriveFolderMeta, driveRootFolderId: string): boolean {
+  return Array.isArray(meta.parents) && meta.parents.length > 0 && !meta.parents.includes(driveRootFolderId);
 }
 
 /**
  * Ensures a site has an accessible managed Google Drive asset folder under `drive.file`.
  *
- * - Reuses an existing store record after verifying it is valid, accessible, and not trashed.
+ * - Requires a bound site Drive root; otherwise fails with `root_folder_unbound` and writes nothing.
+ * - Reuses an existing store record after verifying it is valid, accessible, not trashed, and still
+ *   inside the site root.
  * - Under `drive.file`, if a non-owner receives 403/404 for the stored folder, returns
  *   `picker_handoff_required` (Option A multi-member access) instead of creating a duplicate.
- * - When absent from the store, checks Drive via `appProperties` before creating so retries
- *   and races remain idempotent.
+ * - When absent from the store, checks Drive via `appProperties` inside the site root before
+ *   creating so retries and races remain idempotent.
  * - Never persists partial state in `store` when Drive lookup or creation fails.
  */
 export async function ensureManagedAssetFolder(
   deps: { drive: DriveFolderClient; store: AssetFolderStore },
-  input: { siteId: string; actorSub: string; accessToken: string },
+  input: { siteId: string; actorSub: string; accessToken: string; driveRootFolderId: string | null | undefined },
 ): Promise<EnsureAssetFolderResult> {
   const siteId = input.siteId.trim();
   const actorSub = input.actorSub.trim();
   if (!siteId) throw new ServiceError("invalid", "siteId is required");
   if (!actorSub) throw new ServiceError("invalid", "actorSub is required");
+  if (!isSiteId(siteId)) throw new ServiceError("invalid", "siteId is invalid");
+
+  const driveRootFolderId = typeof input.driveRootFolderId === "string" ? input.driveRootFolderId.trim() : "";
+  if (!driveRootFolderId || !isValidManagedFolderId(driveRootFolderId)) {
+    return { ok: false, code: "root_folder_unbound", message: ROOT_FOLDER_UNBOUND_MESSAGE };
+  }
 
   const { drive, store } = deps;
   const { accessToken } = input;
@@ -142,16 +178,7 @@ export async function ensureManagedAssetFolder(
     } catch (err) {
       const status = statusFromError(err);
       if (status === 403 || status === 404) {
-        if (actorSub !== existing.ownerSub) {
-          return {
-            ok: false,
-            code: "picker_handoff_required",
-            folderId: existing.folderId,
-            ownerSub: existing.ownerSub,
-            message:
-              "This Google account does not yet have drive.file access to the site asset folder; open Google Picker to grant access.",
-          };
-        }
+        if (actorSub !== existing.ownerSub) return pickerHandoff(existing.folderId, existing.ownerSub);
         return {
           ok: false,
           code: status === 403 ? "forbidden" : "not_found",
@@ -166,16 +193,7 @@ export async function ensureManagedAssetFolder(
     }
 
     if (!meta) {
-      if (actorSub !== existing.ownerSub) {
-        return {
-          ok: false,
-          code: "picker_handoff_required",
-          folderId: existing.folderId,
-          ownerSub: existing.ownerSub,
-          message:
-            "This Google account does not yet have drive.file access to the site asset folder; open Google Picker to grant access.",
-        };
-      }
+      if (actorSub !== existing.ownerSub) return pickerHandoff(existing.folderId, existing.ownerSub);
       return {
         ok: false,
         code: "not_found",
@@ -191,6 +209,14 @@ export async function ensureManagedAssetFolder(
       };
     }
 
+    if (outsideRoot(meta, driveRootFolderId)) {
+      return {
+        ok: false,
+        code: "folder_moved",
+        message: "Managed asset folder is no longer inside this site's Drive root folder.",
+      };
+    }
+
     return { ok: true, record: existing, created: false, reusedFromDrive: false };
   }
 
@@ -199,7 +225,7 @@ export async function ensureManagedAssetFolder(
 
   let found: DriveFolderMeta[];
   try {
-    found = await drive.findByAppProperty(accessToken, props);
+    found = await drive.findByAppProperty(accessToken, props, driveRootFolderId);
   } catch (err) {
     const status = statusFromError(err);
     return {
@@ -209,7 +235,7 @@ export async function ensureManagedAssetFolder(
     };
   }
 
-  const liveMatch = found.find((folder) => !folder.trashed);
+  const liveMatch = found.find((folder) => !folder.trashed && !outsideRoot(folder, driveRootFolderId));
   if (liveMatch) {
     if (!isValidManagedFolderId(liveMatch.id)) {
       return {
@@ -233,7 +259,7 @@ export async function ensureManagedAssetFolder(
 
   let createdMeta: DriveFolderMeta;
   try {
-    createdMeta = await drive.createFolder(accessToken, { name, appProperties: props });
+    createdMeta = await drive.createFolder(accessToken, { name, parentId: driveRootFolderId, appProperties: props });
   } catch (err) {
     const status = statusFromError(err);
     return {
@@ -281,7 +307,7 @@ export function assertManagedFolderAllowed(
   }
 }
 
-/** In-memory `AssetFolderStore` for unit tests and future `PAGEFIRST_DEV_MOCK` wiring. */
+/** In-memory `AssetFolderStore` for unit tests and `PAGEFIRST_DEV_MOCK` wiring. */
 export function createInMemoryAssetFolderStore(): AssetFolderStore {
   const rows = new Map<string, AssetFolderRecord>();
   return {
@@ -302,46 +328,52 @@ export function createInMemoryAssetFolderStore(): AssetFolderStore {
   };
 }
 
-/** In-memory `DriveFolderClient` for unit tests and future `PAGEFIRST_DEV_MOCK` wiring. */
+type MockFolderRow = DriveFolderMeta & { parentId: string };
+
+/** In-memory `DriveFolderClient` for unit tests. Folders are created under `parentId`. */
 export function createMockDriveFolderClient(
-  initialFolders: readonly DriveFolderMeta[] = [],
+  initialFolders: readonly (DriveFolderMeta & { parentId?: string })[] = [],
 ): DriveFolderClient {
-  const folders = new Map<string, DriveFolderMeta>();
+  const folders = new Map<string, MockFolderRow>();
   for (const folder of initialFolders) {
-    folders.set(folder.id, cloneFolderMeta(folder));
+    folders.set(folder.id, { ...cloneFolderMeta(folder), parentId: folder.parentId ?? folder.parents?.[0] ?? "" });
   }
   let seq = 1;
   return {
     async findByAppProperty(
       _token: string,
       props: Record<string, string>,
+      parentId: string,
     ): Promise<DriveFolderMeta[]> {
       const entries = Object.entries(props);
       const matches: DriveFolderMeta[] = [];
       for (const folder of folders.values()) {
+        if (folder.parentId !== parentId) continue;
         if (entries.every(([key, value]) => folder.appProperties[key] === value)) {
-          matches.push(cloneFolderMeta(folder));
+          matches.push(cloneFolderMeta({ ...folder, parents: folder.parentId ? [folder.parentId] : [] }));
         }
       }
       return matches;
     },
     async createFolder(
       _token: string,
-      input: { name: string; appProperties: Record<string, string> },
+      input: { name: string; parentId: string; appProperties: Record<string, string> },
     ): Promise<DriveFolderMeta> {
       const id = `mock_asset_folder_${String(seq++).padStart(4, "0")}`;
-      const meta: DriveFolderMeta = {
+      const meta: MockFolderRow = {
         id,
         name: input.name,
         appProperties: { ...input.appProperties },
         trashed: false,
+        parentId: input.parentId,
+        parents: [input.parentId],
       };
       folders.set(id, meta);
       return cloneFolderMeta(meta);
     },
     async getFolder(_token: string, folderId: string): Promise<DriveFolderMeta | null> {
       const folder = folders.get(folderId);
-      return folder ? cloneFolderMeta(folder) : null;
+      return folder ? cloneFolderMeta({ ...folder, parents: folder.parentId ? [folder.parentId] : folder.parents }) : null;
     },
   };
 }
