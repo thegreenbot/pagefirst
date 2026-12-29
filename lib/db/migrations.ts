@@ -907,4 +907,23 @@ export const MIGRATIONS: Migration[] = [
         ADD COLUMN drive_root_folder_name text;
     `,
   },
+  {
+    id: 43,
+    name: "per-site managed Drive asset folder",
+    sql: `
+      -- Creator-owned Google Drive folder for linked Sheets and future site
+      -- assets (#319). Created on demand inside the site's bound Drive root
+      -- (#439). folder_id follows Drive's folder-id rule.
+      CREATE TABLE site_asset_folders (
+        site_id         text PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,
+        provider        text NOT NULL DEFAULT 'google',
+        folder_id       text NOT NULL CHECK (folder_id ~ '^[\\w-]{10,128}$'),
+        folder_name     text NOT NULL,
+        owner_sub       text NOT NULL,
+        app_properties  jsonb NOT NULL,
+        created_at      timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE UNIQUE INDEX site_asset_folders_folder_id_idx ON site_asset_folders (folder_id);
+    `,
+  },
 ];

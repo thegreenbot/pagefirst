@@ -17,6 +17,15 @@ async function openSeed(page: Page, fileId: string) {
   return preview;
 }
 
+test("site workspace prepares a managed asset folder inside the bound Drive root", async ({ page }) => {
+  await page.goto("/sites/site_dev_mock/pages");
+  await expect(page.getByRole("heading", { name: "Asset folder" })).toBeVisible();
+  await expect(page.getByText("Linked Sheets and future site assets live in a managed folder")).toBeVisible();
+  await page.getByRole("button", { name: "Prepare asset folder" }).click();
+  await expect(page.getByText(/Managed folder:/)).toBeVisible();
+  await expect(page.getByText(/Pagefirst Assets/)).toBeVisible();
+});
+
 test("dev-mock signs in implicitly and lists the seed library", async ({ page }) => {
   // On one origin (local / preview) the library is `/library`; `/` is marketing (#301).
   await page.goto("/library");

@@ -84,6 +84,8 @@ function liveDoc(id, title = "Live doc", sections = 1, namedRanges = undefined, 
 let createdSeq = 0;
 /** @type {Map<string, { title: string, parent: string | null, sections: number, tables: { rows: number, columns: number }[], namedRanges: Record<string, { name: string, namedRanges: { ranges: { startIndex: number, endIndex: number }[] }[] }> }>} */
 const createdDocs = new Map();
+/** @type {Map<string, { name: string, parent: string | null, appProperties: Record<string, string>, trashed: boolean }>} */
+const createdFolders = new Map();
 
 globalThis.fetch = async function fakeGoogleFetch(input, init) {
   const url = new URL(input instanceof Request ? input.url : String(input));
@@ -122,8 +124,17 @@ globalThis.fetch = async function fakeGoogleFetch(input, init) {
     if (url.host === "www.googleapis.com" && url.pathname === "/drive/v3/files" && method === "GET") {
       const q = url.searchParams.get("q") ?? "";
       if (q.includes("mimeType='application/vnd.google-apps.folder'")) {
-        if (q.includes("'folderSiteRoot01' in parents")) return json({ files: [{ id: "folderSiteBlog01", name: "Blog" }] });
-        return json({ files: [] });
+        const files = [];
+        if (q.includes("'folderSiteRoot01' in parents") && !q.includes("appProperties")) files.push({ id: "folderSiteBlog01", name: "Blog" });
+        for (const [id, folder] of createdFolders) {
+          if (folder.parent && q.includes(`'${folder.parent}' in parents`)) {
+            const props = folder.appProperties ?? {};
+            const wantsManaged = q.includes("pagefirstManaged");
+            if (wantsManaged && (props.pagefirstManaged !== "1" || (q.includes("pagefirstSiteId") && !q.includes(`value='${props.pagefirstSiteId}'`)))) continue;
+            files.push({ id, name: folder.name, mimeType: "application/vnd.google-apps.folder", trashed: folder.trashed, parents: folder.parent ? [folder.parent] : [], appProperties: props });
+          }
+        }
+        return json({ files });
       }
       if (q.includes("'folderSiteRoot01' in parents") || q.includes("'folderSiteBlog01' in parents")) {
         const files = [];
@@ -140,6 +151,13 @@ globalThis.fetch = async function fakeGoogleFetch(input, init) {
     if (url.host === "www.googleapis.com" && url.pathname === "/drive/v3/files" && method === "POST") {
       const body = JSON.parse((await bodyText(init, input)) || "{}");
       createdSeq += 1;
+      if (body.mimeType === "application/vnd.google-apps.folder") {
+        const id = `createdfolder${String(createdSeq).padStart(4, "0")}`;
+        const parent = body.parents?.[0] ?? null;
+        const appProperties = body.appProperties && typeof body.appProperties === "object" ? body.appProperties : {};
+        createdFolders.set(id, { name: typeof body.name === "string" ? body.name : "Folder", parent, appProperties, trashed: false });
+        return json({ id, name: typeof body.name === "string" ? body.name : "Folder", mimeType: "application/vnd.google-apps.folder", trashed: false, parents: parent ? [parent] : [], appProperties });
+      }
       const id = createdSeq === 1 ? "createdinfolder" : `created${String(createdSeq).padStart(8, "0")}`;
       createdDocs.set(id, { title: typeof body.name === "string" ? body.name : "Untitled", parent: body.parents?.[0] ?? null, sections: 1, tables: [], namedRanges: {} });
       return json({ id });
@@ -148,12 +166,18 @@ globalThis.fetch = async function fakeGoogleFetch(input, init) {
     const driveFile = url.pathname.match(/^\/drive\/v3\/files\/([^/]+)$/);
     if (url.host === "www.googleapis.com" && driveFile && method === "GET") {
       const id = decodeURIComponent(driveFile[1]);
-      if (id === "folderSiteRoot01") return json({ id, name: "Site root", mimeType: "application/vnd.google-apps.folder", trashed: false, parents: [] });
-      if (id === "folderSiteBlog01") return json({ id, name: "Blog", mimeType: "application/vnd.google-apps.folder", trashed: false, parents: ["folderSiteRoot01"] });
+      if (id === "folderSiteRoot01") return json({ id, name: "Site root", mimeType: "application/vnd.google-apps.folder", trashed: false, parents: [], appProperties: {} });
+      if (id === "folderSiteBlog01") return json({ id, name: "Blog", mimeType: "application/vnd.google-apps.folder", trashed: false, parents: ["folderSiteRoot01"], appProperties: {} });
       if (id === "folderMissing01") return json({ error: "not found" }, 404);
       if (id === "folderNoAccess1") return json({ error: "forbidden" }, 403);
       if (id === "notAFolder01") return json({ id, name: "Doc one", mimeType: "application/vnd.google-apps.document", trashed: false });
       if (id === "trashedFolder1") return json({ id, name: "Trash", mimeType: "application/vnd.google-apps.folder", trashed: true });
+      const createdFolder = createdFolders.get(id);
+      if (createdFolder) {
+        if (createdFolder.trashed) return json({ id, name: createdFolder.name, mimeType: "application/vnd.google-apps.folder", trashed: true, parents: createdFolder.parent ? [createdFolder.parent] : [], appProperties: createdFolder.appProperties });
+        return json({ id, name: createdFolder.name, mimeType: "application/vnd.google-apps.folder", trashed: false, parents: createdFolder.parent ? [createdFolder.parent] : [], appProperties: createdFolder.appProperties });
+      }
+      if (id === "managedHidden01") return json({ error: "forbidden" }, 403);
       return json({ id, parents: ["folderSiteRoot01"], name: "Doc one", mimeType: "application/vnd.google-apps.document", trashed: false });
     }
 

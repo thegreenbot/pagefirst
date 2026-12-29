@@ -184,6 +184,16 @@ export const openapi = {
         responses: { "200": { description: "OK" }, default: error },
       },
     },
+    "/site/asset-folder": {
+      get: { operationId: "getSiteAssetFolder", summary: "The site's managed Drive asset folder, without creating one", responses: { "200": { description: "OK" }, default: error } },
+      post: {
+        operationId: "ensureSiteAssetFolder",
+        summary: "Create or reuse the site's managed Drive asset folder",
+        description: "The folder is created inside the site's bound Drive root. Folder-scoped credentials must already list the managed folder id; allow-lists are never widened.",
+        parameters: [idempotencyKey],
+        responses: { "200": { description: "OK" }, default: error },
+      },
+    },
     "/site/republish": {
       post: {
         operationId: "republishSite",

@@ -44,7 +44,7 @@ describe("MCP protocol", () => {
 
   test("annotations: reads are read-only, publishing is destructive", () => {
     const by = (name: string) => TOOLS.find((tool) => tool.name === name)!.annotations;
-    for (const name of ["list_pages", "get_page", "get_audit_events", "audit_content", "list_themes", "get_site_theme", "preview_theme_change", "list_site_domains"]) {
+    for (const name of ["list_pages", "get_page", "get_audit_events", "audit_content", "list_themes", "get_site_theme", "preview_theme_change", "list_site_domains", "get_site_asset_folder"]) {
       assert.equal(by(name).readOnlyHint, true, name);
     }
     for (const name of ["publish_page", "unpublish_page", "republish_site", "start_bulk_job", "import_changes"]) {

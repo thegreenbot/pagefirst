@@ -19,6 +19,7 @@ import * as domainsRoute from "@/app/api/v1/site/domains/route";
 import * as domainRoute from "@/app/api/v1/site/domains/[id]/route";
 import * as domainCheckRoute from "@/app/api/v1/site/domains/[id]/check/route";
 import * as republishRoute from "@/app/api/v1/site/republish/route";
+import * as assetFolderRoute from "@/app/api/v1/site/asset-folder/route";
 
 /**
  * The MCP tools (#41). Each one calls the same `/api/v1` route handler the REST
@@ -405,6 +406,26 @@ export const TOOLS: readonly Tool[] = [
     requires: ["pages:publish"],
     plan: (a) => ({ handler: domainRoute.DELETE, method: "DELETE", path: `/api/v1/site/domains/${encodeURIComponent(str(a, "id", { max: 64 })!)}`, params: { id: str(a, "id", { max: 64 })! }, idempotencyKey: key(a) }),
     summarize: () => "Domain removed.",
+  },
+  {
+    name: "get_site_asset_folder",
+    title: "Get the site asset folder",
+    description: "The site's managed Google Drive asset folder, without creating one. Folder-scoped credentials must already include the managed folder id.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    requires: ["pages:read"],
+    plan: () => ({ handler: assetFolderRoute.GET, method: "GET", path: "/api/v1/site/asset-folder" }),
+    summarize: (d) => (typeof d.folderId === "string" ? `Asset folder ${d.folderId}.` : "No asset folder yet."),
+  },
+  {
+    name: "ensure_site_asset_folder",
+    title: "Prepare the site asset folder",
+    description: "Creates or reuses the site's managed Drive asset folder inside its bound Drive root. Restricted keys must already list the folder id.",
+    inputSchema: { type: "object", properties: { idempotencyKey }, required: ["idempotencyKey"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    requires: ["pages:commit"],
+    plan: (a) => ({ handler: assetFolderRoute.POST, method: "POST", path: "/api/v1/site/asset-folder", idempotencyKey: key(a) }),
+    summarize: (d) => (typeof d.folderName === "string" ? `Asset folder ${d.folderName}.` : "Asset folder ready."),
   },
   {
     name: "republish_site",

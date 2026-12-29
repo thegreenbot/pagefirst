@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { AppHeader } from "@/components/app-header";
 import { OpenDocPicker } from "@/components/open-doc-picker";
 import { PagesTree } from "@/components/site/pages-tree";
+import { AssetFolderPanel } from "@/components/site/asset-folder-panel";
 import { NewSitePageForm } from "@/components/site/new-site-page-form";
 import { MarketingSeedBanner } from "@/components/site/marketing-seed-banner";
 import { databaseConfigured } from "@/lib/db/client";
@@ -59,6 +60,7 @@ export default async function SiteScopedPagesPage({ params }: { params: Promise<
         ) : (
           <p className="mt-4 text-sm text-ink-soft">You can view this site. Creating or opening Docs needs the editor role.</p>
         )}
+        <AssetFolderPanel siteId={siteId} canEdit={canEdit} />
         <div className="mt-6">
           <PagesTree siteId={siteId} workspace />
         </div>

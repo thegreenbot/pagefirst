@@ -43,6 +43,12 @@ describe("managed Google Drive asset folder helpers", () => {
   });
 });
 
+const ROOT = "site_root_folder_01";
+
+function input(siteId: string, actorSub: string, extra: { driveRootFolderId?: string | null } = {}) {
+  return { siteId, actorSub, accessToken: "tok", driveRootFolderId: extra.driveRootFolderId === undefined ? ROOT : extra.driveRootFolderId };
+}
+
 describe("ensureManagedAssetFolder", () => {
   it("rejects empty siteId or actorSub", async () => {
     const deps = {
@@ -50,13 +56,24 @@ describe("ensureManagedAssetFolder", () => {
       store: createInMemoryAssetFolderStore(),
     };
     await assert.rejects(
-      () => ensureManagedAssetFolder(deps, { siteId: "   ", actorSub: "owner-1", accessToken: "t" }),
+      () => ensureManagedAssetFolder(deps, { siteId: "   ", actorSub: "owner-1", accessToken: "t", driveRootFolderId: ROOT }),
       (err: unknown) => err instanceof ServiceError && err.code === "invalid",
     );
     await assert.rejects(
-      () => ensureManagedAssetFolder(deps, { siteId: "site-1", actorSub: "", accessToken: "t" }),
+      () => ensureManagedAssetFolder(deps, { siteId: "site-1", actorSub: "", accessToken: "t", driveRootFolderId: ROOT }),
       (err: unknown) => err instanceof ServiceError && err.code === "invalid",
     );
+  });
+
+  it("fails closed without writing when the site Drive root is unbound", async () => {
+    const store = createInMemoryAssetFolderStore();
+    const result = await ensureManagedAssetFolder(
+      { drive: createMockDriveFolderClient(), store },
+      input("site-unbound", "owner-1", { driveRootFolderId: null }),
+    );
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.code, "root_folder_unbound");
+    assert.equal(await store.get("site-unbound"), null);
   });
 
   it("creates a managed folder on demand and reuses it from the store", async () => {
@@ -65,7 +82,7 @@ describe("ensureManagedAssetFolder", () => {
 
     const first = await ensureManagedAssetFolder(
       { drive, store },
-      { siteId: "site-alpha", actorSub: "owner-1", accessToken: "tok" },
+      input("site-alpha", "owner-1"),
     );
     assert.equal(first.ok, true);
     if (!first.ok) return;
@@ -78,7 +95,7 @@ describe("ensureManagedAssetFolder", () => {
 
     const second = await ensureManagedAssetFolder(
       { drive, store },
-      { siteId: "site-alpha", actorSub: "owner-1", accessToken: "tok" },
+      input("site-alpha", "owner-1"),
     );
     assert.equal(second.ok, true);
     if (!second.ok) return;
@@ -98,19 +115,21 @@ describe("ensureManagedAssetFolder", () => {
         name: "Old Assets",
         appProperties: managedFolderAppProperties("site-beta"),
         trashed: true,
+        parentId: ROOT,
       },
       {
         id: existingId,
         name: "Existing Assets",
         appProperties: managedFolderAppProperties("site-beta"),
         trashed: false,
+        parentId: ROOT,
       },
     ]);
     const store = createInMemoryAssetFolderStore();
 
     const result = await ensureManagedAssetFolder(
       { drive, store },
-      { siteId: "site-beta", actorSub: "owner-2", accessToken: "tok" },
+      input("site-beta", "owner-2"),
     );
     assert.equal(result.ok, true);
     if (!result.ok) return;
@@ -146,7 +165,7 @@ describe("ensureManagedAssetFolder", () => {
 
     const result = await ensureManagedAssetFolder(
       { drive, store: racingStore },
-      { siteId: "site-race", actorSub: "owner-b", accessToken: "tok" },
+      input("site-race", "owner-b"),
     );
     assert.equal(result.ok, true);
     if (!result.ok) return;
@@ -163,6 +182,7 @@ describe("ensureManagedAssetFolder", () => {
         name: "Pagefirst Assets (site-trash)",
         appProperties: managedFolderAppProperties("site-trash"),
         trashed: true,
+        parentId: ROOT,
       },
     ]);
     const store = createInMemoryAssetFolderStore();
@@ -178,7 +198,7 @@ describe("ensureManagedAssetFolder", () => {
 
     const result = await ensureManagedAssetFolder(
       { drive, store },
-      { siteId: "site-trash", actorSub: "owner-1", accessToken: "tok" },
+      input("site-trash", "owner-1"),
     );
     assert.equal(result.ok, false);
     if (result.ok) return;
@@ -198,18 +218,18 @@ describe("ensureManagedAssetFolder", () => {
     });
     const res1 = await ensureManagedAssetFolder(
       { drive: createMockDriveFolderClient(), store: storeWithBadId },
-      { siteId: "site-bad", actorSub: "owner-1", accessToken: "tok" },
+      input("site-bad", "owner-1"),
     );
     assert.equal(res1.ok, false);
     if (!res1.ok) assert.equal(res1.code, "invalid_folder_id");
 
     const storeSearchBad = createInMemoryAssetFolderStore();
     const driveBadSearch = createMockDriveFolderClient([
-      { id: "bad", name: "Bad", appProperties: managedFolderAppProperties("site-bad-2") },
+      { id: "bad", name: "Bad", appProperties: managedFolderAppProperties("site-bad-2"), parentId: ROOT },
     ]);
     const res2 = await ensureManagedAssetFolder(
       { drive: driveBadSearch, store: storeSearchBad },
-      { siteId: "site-bad-2", actorSub: "owner-1", accessToken: "tok" },
+      input("site-bad-2", "owner-1"),
     );
     assert.equal(res2.ok, false);
     if (!res2.ok) assert.equal(res2.code, "invalid_folder_id");
@@ -227,7 +247,7 @@ describe("ensureManagedAssetFolder", () => {
     };
     const res3 = await ensureManagedAssetFolder(
       { drive: driveBadCreate, store: storeCreateBad },
-      { siteId: "site-bad-3", actorSub: "owner-1", accessToken: "tok" },
+      input("site-bad-3", "owner-1"),
     );
     assert.equal(res3.ok, false);
     if (!res3.ok) assert.equal(res3.code, "invalid_folder_id");
@@ -261,7 +281,7 @@ describe("ensureManagedAssetFolder", () => {
       };
       const memberRes = await ensureManagedAssetFolder(
         { drive, store },
-        { siteId: "site-team", actorSub: "member-2", accessToken: "tok" },
+        input("site-team", "member-2"),
       );
       assert.equal(memberRes.ok, false, c.name);
       if (!memberRes.ok) {
@@ -274,7 +294,7 @@ describe("ensureManagedAssetFolder", () => {
 
       const ownerRes = await ensureManagedAssetFolder(
         { drive, store },
-        { siteId: "site-team", actorSub: "owner-1", accessToken: "tok" },
+        input("site-team", "owner-1"),
       );
       assert.equal(ownerRes.ok, false, c.name);
       if (!ownerRes.ok) assert.equal(ownerRes.code, c.ownerCode, c.name);
@@ -287,7 +307,7 @@ describe("ensureManagedAssetFolder", () => {
     };
     const res500 = await ensureManagedAssetFolder(
       { drive: drive500, store },
-      { siteId: "site-team", actorSub: "owner-1", accessToken: "tok" },
+      input("site-team", "owner-1"),
     );
     assert.equal(res500.ok, false);
     if (!res500.ok) assert.equal(res500.code, "upstream_error");
@@ -303,7 +323,7 @@ describe("ensureManagedAssetFolder", () => {
     };
     const r1 = await ensureManagedAssetFolder(
       { drive: failSearch403, store },
-      { siteId: "site-err-1", actorSub: "owner-1", accessToken: "tok" },
+      input("site-err-1", "owner-1"),
     );
     assert.equal(r1.ok, false);
     if (!r1.ok) assert.equal(r1.code, "forbidden");
@@ -316,7 +336,7 @@ describe("ensureManagedAssetFolder", () => {
     };
     const r2 = await ensureManagedAssetFolder(
       { drive: failSearch502, store },
-      { siteId: "site-err-2", actorSub: "owner-1", accessToken: "tok" },
+      input("site-err-2", "owner-1"),
     );
     assert.equal(r2.ok, false);
     if (!r2.ok) assert.equal(r2.code, "upstream_error");
@@ -329,7 +349,7 @@ describe("ensureManagedAssetFolder", () => {
     };
     const r3 = await ensureManagedAssetFolder(
       { drive: failCreate403, store },
-      { siteId: "site-err-3", actorSub: "owner-1", accessToken: "tok" },
+      input("site-err-3", "owner-1"),
     );
     assert.equal(r3.ok, false);
     if (!r3.ok) assert.equal(r3.code, "forbidden");
@@ -342,11 +362,30 @@ describe("ensureManagedAssetFolder", () => {
     };
     const r4 = await ensureManagedAssetFolder(
       { drive: failCreate500, store },
-      { siteId: "site-err-4", actorSub: "owner-1", accessToken: "tok" },
+      input("site-err-4", "owner-1"),
     );
     assert.equal(r4.ok, false);
     if (!r4.ok) assert.equal(r4.code, "upstream_error");
     assert.equal(await store.get("site-err-4"), null);
+  });
+
+  it("creates the folder under the site Drive root and ignores a match outside that root", async () => {
+    const drive = createMockDriveFolderClient([
+      {
+        id: "outside_root_folder_01",
+        name: "Loose Assets",
+        appProperties: managedFolderAppProperties("site-parent"),
+        parentId: "other_root_folder_01",
+      },
+    ]);
+    const store = createInMemoryAssetFolderStore();
+    const result = await ensureManagedAssetFolder({ drive, store }, input("site-parent", "owner-1"));
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.created, true);
+    assert.notEqual(result.record.folderId, "outside_root_folder_01");
+    const meta = await drive.getFolder("tok", result.record.folderId);
+    assert.deepEqual(meta?.parents, [ROOT]);
   });
 });
 
