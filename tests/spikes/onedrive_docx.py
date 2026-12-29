@@ -173,11 +173,88 @@ def verify_fixture():
     return payload
 
 
+EXPECTED_TAGS = ["n_heading-v1", "n_body", "n_image"]
+EXPECTED_ALT = "Square & sample"
+FIXTURE_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAACXBIWXMAAAPoAAAD6AG1e1Jr"
+    "AAAAGUlEQVQokWPwd3tKEmIY1eA2Gkr+wzVpAABe7noQqQ0f8gAAAABJRU5ErkJggg=="
+)
+
+
+def resolve_word_part(target):
+    if not target or "\x00" in target or "\\" in target:
+        return None
+    trimmed = target.lstrip("/")
+    segments = trimmed.split("/")
+    if any(seg in ("", ".", "..") for seg in segments):
+        return None
+    return trimmed if trimmed.startswith("word/") else f"word/{trimmed}"
+
+
+def verify_docx_file(path):
+    """Verify an arbitrary fixture (including after Word for the web saves it)."""
+    data = Path(path).read_bytes()
+    with ZipFile(io.BytesIO(data)) as archive:
+        bad_member = archive.testzip()
+        if bad_member is not None:
+            raise SystemExit(f"FAIL: corrupt ZIP entry: {bad_member}")
+        names = set(archive.namelist())
+        if "word/document.xml" not in names:
+            raise SystemExit("FAIL: missing word/document.xml")
+
+        document = ET.fromstring(archive.read("word/document.xml"))
+        id_attribute = qname("w:val")
+        found_tags = [tag.get(id_attribute) for tag in document.findall(".//w:sdtPr/w:tag", NS) if tag.get(id_attribute)]
+        missing_tags = [tag for tag in EXPECTED_TAGS if tag not in found_tags]
+        extra_tags = [tag for tag in dict.fromkeys(found_tags) if tag not in EXPECTED_TAGS]
+
+        tracked_changes = bool(document.findall(".//w:ins", NS) or document.findall(".//w:del", NS))
+        texts = [node.text or "" for node in document.findall(".//w:t", NS)]
+        doc_pr = document.find(".//wp:docPr", NS)
+        alt_found = doc_pr.get("descr") if doc_pr is not None else None
+        alt_ok = alt_found == EXPECTED_ALT
+
+        image = document.find(".//a:blip", NS)
+        image_target = None
+        image_present = False
+        image_exact = False
+        if image is not None and "word/_rels/document.xml.rels" in names:
+            embed = image.get(qname("r:embed"))
+            relationships = ET.fromstring(archive.read("word/_rels/document.xml.rels"))
+            rel = relationships.find(f"{{{PACKAGE_REL}}}Relationship[@Id='{embed}']") if embed else None
+            if rel is not None:
+                image_target = rel.get("Target")
+                part = resolve_word_part(image_target)
+                if part and part in names:
+                    embedded = archive.read(part)
+                    image_present = len(embedded) > 0
+                    image_exact = embedded == FIXTURE_PNG
+
+        print(f"tags found: {found_tags}")
+        print(f"missing tags: {missing_tags}")
+        if extra_tags:
+            print(f"extra tags: {extra_tags}")
+        print(f"tracked changes (w:ins/w:del): {tracked_changes}")
+        print(f"alt text: {alt_found!r} (matches fixture: {alt_ok})")
+        print(f"image target: {image_target!r} (present: {image_present}, exact bytes: {image_exact})")
+        if not image_exact and image_present:
+            print("note: Word may have re-encoded the embedded PNG.")
+        print(f"text runs ({len(texts)}): {texts}")
+
+        if missing_tags or not image_present:
+            raise SystemExit("FAIL: required content-control tags or embedded image missing.")
+        print("PASS: required content-control tags and embedded image are present.")
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--output", type=Path, help="Write the verified fixture for a disposable staging upload.")
+    cli.add_argument("--verify", type=Path, help="Verify a downloaded DOCX after saving in Word.")
     args = cli.parse_args()
-    result = verify_fixture()
-    if args.output:
-        args.output.write_bytes(result)
-    print("DOCX fixture retains the node IDs, text, image relationship, image bytes, and alt text.")
+    if args.verify:
+        verify_docx_file(args.verify)
+    else:
+        result = verify_fixture()
+        if args.output:
+            args.output.write_bytes(result)
+        print("DOCX fixture retains the node IDs, text, image relationship, image bytes, and alt text.")
