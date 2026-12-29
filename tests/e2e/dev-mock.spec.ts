@@ -193,3 +193,22 @@ test("the editor shares a keyboard-accessible app header on a narrow viewport", 
   await page.setViewportSize({ width: 800, height: 800 });
   await expect(nav.getByRole("link", { name: "Sandbox" })).toHaveAttribute("href", "/sandbox");
 });
+
+test("insert a data table, edit a cell, and keep it after commit", async ({ page }) => {
+  const preview = await openSeed(page, "default-about");
+  const plus = page.getByRole("button", { name: /^Add at the end of section 1/ });
+  await plus.focus();
+  await plus.press("Enter");
+  await page.getByRole("menuitem", { name: "Data table" }).click();
+  await expect(page.getByRole("region", { name: "Data table" })).toBeVisible();
+  await expect(preview.locator("table caption")).toHaveText("Data table");
+  const cell = page.getByRole("textbox", { name: "Row 2 column 1" });
+  await cell.fill("Apples");
+  await page.getByRole("button", { name: "Save table" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  await expectChip(page, "Commit", true);
+  await chipClick(page, "Commit");
+  await expect(page.getByRole("status").filter({ hasText: "Committed." })).toBeVisible();
+  await page.reload();
+  await expect(page.frameLocator('iframe[title="Page preview"]').locator("table")).toContainText("Apples");
+});

@@ -116,6 +116,8 @@ export default async function EditPage({
         themes={themes}
         nonce={nonce}
         drift={drift ?? null}
+        dataTablesAllowed={payload.dataTablesAllowed !== false}
+        changedInSheet={payload.changedInSheet === true}
         navigation={navigation}
         initialSettingsOpen={openSettings}
       />

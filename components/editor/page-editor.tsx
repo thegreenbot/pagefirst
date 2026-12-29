@@ -16,6 +16,7 @@ import { resolveDropTarget, siblingMoveIndex, type DropTarget } from "@/lib/edit
 import { locateNode } from "@/lib/page/cell";
 import { InsertionLayer, type InsertKind } from "@/components/editor/insertion-layer";
 import { ImageControls, pickImageFile, uploadWorkspaceImage } from "@/components/editor/image-controls";
+import { DataTablePanel } from "@/components/editor/data-table-panel";
 import { PreviewFrame } from "@/components/editor/preview-frame";
 import { DEVICE_WIDTH, SiteBar, type Device, type EditorMode } from "@/components/editor/site-bar";
 import { PagesTree } from "@/components/site/pages-tree";
@@ -35,11 +36,13 @@ import {
   type Cell,
   type Mark,
   type Op,
+  type DataTableView,
   type Page,
   type Prose,
   type ProseTag,
   type Section,
 } from "@/lib/page/types";
+import { pageTitle } from "@/lib/page/types";
 import { renderPage } from "@/lib/theme/engine";
 import { withPresentation } from "@/lib/theme/presentation";
 import { resolveTokens, tokenDefs, tokensCss as compileTokens, type TokenValues } from "@/lib/theme/tokens";
@@ -221,6 +224,10 @@ function cardsBlock(): Block {
   };
 }
 
+function dataTableBlock(id = createId("block")): Block {
+  return { kind: "block", id, name: "data-table", options: [], rows: [] };
+}
+
 function findSection(page: Page, sectionId: string): Section | undefined {
   return page.sections.find((section) => section.id === sectionId);
 }
@@ -258,6 +265,8 @@ export function PageEditor({
   presentation: initialPresentation,
   themes = [],
   drift = null,
+  dataTablesAllowed = true,
+  changedInSheet = false,
   devMock = false,
   devSnapshot = null,
   navigation,
@@ -283,6 +292,8 @@ export function PageEditor({
   themes?: AvailableTheme[];
   /** Set when the Doc changed outside Pagefirst since the last save or publish (#31). */
   drift?: { modifiedBy?: string | null; modifiedTime?: string | null } | null;
+  dataTablesAllowed?: boolean;
+  changedInSheet?: boolean;
   /** Live disk themes (#266). Ignored unless dev-mock is on. */
   devMock?: boolean;
   devSnapshot?: DevThemeSeed | null;
@@ -324,6 +335,7 @@ export function PageEditor({
   const [usage, setUsage] = useState<PublishUsage | null>(null);
   const [publicCopy, setPublicCopy] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [tableError, setTableError] = useState<{ slot: InsertionSlot; message: string } | null>(null);
   const [focusToken, setFocusToken] = useState(0);
   const [rects, setRects] = useState<NodeRect[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -460,7 +472,7 @@ export function PageEditor({
 
   function insertAt(slot: InsertionSlot, kind: InsertKind) {
     if (!findSection(modelRef.current.draft, slot.sectionId)) return;
-    if (slot.cell && (kind === "hero" || kind === "columns" || kind === "cards")) return;
+    if (slot.cell && (kind === "hero" || kind === "columns" || kind === "cards" || kind === "data-table")) return;
     if (kind === "image") {
       const place = (driveFileId: string, alt: string) => {
         if (!findSection(modelRef.current.draft, slot.sectionId)) return;
@@ -497,10 +509,48 @@ export function PageEditor({
       }
       return;
     }
+    if (kind === "data-table") {
+      void insertDataTable(slot);
+      return;
+    }
     const block = kind === "hero" ? heroBlock() : kind === "columns" ? columnsBlock() : cardsBlock();
     if (edit({ op: "insertBlock", sectionId: slot.sectionId, index: slot.index, block })) {
       setSelectedId(block.rows[0]?.[0]?.children[0]?.id ?? block.id);
       setFocusToken((token) => token + 1);
+    }
+  }
+
+  async function insertDataTable(slot: InsertionSlot) {
+    if (!dataTablesAllowed) {
+      setStatus("Data tables need a paid plan. Upgrade to create a Sheet.");
+      return;
+    }
+    const block = dataTableBlock();
+    setTableError(null);
+    setStatus("Creating data table…");
+    try {
+      const response = await siteFetch(siteId, `/api/pages/${modelRef.current.draft.fileId}/data-tables`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nodeId: block.id, caption: "Data table", pageTitle: pageTitle(modelRef.current.draft) }),
+      });
+      const data = await readJson(response);
+      if (!response.ok) {
+        const message = errorText(data, response);
+        setTableError({ slot, message });
+        setStatus(message);
+        return;
+      }
+      const table = isRecord(data) && isRecord(data.table) ? (data.table as DataTableView) : undefined;
+      const withGrid = table ? { ...block, dataTable: table } : block;
+      if (edit({ op: "insertBlock", sectionId: slot.sectionId, index: slot.index, block: withGrid })) {
+        setSelectedId(block.id);
+        setStatus("");
+      }
+    } catch (error) {
+      const message = messageOf(error);
+      setTableError({ slot, message });
+      setStatus(message);
     }
   }
 
@@ -574,6 +624,10 @@ export function PageEditor({
     const at = section?.children.findIndex((child) => child.id === nodeId) ?? -1;
     const source = section?.children[at];
     if (!section || !source) return;
+    if (source.kind === "block" && source.name === "data-table") {
+      void duplicateDataTable(sectionId, source, at);
+      return;
+    }
     const copy = duplicateNode(source);
     const ok = copy.kind === "block"
       ? edit({ op: "insertBlock", sectionId, index: at + 1, block: copy })
@@ -584,9 +638,42 @@ export function PageEditor({
     }
   }
 
+  async function duplicateDataTable(sectionId: string, source: Block, at: number) {
+    const copy = duplicateNode(source) as Block;
+    try {
+      const response = await siteFetch(siteId, `/api/pages/${modelRef.current.draft.fileId}/data-tables/${source.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "duplicate", newNodeId: copy.id }),
+      });
+      const data = await readJson(response);
+      if (!response.ok) {
+        setStatus(errorText(data, response));
+        return;
+      }
+      const table = isRecord(data) && isRecord(data.table) ? (data.table as DataTableView) : undefined;
+      if (edit({ op: "insertBlock", sectionId, index: at + 1, block: table ? { ...copy, dataTable: table } : copy })) {
+        setSelectedId(copy.id);
+        setAnnouncement("Duplicated Data table.");
+      }
+    } catch (error) {
+      setStatus(messageOf(error));
+    }
+  }
+
   function deleteTopNode(nodeId: string) {
     const node = locate(modelRef.current.draft, nodeId);
     const label = node?.block ? nodeLabel(node.block) : node?.prose ? nodeLabel(node.prose) : "block";
+    if (node?.block?.name === "data-table") {
+      const trashSheet = window.confirm("Unlink this data table? OK keeps the Google Sheet. Cancel leaves the table. Use the next prompt to trash the Sheet.");
+      if (!trashSheet && !window.confirm("Remove the table from the page and keep the Sheet?")) return;
+      const alsoTrash = window.confirm("Also trash the Google Sheet?");
+      void siteFetch(siteId, `/api/pages/${modelRef.current.draft.fileId}/data-tables/${nodeId}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ trashSheet: alsoTrash }),
+      });
+    }
     if (edit({ op: "removeNode", nodeId })) {
       setSelectedId(null);
       setAnnouncement(`Deleted ${label}.`);
@@ -1106,6 +1193,52 @@ export function PageEditor({
         </div>
       </main>
       </div>
+      {changedInSheet ? (
+        <p role="status" className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-sm">
+          Sheet changed since last publish
+        </p>
+      ) : null}
+      {tableError ? (
+        <p role="alert" className="border-t border-red-200 bg-red-50 px-4 py-2 text-sm">
+          {tableError.message}{" "}
+          <button type="button" className="underline" onClick={() => void insertDataTable(tableError.slot)}>
+            Retry
+          </button>
+        </p>
+      ) : null}
+      {!dataTablesAllowed ? (
+        <p role="status" className="border-t px-4 py-2 text-sm">
+          Data tables need a paid plan. <Link href="/orgs">Upgrade</Link> to create or edit Sheets.
+        </p>
+      ) : null}
+      {(() => {
+        const selected = selectedId ? locate(draft, selectedId) : null;
+        const active = selected?.block?.name === "data-table" ? selected.block : null;
+        if (!active?.dataTable) return null;
+        return (
+          <DataTablePanel
+            fileId={draft.fileId}
+            nodeId={active.id}
+            table={active.dataTable}
+            allowed={dataTablesAllowed}
+            siteFetchJson={async (path, init) => {
+              const response = await siteFetch(siteId, path, init);
+              return { ok: response.ok, status: response.status, data: await readJson(response) };
+            }}
+            onChange={(table) => {
+              const next = structuredClone(modelRef.current.draft);
+              for (const section of next.sections) {
+                for (const child of section.children) {
+                  if (child.kind === "block" && child.id === active.id) child.dataTable = table;
+                }
+              }
+              const state = { ...modelRef.current, draft: next };
+              modelRef.current = state;
+              setModel(state);
+            }}
+          />
+        );
+      })()}
       {settingsOpen ? (
         <>
           <div

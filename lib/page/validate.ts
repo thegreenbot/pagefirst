@@ -26,7 +26,7 @@ export const LIMITS = {
 export const PROSE_TAGS: readonly ProseTag[] = ["h1", "h2", "h3", "h4", "p", "ul", "ol", "img"];
 
 /** Blocks the editor can insert. Blocks already in a Doc may have other names. */
-export const INSERTABLE_BLOCKS: readonly string[] = ["hero", "columns", "cards"];
+export const INSERTABLE_BLOCKS: readonly string[] = ["hero", "columns", "cards", "data-table"];
 
 /** Options come from Doc labels like "columns (contained, dark)": no delimiters or control characters. */
 const OPTION = /^[^(),\u0000-\u001f]{1,40}$/;
@@ -165,7 +165,7 @@ function cell(value: unknown, path: string): Cell {
 
 function block(value: unknown, path: string): Block {
   const raw = object(value, path);
-  onlyKeys(raw, path, ["kind", "id", "name", "options", "rows"]);
+  onlyKeys(raw, path, ["kind", "id", "name", "options", "rows", "dataTable"]);
   if (raw.kind !== "block") throw new Invalid(`${path}.kind`, 'must be "block"');
   if (typeof raw.name !== "string" || !INSERTABLE_BLOCKS.includes(raw.name)) {
     throw new Invalid(`${path}.name`, `must be one of ${INSERTABLE_BLOCKS.join(", ")}`);

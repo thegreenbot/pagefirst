@@ -22,6 +22,9 @@ import { upstreamStatus } from "./upstream";
 export type QuotaConfig = {
   writesPerMinute: number;
   readsPerMinute: number;
+  /** Sheets API is 60 reads and 60 writes a minute per user (#318). */
+  sheetsReadsPerMinute: number;
+  sheetsWritesPerMinute: number;
   /** Longest a single call waits for a slot before giving up. */
   maxWaitMs: number;
   /** Retries after a Google 429 (and 5xx for reads). */
@@ -35,6 +38,8 @@ export type QuotaConfig = {
 export const DEFAULT_QUOTA: QuotaConfig = {
   writesPerMinute: 50,
   readsPerMinute: 250,
+  sheetsReadsPerMinute: 60,
+  sheetsWritesPerMinute: 50,
   maxWaitMs: 20_000,
   retries: 3,
   baseBackoffMs: 500,
@@ -49,8 +54,21 @@ export function quotaSubject(ctx: ServiceContext): string {
   return createHash("sha256").update(ctx.source.accessToken ?? "none").digest("hex").slice(0, 24);
 }
 
-async function acquire(kind: "read" | "write", subject: string, config: QuotaConfig): Promise<void> {
-  const perMinute = kind === "write" ? config.writesPerMinute : config.readsPerMinute;
+type QuotaKind = "read" | "write" | "sheets-read" | "sheets-write";
+
+function perMinuteFor(kind: QuotaKind, config: QuotaConfig): number {
+  if (kind === "write") return config.writesPerMinute;
+  if (kind === "read") return config.readsPerMinute;
+  if (kind === "sheets-write") return config.sheetsWritesPerMinute;
+  return config.sheetsReadsPerMinute;
+}
+
+function isWriteKind(kind: QuotaKind): boolean {
+  return kind === "write" || kind === "sheets-write";
+}
+
+async function acquire(kind: QuotaKind, subject: string, config: QuotaConfig): Promise<void> {
+  const perMinute = perMinuteFor(kind, config);
   let waited = 0;
   for (;;) {
     const verdict = await config.limit(`google:${kind}:${subject}`, perMinute);
@@ -71,14 +89,14 @@ export function backoffMs(attempt: number, base: number, random: () => number): 
   return Math.round(random() * base * 2 ** attempt);
 }
 
-async function guarded<T>(kind: "read" | "write", subject: string, config: QuotaConfig, call: () => Promise<T>): Promise<T> {
+async function guarded<T>(kind: QuotaKind, subject: string, config: QuotaConfig, call: () => Promise<T>): Promise<T> {
   await acquire(kind, subject, config);
   for (let attempt = 0; ; attempt++) {
     try {
       return await call();
     } catch (err) {
       const status = upstreamStatus(err);
-      const retryable = status === 429 || (kind === "read" && status !== null && status >= 500);
+      const retryable = status === 429 || (!isWriteKind(kind) && status !== null && status >= 500);
       if (!retryable || attempt >= config.retries) throw err;
       await config.sleep(backoffMs(attempt + 1, config.baseBackoffMs, config.random));
       // A retry is another request to Google, so it takes a slot too.
@@ -91,6 +109,8 @@ export function withGoogleQuota(google: GoogleClient, subject: string, overrides
   const config = { ...DEFAULT_QUOTA, ...overrides };
   const read = <T>(call: () => Promise<T>) => guarded("read", subject, config, call);
   const write = <T>(call: () => Promise<T>) => guarded("write", subject, config, call);
+  const sheetsRead = <T>(call: () => Promise<T>) => guarded("sheets-read", subject, config, call);
+  const sheetsWrite = <T>(call: () => Promise<T>) => guarded("sheets-write", subject, config, call);
   return {
     listDocuments: (token, folderIds) => read(() => google.listDocuments(token, folderIds)),
     fetchDocument: (token, fileId) => read(() => google.fetchDocument(token, fileId)),
@@ -106,5 +126,13 @@ export function withGoogleQuota(google: GoogleClient, subject: string, overrides
     ...(google.createDriveFolder ? { createDriveFolder: (token: string, input: { name: string; parentId: string; appProperties: Record<string, string> }) => write(() => google.createDriveFolder!(token, input)) } : {}),
     ...(google.listChildFolders ? { listChildFolders: (token: string, parentId: string) => read(() => google.listChildFolders!(token, parentId)) } : {}),
     ...(google.listFolderTree ? { listFolderTree: (token: string, rootId: string) => read(() => google.listFolderTree!(token, rootId)) } : {}),
+    ...(google.createSpreadsheet ? { createSpreadsheet: (token: string, input: { name: string; parentId: string; appProperties: Record<string, string> }) => sheetsWrite(() => google.createSpreadsheet!(token, input)) } : {}),
+    ...(google.copySpreadsheet ? { copySpreadsheet: (token: string, fileId: string, input: { name: string; parentId: string; appProperties: Record<string, string> }) => sheetsWrite(() => google.copySpreadsheet!(token, fileId, input)) } : {}),
+    ...(google.trashSpreadsheet ? { trashSpreadsheet: (token: string, fileId: string) => sheetsWrite(() => google.trashSpreadsheet!(token, fileId)) } : {}),
+    ...(google.getSpreadsheet ? { getSpreadsheet: (token: string, fileId: string) => sheetsRead(() => google.getSpreadsheet!(token, fileId)) } : {}),
+    ...(google.getSheetValues ? { getSheetValues: (token: string, fileId: string, range: string) => sheetsRead(() => google.getSheetValues!(token, fileId, range)) } : {}),
+    ...(google.batchGetSheetValues ? { batchGetSheetValues: (token: string, requests: { fileId: string; range: string }[]) => sheetsRead(() => google.batchGetSheetValues!(token, requests)) } : {}),
+    ...(google.updateSheetValues ? { updateSheetValues: (token: string, fileId: string, range: string, values: string[][]) => sheetsWrite(() => google.updateSheetValues!(token, fileId, range, values)) } : {}),
+    ...(google.batchUpdateSpreadsheet ? { batchUpdateSpreadsheet: (token: string, fileId: string, requests: object[]) => sheetsWrite(() => google.batchUpdateSpreadsheet!(token, fileId, requests)) } : {}),
   };
 }

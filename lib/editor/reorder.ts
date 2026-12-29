@@ -47,7 +47,7 @@ const PROSE_LABEL: Record<Prose["tag"], string> = {
 
 /** A short name for a block or paragraph, for menus and the reorder sheet. */
 export function nodeLabel(node: Node): string {
-  if (node.kind === "block") return node.name.charAt(0).toUpperCase() + node.name.slice(1);
+  if (node.kind === "block") return node.name === "data-table" ? "Data table" : node.name.charAt(0).toUpperCase() + node.name.slice(1);
   return PROSE_LABEL[node.tag];
 }
 

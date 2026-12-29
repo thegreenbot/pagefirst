@@ -28,6 +28,7 @@ export type AuditEventName =
   | "site.speed_report"
   | "site.root_folder"
   | "site.asset_folder"
+  | "page.data_table"
   | "registry.publish"
   | "registry.submit"
   | "admin.theme_publisher"

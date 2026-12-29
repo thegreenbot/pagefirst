@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import type { InsertionSlot } from "@/lib/editor/insertion-slots";
 import { INSERT_MENU_OFFSET } from "@/lib/editor/insertion-hit";
 
-export type InsertKind = "text" | "heading" | "list" | "hero" | "columns" | "cards" | "image";
+export type InsertKind = "text" | "heading" | "list" | "hero" | "columns" | "cards" | "data-table" | "image";
 
 const workspaceChoices: { kind: InsertKind; label: string; icon: string }[] = [
   { kind: "text", label: "Text", icon: "T" },
   { kind: "hero", label: "Hero", icon: "▭" },
   { kind: "columns", label: "Columns", icon: "◫" },
   { kind: "cards", label: "Cards", icon: "☰" },
+  { kind: "data-table", label: "Data table", icon: "▦" },
   { kind: "image", label: "Image", icon: "▧" },
 ];
 

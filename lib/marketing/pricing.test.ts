@@ -14,7 +14,7 @@ test("pricing names the real plans and does not state a price or a numeric limit
   }
   const pro = rows.find((row) => row.id === "pro");
   assert.ok(pro);
-  assert.deepEqual(pro.features, ["Custom CSS", "Template overrides", "Custom domains"]);
+  assert.deepEqual(pro.features, ["Custom CSS", "Template overrides", "Custom domains", "Data tables"]);
   const free = rows.find((row) => row.id === "free");
   assert.deepEqual(free?.features, []);
   const enterprise = rows.find((row) => row.id === "enterprise");

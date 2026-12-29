@@ -28,6 +28,7 @@ A credential only sees tools it can use: a read-only token lists the read tools 
 | `list_themes`, `get_site_theme`, `preview_theme_change` | read | theme operations (#67) |
 | `update_site_theme`, `republish_site` | publish | republish is a job; poll with `get_job` |
 | `list_site_domains` | read | custom domains and their status (#192) |
+| `create_data_table`, `get_data_table`, `write_data_table`, `refresh_data_table` | read / commit | Sheets-backed data tables (#320); paid plans |
 | `add_site_domain`, `check_site_domain`, `remove_site_domain` | publish | add returns the DNS records to create; check until `active`; remove is destructive |
 
 Every tool that writes requires an `idempotencyKey`, so a retry after a dropped connection runs once.

@@ -9,6 +9,8 @@ A step-by-step guide to building a Pagefirst theme that passes the framework's c
 
 ## 1. What a theme is
 
+Pagefirst also renders a built-in `data-table` block as a semantic `<table>` with a caption, header cells and horizontal overflow. Themes do not declare this block; the engine owns the markup so published pages stay accessible.
+
 A theme is a **declarative package of files**. It is written in [Liquid](https://liquidjs.com/) (LiquidJS), CSS and, optionally, small browser-side JavaScript modules. A theme never runs code on Pagefirst's servers: the server loads the files as data and renders them with its own engine.
 
 The Google Doc holds **content only**. The theme decides how that content looks. A site's choice of theme, token overrides and settings are stored by the app, not in the Doc.
