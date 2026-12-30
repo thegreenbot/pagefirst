@@ -211,3 +211,34 @@ test("insert a data table, edit a cell, and keep it after commit", async ({ page
   await page.reload();
   await expect(page.frameLocator('iframe[title="Page preview"]').locator("table")).toContainText("Apples");
 });
+
+test("page metadata edits persist to the Doc on commit and clearing persists across reload (#449)", async ({ page }) => {
+  await openSeed(page, "seed-empty");
+  await chipClick(page, "Page settings");
+  const inspector = page.getByRole("dialog", { name: "Inspector" });
+  const titleInput = inspector.getByLabel("title", { exact: true });
+  const descInput = inspector.getByLabel("description", { exact: true });
+  await expect(titleInput).toHaveValue("Empty page");
+  await expect(descInput).toHaveValue("");
+
+  await titleInput.fill("Updated Meta Title");
+  await descInput.fill("Updated Meta Desc");
+  await inspector.getByRole("button", { name: "Commit to Doc" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Committed." })).toBeVisible();
+
+  await page.reload();
+  await chipClick(page, "Page settings");
+  const reloaded = page.getByRole("dialog", { name: "Inspector" });
+  await expect(reloaded.getByLabel("title", { exact: true })).toHaveValue("Updated Meta Title");
+  await expect(reloaded.getByLabel("description", { exact: true })).toHaveValue("Updated Meta Desc");
+
+  await reloaded.getByLabel("description", { exact: true }).fill("");
+  await reloaded.getByRole("button", { name: "Commit to Doc" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Committed." })).toBeVisible();
+
+  await page.reload();
+  await chipClick(page, "Page settings");
+  const cleared = page.getByRole("dialog", { name: "Inspector" });
+  await expect(cleared.getByLabel("title", { exact: true })).toHaveValue("Updated Meta Title");
+  await expect(cleared.getByLabel("description", { exact: true })).toHaveValue("");
+});

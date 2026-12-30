@@ -226,12 +226,13 @@ export function nextRevision(current: string): string {
 }
 
 export function pageTitle(page: Page): string {
+  if (page.metadata.title) return page.metadata.title;
   for (const section of page.sections) {
     for (const child of section.children) {
       if (child.kind === "prose" && child.tag === "h1" && child.text) return child.text;
     }
   }
-  return page.metadata.title || page.path || "Untitled";
+  return page.path || "Untitled";
 }
 
 export function isSafeId(value: string): boolean {

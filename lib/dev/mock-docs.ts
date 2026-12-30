@@ -461,6 +461,64 @@ const HANDLERS: Record<string, (doc: MockDoc, body: Record<string, unknown>, ind
     // Docs keeps the merged cells; the mock only records the span, which is what a reader needs.
     cell.columnSpan = tr?.columnSpan ?? 1;
   },
+
+  insertTableRow(doc, body, index) {
+    const loc = body.tableCellLocation as
+      | { tableStartLocation?: { index?: number }; rowIndex?: number; columnIndex?: number }
+      | undefined;
+    const insertBelow = body.insertBelow === true;
+    const start = loc?.tableStartLocation?.index;
+    const found = tables(doc.body, 1).find((t) => t.start === start);
+    if (!found) bad(index, "insertTableRow", `no table starts at index ${String(start)}`);
+    const rowIndex = loc?.rowIndex;
+    if (typeof rowIndex !== "number" || !Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex >= found.t.rows.length) {
+      bad(index, "insertTableRow", `rowIndex ${String(rowIndex)} is outside the table`);
+    }
+    const insertAtRow = insertBelow ? rowIndex + 1 : rowIndex;
+    let at = found.start + 1;
+    for (let r = 0; r < insertAtRow; r++) {
+      at += 1;
+      for (const cell of found.t.rows[r]!) at += 1 + listLen(cell.content);
+    }
+    const tableEndBefore = found.start + blockLen(found.t);
+    const cols = Math.max(1, ...found.t.rows.map((r) => r.length));
+    const newRow: Cell[] = Array.from({ length: cols }, () => ({ content: [emptyPara()] }));
+    const rowLen = 1 + cols * 2;
+    found.t.rows.splice(insertAtRow, 0, newRow);
+    for (const r of doc.named) {
+      if (r.start >= at) {
+        r.start += rowLen;
+        r.end += rowLen;
+      } else if (r.end > at || (at === tableEndBefore && r.start <= found.start && r.end === tableEndBefore)) {
+        r.end += rowLen;
+      }
+    }
+  },
+
+  deleteTableRow(doc, body, index) {
+    const loc = body.tableCellLocation as
+      | { tableStartLocation?: { index?: number }; rowIndex?: number; columnIndex?: number }
+      | undefined;
+    const start = loc?.tableStartLocation?.index;
+    const found = tables(doc.body, 1).find((t) => t.start === start);
+    if (!found) bad(index, "deleteTableRow", `no table starts at index ${String(start)}`);
+    const rowIndex = loc?.rowIndex;
+    if (typeof rowIndex !== "number" || !Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex >= found.t.rows.length) {
+      bad(index, "deleteTableRow", `rowIndex ${String(rowIndex)} is outside the table`);
+    }
+    if (found.t.rows.length <= 1) {
+      bad(index, "deleteTableRow", "cannot delete the only row of a table");
+    }
+    let rowStart = found.start + 1;
+    for (let r = 0; r < rowIndex; r++) {
+      rowStart += 1;
+      for (const cell of found.t.rows[r]!) rowStart += 1 + listLen(cell.content);
+    }
+    let rowLen = 1;
+    for (const cell of found.t.rows[rowIndex]!) rowLen += 1 + listLen(cell.content);
+    found.t.rows.splice(rowIndex, 1);
+    shrinkNamed(doc, rowStart, rowStart + rowLen);
+  },
 };
 
 // ---- output ------------------------------------------------------------------------------------------------
@@ -732,7 +790,7 @@ export class MockDocs {
       }
     }
     const body = importBlocks(source.body?.content as RawElement[] | undefined);
-    if (body.length === 0) body.push(emptyPara());
+    if (body.length === 0 || body[body.length - 1]!.kind !== "p") body.push(emptyPara());
     this.docs.set(id, {
       id,
       title: source.title ?? "Untitled",

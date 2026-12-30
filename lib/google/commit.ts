@@ -30,13 +30,13 @@ export function markRequests(from: number, text: string, marks: readonly Mark[] 
   return requests;
 }
 
-type Span = { startIndex: number; endIndex: number };
+export type Span = { startIndex: number; endIndex: number };
 
 /**
  * Named ranges include the paragraph's trailing newline. Delete everything
  * before that newline, then insert the replacement at the same index.
  */
-function replaceSpan(startIndex: number, endIndex: number, text: string): object[] {
+export function replaceSpan(startIndex: number, endIndex: number, text: string): object[] {
   const requests: object[] = [];
   if (endIndex > startIndex + 1) {
     requests.push({
@@ -68,7 +68,7 @@ function findNodeSpan(doc: DocsDocument, nodeId: string): Span {
   throw new Error(`Missing named range for ${nodeId}`);
 }
 
-function textOf(content: DocsStructuralElement[] | undefined): string {
+export function textOf(content: DocsStructuralElement[] | undefined): string {
   let text = "";
   for (const el of content ?? []) {
     for (const run of el.paragraph?.elements ?? []) {
@@ -78,13 +78,16 @@ function textOf(content: DocsStructuralElement[] | undefined): string {
   return text;
 }
 
-function paragraphSpan(content: DocsStructuralElement[] | undefined): Span | null {
+export function cellSpan(content: DocsStructuralElement[] | undefined): Span | null {
+  let first: number | null = null;
+  let last: number | null = null;
   for (const el of content ?? []) {
     if (el.paragraph && el.startIndex != null && el.endIndex != null && el.endIndex > el.startIndex) {
-      return { startIndex: el.startIndex, endIndex: el.endIndex };
+      if (first === null) first = el.startIndex;
+      last = el.endIndex;
     }
   }
-  return null;
+  return first !== null && last !== null && last > first ? { startIndex: first, endIndex: last } : null;
 }
 
 function tablesIn(content: DocsStructuralElement[] | undefined): NonNullable<DocsStructuralElement["table"]>[] {
@@ -102,14 +105,15 @@ function tablesIn(content: DocsStructuralElement[] | undefined): NonNullable<Doc
 }
 
 function findMetadataSpan(doc: DocsDocument, key: string): Span {
+  const wanted = key.trim().toLowerCase();
   for (const table of tablesIn(doc.body?.content)) {
     const rows = table.rows ?? [];
     const header = textOf(rows[0]?.tableCells?.[0]?.content).replace(/\s+/g, " ").trim().toLowerCase();
     if (header !== "metadata") continue;
     for (let i = 1; i < rows.length; i++) {
       const cells = rows[i]?.tableCells ?? [];
-      if (textOf(cells[0]?.content).trim() !== key) continue;
-      const span = paragraphSpan(cells[1]?.content);
+      if (textOf(cells[0]?.content).trim().toLowerCase() !== wanted) continue;
+      const span = cellSpan(cells[1]?.content);
       if (!span) throw new Error(`Metadata key not found: ${key}`);
       return span;
     }
