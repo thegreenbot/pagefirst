@@ -18,7 +18,7 @@ async function accessibleSiteIds(sub: string): Promise<string[]> {
        JOIN users u ON u.sub = m.sub
        JOIN sites s ON s.org_id = o.id
       WHERE m.sub = $1 AND (o.enforced_domain IS NULL OR u.hd = o.enforced_domain)
-      ORDER BY (s.id = 'site_pagefirst') DESC, s.created_at, s.id`,
+      ORDER BY s.created_at, s.id`,
     [sub],
   );
   return rows.map((row) => row.id);
@@ -35,8 +35,7 @@ async function publishedSiteIds(fileId: string, allowed: readonly string[]): Pro
 
 /**
  * Picks the site for `/edit/[fileId]`. An explicit `?siteId=` wins after access
- * checks. Legacy `?site=1` never falls back to `site_pagefirst` when another
- * site is a better match: a unique published row, then a single accessible site.
+ * checks. Legacy `?site=1` picks a unique published row, then a single accessible site.
  */
 export async function resolveEditorSite(
   sub: string | null,
@@ -66,7 +65,7 @@ export async function resolveEditorSite(
     return { siteId, siteName: await siteDisplayName(siteId) };
   }
 
-  // Multi-site drafts with no published row: do not guess site_pagefirst.
+  // Multi-site drafts with no published row: do not guess.
   if (allowed.length > 1) return null;
 
   try {

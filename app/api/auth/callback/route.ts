@@ -1,7 +1,7 @@
 import { GOOGLE_PROVIDER } from "@/lib/content/provider";
 import { NextResponse, type NextRequest } from "next/server";
 import { createSession, saveProviderGrant } from "@/lib/auth/server-sessions";
-import { editorEntryUrl, editorHomePath } from "@/lib/http/hosts";
+import { editorEntryUrl } from "@/lib/http/hosts";
 import { oauthOrigin } from "@/lib/google/origin";
 import { exchangeCode } from "@/lib/google/oauth";
 import { fetchGoogleIdentity } from "@/lib/google/userinfo";
@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
       await auditRequest(request, { event: "auth.sign_in", outcome: "ok", actorSub: null, status: 302 });
     }
     await clearPkce();
-    return NextResponse.redirect(new URL((await takeReturnTo()) ?? editorHomePath(new URL(origin).hostname), origin));
+    return NextResponse.redirect(new URL((await takeReturnTo()) ?? "/", origin));
   } catch {
     return fail();
   }

@@ -1,5 +1,4 @@
 import { redirect } from "next/navigation";
-import { editorHomeHref } from "@/lib/http/request-surface";
 import { getEditorSession, safeReturnPath } from "@/lib/session";
 import { dashboardSites } from "@/lib/dashboard/data";
 
@@ -14,14 +13,13 @@ export default async function SitePagesRedirect({
   const query = await searchParams;
   const requested = Array.isArray(query.siteId) ? query.siteId[0] : query.siteId;
   const session = await getEditorSession();
-  const homeHref = await editorHomeHref();
   if (!session) {
     const returnTo = safeReturnPath("/site/pages");
-    redirect(returnTo ? `${homeHref}?${new URLSearchParams({ return: returnTo })}` : homeHref);
+    redirect(returnTo ? `/?${new URLSearchParams({ return: returnTo })}` : "/");
   }
   if (requested && /^[\w-]{1,64}$/.test(requested)) redirect(`/sites/${encodeURIComponent(requested)}/pages`);
-  if (!session.sub) redirect(homeHref);
+  if (!session.sub) redirect("/");
   const sites = await dashboardSites(session.sub).catch(() => []);
   if (sites.length === 1) redirect(`/sites/${encodeURIComponent(sites[0]!.id)}/pages`);
-  redirect(homeHref);
+  redirect("/");
 }

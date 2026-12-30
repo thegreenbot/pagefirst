@@ -4,7 +4,7 @@ import { encodeMissing, planImages, recordSiteRenditions, siteHasRenditions } fr
 import { mediaOwnerKey } from "@/lib/media";
 import { contentImageReader } from "@/lib/publish/doc-images";
 import { readPreviewAsset, savePreview, savePreviewAssets } from "@/lib/publish/preview";
-import { publishToSite, retireMovedPath, siteHostname, sitePublishingEnabled, unpublishFromSite } from "@/lib/publish/sites";
+import { publicSiteHostname, publishToSite, retireMovedPath, sitePublishingEnabled, unpublishFromSite } from "@/lib/publish/sites";
 import { isCurrentRender, recordRenderKey, renderKey } from "@/lib/site/render-key";
 import { renderContextFor, siteForOwner } from "@/lib/site/theme-config";
 import { budgetWarnings, readSitePolicy } from "@/lib/site/theme-policy";
@@ -74,7 +74,7 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
     const siteId = ctx.siteId ?? (await siteForOwner(ctx.actor.sub));
     if (await isCurrentRender(siteId, fileId, key, sourceProvider)) {
       const path = page.path.replace(/^\/+/, "");
-      const response: PublishResponse = { ok: true, sample: false, previewPath: `/published/${fileId}`, url: `https://${await siteHostname(siteId)}/${path === "index" ? "" : path}`, unchanged: true };
+      const response: PublishResponse = { ok: true, sample: false, previewPath: `/published/${fileId}`, url: `https://${await publicSiteHostname(siteId)}/${path === "index" ? "" : path}`, unchanged: true };
       return { response, audit: { outcome: "ok", errorCode: "public:unchanged", siteId, resultRevisionId: payload.page.revisionId, pagePath: payload.page.path } };
     }
   }

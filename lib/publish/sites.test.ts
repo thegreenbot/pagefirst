@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { closeDatabase, query } from "@/lib/db/client";
 import { resetTestDatabase, testDatabaseUrl } from "@/lib/db/test-db";
 import { handleSiteRequest, SPECULATION_RULES_PATH, type R2BucketLike } from "./site-worker";
-import { publishDomain, publishToOwnSite, siteHostname, sitePublishingEnabled } from "./sites";
+import { publishDomain, publicSiteHostname, publishToOwnSite, publishToSite, retireMovedPath, siteHostname, sitePublishingEnabled, unpublishFromSite } from "./sites";
 
 const url = testDatabaseUrl();
 const realFetch = globalThis.fetch;
@@ -141,5 +141,69 @@ describe("publishing to your own site", { skip: url ? false : "set TEST_DATABASE
     assert.equal(await siteHostname(site!.id), new URL(first.url).hostname);
     const again = await publishToOwnSite("dave-sub", "about", page("y"));
     assert.equal(again.url, first.url);
+  });
+
+  test("returns the active canonical custom domain URL and purges subdomain plus custom hosts", async () => {
+    fakeR2();
+    const purged: string[][] = [];
+    process.env.CLOUDFLARE_ZONE_ID = "zone_123";
+    process.env.CLOUDFLARE_PURGE_TOKEN = "purge_tok";
+    const baseFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const target = new URL(String(input));
+      if (target.pathname.endsWith("/purge_cache")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { files: string[] };
+        purged.push(body.files);
+        return new Response(JSON.stringify({ success: true }));
+      }
+      return baseFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      const first = await publishToOwnSite("gina-sub", "index", page("v1"));
+      const [site] = await query<{ id: string }>("SELECT id FROM sites WHERE owner_sub = 'gina-sub'");
+      const siteId = site!.id;
+      const defaultHost = new URL(first.url).hostname;
+      assert.equal(await publicSiteHostname(siteId), defaultHost);
+
+      await query(
+        `INSERT INTO site_domains (site_id, hostname, status, verification_token, provider_ref, verified_at, created_at)
+         VALUES
+           ($1, 'pagefirst.io', 'active', 't1', 'admin:direct', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'),
+           ($1, 'www.pagefirst.io', 'active', 't2', 'admin:direct', '2026-12-02T00:00:00Z', '2026-12-02T00:00:00Z')`,
+        [siteId],
+      );
+      assert.equal(await publicSiteHostname(siteId), "pagefirst.io");
+
+      purged.length = 0;
+      const published = await publishToSite(siteId, "pricing", page("prices"));
+      assert.equal(published.url, "https://pagefirst.io/pricing");
+      assert.deepEqual(purged[0], [
+        `https://${defaultHost}/pricing`,
+        "https://pagefirst.io/pricing",
+        "https://www.pagefirst.io/pricing",
+      ]);
+
+      await query("INSERT INTO site_pages (site_id, file_id, path) VALUES ($1, 'docMove1', 'pricing')", [siteId]);
+      purged.length = 0;
+      await retireMovedPath(siteId, "docMove1", "plans");
+      assert.deepEqual(purged[0], [
+        `https://${defaultHost}/pricing`,
+        "https://pagefirst.io/pricing",
+        "https://www.pagefirst.io/pricing",
+      ]);
+
+      await query("UPDATE site_pages SET path = 'plans' WHERE site_id = $1 AND file_id = 'docMove1'", [siteId]);
+      purged.length = 0;
+      assert.equal(await unpublishFromSite(siteId, "docMove1"), true);
+      assert.deepEqual(purged[0], [
+        `https://${defaultHost}/plans`,
+        "https://pagefirst.io/plans",
+        "https://www.pagefirst.io/plans",
+      ]);
+    } finally {
+      delete process.env.CLOUDFLARE_ZONE_ID;
+      delete process.env.CLOUDFLARE_PURGE_TOKEN;
+    }
   });
 });

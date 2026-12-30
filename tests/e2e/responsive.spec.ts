@@ -29,7 +29,7 @@ for (const viewport of VIEWPORTS) {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
     test("library entry page fits and its primary link is keyboard-reachable", async ({ page }) => {
-      await page.goto("/library");
+      await page.goto("/");
       await expect(page.getByRole("heading", { name: "Pages" })).toBeVisible();
       await expectNoHorizontalOverflow(page);
       await tabTo(page, /sandbox/i);

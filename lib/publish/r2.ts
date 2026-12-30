@@ -96,6 +96,7 @@ export async function deleteSitePage(siteId: string, pagePath: string): Promise<
 export async function removeSiteFile(siteId: string, recorded: string): Promise<void> {
   if (!SITE_ID.test(siteId)) throw new Error("Invalid site id");
   if (recorded.startsWith("host:")) return send("DELETE", hostObjectKey(recorded.slice(5)));
+  if (recorded === `canonical:${siteId}`) return deleteCanonicalHost(siteId);
   if (recorded.startsWith(`sites/${siteId}/`)) return send("DELETE", recorded);
   const keys = candidateKeys(`/${recorded}`);
   if (!keys?.[0]) throw new Error("Invalid recorded path");

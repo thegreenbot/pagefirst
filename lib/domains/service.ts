@@ -2,15 +2,18 @@ import { createHash } from "node:crypto";
 import { recordAudit } from "@/lib/audit";
 import { query } from "@/lib/db/client";
 import { redact } from "@/lib/log";
-import { deleteCanonicalHost, deleteHost, listHostRecords, putCanonicalHost, putHost } from "@/lib/publish/r2";
-import { reservedCustomHosts } from "@/lib/publish/reserved-hosts";
+import { appOrigin, hostnameFrom } from "@/lib/http/hosts";
+import { deleteCanonicalHost, deleteHost, listHostRecords, putCanonicalHost, putHost, r2Configured } from "@/lib/publish/r2";
+import { isReservedCustomerHost, reservedCustomHosts } from "@/lib/publish/reserved-hosts";
 import { publishDomain } from "@/lib/publish/sites";
 import { planForSite, requireFeature, siteAllows } from "@/lib/tenant/orgs";
 import { featureAllowed } from "@/lib/tenant/plans";
 import { normalizeHostname, withinLimits, type DomainLimits } from "./hostname";
 import { configuredDomainProvider } from "./index";
 import type { DnsRecord, DomainProvider, ProviderStatus } from "./provider";
-import { blockedBy, blockHostname, countActiveDomains, domainsForSite, heldHostnames, heldProviderRefs, moveDomain, countDomains, createDomain, DomainError, getDomain, getGraceUntil, setGraceUntil, listDomainsByStatus, listDomains, removeDomain, setDomainStatus, type SiteDomain } from "./store";
+import { ADMIN_DIRECT_DOMAIN_REF, blockedBy, blockHostname, countActiveDomains, createAdminDirectDomain, domainsForSite, getDomainById, heldHostnames, heldProviderRefs, moveDomain, countDomains, createDomain, DomainError, getDomain, getGraceUntil, removeDomainById, setGraceUntil, listDomainsByStatus, listDomains, removeDomain, setDomainStatus, type SiteDomain } from "./store";
+
+const isDirectDomain = (domain: SiteDomain) => domain.providerRef === ADMIN_DIRECT_DOMAIN_REF;
 
 /**
  * Adds, verifies, activates and removes a site's custom domains (#186).
@@ -108,7 +111,7 @@ async function forgetHostFile(siteId: string, hostname: string): Promise<void> {
  */
 async function syncCanonical(siteId: string, except: string | null, deps: DomainDeps): Promise<void> {
   const rows = await query<{ hostname: string }>(
-    "SELECT hostname FROM site_domains WHERE site_id = $1 AND status = 'active' AND hostname <> $2 ORDER BY verified_at, created_at LIMIT 1",
+    "SELECT hostname FROM site_domains WHERE site_id = $1 AND status = 'active' AND hostname <> $2 ORDER BY verified_at, created_at, id LIMIT 1",
     [siteId, except ?? ""],
   );
   await deps.hosts.canonical(siteId, rows[0]?.hostname ?? null);
@@ -207,7 +210,6 @@ export async function listSiteDomains(actor: Actor): Promise<SiteDomain[]> {
 
 /** Asks the provider where the domain stands and moves it along. */
 export async function checkSiteDomain(actor: Actor, id: string, deps: DomainDeps = defaultDeps()): Promise<DomainView> {
-  const provider = requireProvider(deps);
   let domain: SiteDomain | null;
   try {
     domain = await getDomain(actor.ownerSub, actor.siteId, id);
@@ -216,6 +218,8 @@ export async function checkSiteDomain(actor: Actor, id: string, deps: DomainDeps
     throw error;
   }
   if (!domain) throw new DomainServiceError("not_found", "Domain not found");
+  if (isDirectDomain(domain)) return { domain, records: [], message: null };
+  const provider = requireProvider(deps);
   let result: ProviderStatus;
   try {
     result = await provider.status(domain.providerRef ?? domain.hostname, domain.hostname, domain.verificationToken);
@@ -239,7 +243,7 @@ export async function removeSiteDomain(actor: Actor, id: string, deps: DomainDep
   await syncCanonical(domain.siteId, domain.hostname, deps);
   await deps.hosts.remove(domain.hostname);
   await forgetHostFile(domain.siteId, domain.hostname);
-  if (deps.provider && domain.providerRef) {
+  if (deps.provider && domain.providerRef && !isDirectDomain(domain)) {
     try {
       await deps.provider.remove(domain.providerRef);
     } catch {
@@ -262,6 +266,7 @@ export async function reverifyDomains(deps: DomainDeps = defaultDeps(), limit = 
   let changed = 0;
   let failed = 0;
   for (const domain of domains) {
+    if (isDirectDomain(domain)) continue;
     const [site] = await query<{ owner_sub: string | null }>("SELECT owner_sub FROM sites WHERE id = $1", [domain.siteId]);
     if (!site?.owner_sub) continue;
     const actor: Actor = { ownerSub: site.owner_sub, siteId: domain.siteId };
@@ -313,7 +318,7 @@ export async function disableHostname(hostname: string, reason: string, deps: Do
     if (!domain) continue;
     await deactivate({ ownerSub: row.owner_sub, siteId: row.site_id }, domain, "error", "This domain can't be used.", deps);
     // Serving has stopped; a provider failure here is left for the sweeper.
-    if (deps.provider && domain.providerRef) await deps.provider.remove(domain.providerRef).catch(() => undefined);
+    if (deps.provider && domain.providerRef && !isDirectDomain(domain)) await deps.provider.remove(domain.providerRef).catch(() => undefined);
     disabled += 1;
   }
   return disabled;
@@ -331,7 +336,7 @@ export async function removeAllSiteDomains(siteId: string, deps: DomainDeps = de
   for (const domain of domains) {
     await deps.hosts.remove(domain.hostname);
     await forgetHostFile(siteId, domain.hostname);
-    if (deps.provider && domain.providerRef) await deps.provider.remove(domain.providerRef);
+    if (deps.provider && domain.providerRef && !isDirectDomain(domain)) await deps.provider.remove(domain.providerRef);
     await setDomainStatus(domain.id, "removed");
   }
   return domains.length;
@@ -352,6 +357,7 @@ export async function transferSiteDomain(actor: Actor, id: string, toSiteId: str
     throw error;
   }
   if (!domain) throw new DomainServiceError("not_found", "Domain not found");
+  if (isDirectDomain(domain)) throw new DomainServiceError("invalid", "Admin-attached domains must be moved by a system administrator.");
   const target: Actor = { ownerSub: actor.ownerSub, siteId: toSiteId };
   try {
     await listDomains(target.ownerSub, target.siteId); // throws unless the caller owns the target site
@@ -403,4 +409,80 @@ export async function sweepOrphans(deps: DomainDeps = defaultDeps()): Promise<{ 
     }
   }
   return { hosts, provider };
+}
+
+/**
+ * Directly attaches a hostname (including the publish domain apex and `www.`)
+ * to any site without going through the self-service SaaS provider. The app
+ * hostname and reserved publish labels are always refused.
+ */
+export async function adminAttachSiteDomain(
+  _adminSub: string,
+  siteId: string,
+  input: string,
+  deps?: DomainDeps,
+): Promise<SiteDomain> {
+  const checked = normalizeHostname(input);
+  if (!checked.ok) throw new DomainServiceError("invalid", checked.reason);
+  const app = appOrigin();
+  const appHost = app ? hostnameFrom(new URL(app).hostname) : null;
+  if (isReservedCustomerHost(checked.hostname) || (appHost && checked.hostname === appHost)) {
+    throw new DomainServiceError("invalid", "That domain is reserved for the app.");
+  }
+  if (await blockedBy(checked.hostname)) {
+    throw new DomainServiceError("invalid", "This domain can't be used.");
+  }
+  if (!deps && !r2Configured()) {
+    throw new DomainServiceError("unavailable", "Publishing storage is not configured.");
+  }
+  const resolved = deps ?? defaultDeps();
+  let created: SiteDomain;
+  try {
+    created = await createAdminDirectDomain(siteId, checked.hostname);
+  } catch (error) {
+    if (error instanceof DomainError) throw new DomainServiceError(error.code, error.message);
+    throw error;
+  }
+  try {
+    await resolved.hosts.put(created.hostname, siteId);
+    await recordHostFile(siteId, created.hostname);
+    await syncCanonical(siteId, null, resolved);
+  } catch (error) {
+    await resolved.hosts.remove(created.hostname).catch(() => undefined);
+    await forgetHostFile(siteId, created.hostname).catch(() => undefined);
+    await removeDomainById(siteId, created.id).catch(() => undefined);
+    throw error;
+  }
+  return created;
+}
+
+/**
+ * Detaches any domain from a site, updating canonical host and removing its R2
+ * host record. Only calls the external domain provider for provider-backed rows.
+ */
+export async function adminDetachSiteDomain(
+  _adminSub: string,
+  siteId: string,
+  domainId: string,
+  deps?: DomainDeps,
+): Promise<SiteDomain> {
+  if (!deps && !r2Configured()) {
+    throw new DomainServiceError("unavailable", "Publishing storage is not configured.");
+  }
+  const resolved = deps ?? defaultDeps();
+  const domain = await getDomainById(siteId, domainId);
+  if (!domain) throw new DomainServiceError("not_found", "Domain not found");
+  await syncCanonical(siteId, domain.hostname, resolved);
+  await resolved.hosts.remove(domain.hostname);
+  await forgetHostFile(siteId, domain.hostname);
+  if (resolved.provider && domain.providerRef && !isDirectDomain(domain)) {
+    try {
+      await resolved.provider.remove(domain.providerRef);
+    } catch {
+      await setDomainStatus(domain.id, "error", { error: "We couldn't finish removing this domain. Try removing it again." });
+      throw new DomainServiceError("provider", "We couldn't finish removing that domain. Try again in a moment.");
+    }
+  }
+  await removeDomainById(siteId, domain.id);
+  return domain;
 }

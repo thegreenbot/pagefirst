@@ -24,7 +24,7 @@ describe("editor access on a production build", () => {
       const response = await fetch(`${app.base}/edit/${fileId}`, { redirect: "manual" });
       const location = new URL(response.headers.get("location"), app.base);
       assert.equal(response.status, 307);
-      assert.equal(location.pathname, "/library");
+      assert.equal(location.pathname, "/");
       assert.equal(location.searchParams.get("return"), `/edit/${fileId}`);
       const landing = await fetch(location);
       const html = await landing.text();

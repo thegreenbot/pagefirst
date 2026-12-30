@@ -13,7 +13,7 @@ npm install
 npm run dev:mock
 ```
 
-Open [http://127.0.0.1:3847](http://127.0.0.1:3847) for the published marketing site and [http://127.0.0.1:3847/library](http://127.0.0.1:3847/library) for seeded pages (including the marketing tenant pages). The mock-only `/dev` panel is described in the README [Local development](README.md#local-development) section (`--reset`, `PAGEFIRST_DEV_PERSIST`, `PAGEFIRST_DEV_MEDIA_DISK`, `PAGEFIRST_DEV_THEME_DIR`, how to add a seed, and how to switch to real Google). Plain `npm run dev` uses real Google when the OAuth env vars are set. Local dev stays on this one host. The `app.` subdomain is used when `APP_URL` and `MARKETING_URL` differ.
+Open [http://127.0.0.1:3847](http://127.0.0.1:3847) for the app and seeded pages (legacy `/library` redirects to `/`). The mock-only `/dev` panel is described in the README [Local development](README.md#local-development) section (`--reset`, `PAGEFIRST_DEV_PERSIST`, `PAGEFIRST_DEV_MEDIA_DISK`, `PAGEFIRST_DEV_THEME_DIR`, how to add a seed, and how to switch to real Google). Plain `npm run dev` uses real Google when the OAuth env vars are set. Pagefirst runs as a standalone app on `APP_URL`, while published sites are served separately by the `pagefirst-sites` Cloudflare Worker.
 
 # Git flow
 
