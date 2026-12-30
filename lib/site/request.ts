@@ -6,16 +6,28 @@ import { callerKey, checkRateLimit, requireGoogleWriter, tooManyRequests } from 
 import { readTextCapped } from "@/lib/http/body";
 import { canAccessSite, type Role } from "@/lib/tenant/orgs";
 import { PlanError } from "@/lib/tenant/plans";
+import { isDevMockSiteId } from "@/lib/dev/sites";
+import { isSiteId } from "./ids";
 import { ConfigError, siteForOwner } from "./theme-config";
 
 const MAX_BODY = 512 * 1024;
+
+
+/** Explicit site from `?siteId=` or `X-Pagefirst-Site`. Query wins when both are set. */
+export function requestedSiteId(request: Request): string | null {
+  const query = new URL(request.url).searchParams.get("siteId")?.trim() ?? "";
+  if (query) return query;
+  const header = request.headers.get("x-pagefirst-site")?.trim() ?? "";
+  return header || null;
+}
 
 /** The caller's site, or the response to send instead. Site settings need a signed-in owner and Postgres. */
 export async function requireSite(
   request: Request,
   bucket: string,
   minimum: Role = "viewer",
-): Promise<{ ok: true; siteId: string } | { ok: false; response: NextResponse }> {
+  options: { explicit?: boolean } = {},
+): Promise<{ ok: true; siteId: string; sub: string } | { ok: false; response: NextResponse }> {
   const writer = await requireGoogleWriter();
   if (!writer.ok) return { ok: false, response: NextResponse.json({ error: writer.error }, { status: 401 }) };
   // Dev-mock keeps one in-memory site for its user when Postgres is not configured (#263).
@@ -28,23 +40,26 @@ export async function requireSite(
   }
   const limit = await checkRateLimit(bucket, callerKey(writer.token, request, writer.sub), 60);
   if (!limit.ok) return { ok: false, response: tooManyRequests("Too many changes. Wait a moment.", limit) };
-  // The caller's own site by default; a member of an organization picks one of its sites with X-Pagefirst-Site.
-  const requested = request.headers.get("x-pagefirst-site");
+  // The caller's own site by default; a member of an organization picks one of its sites with X-Pagefirst-Site or ?siteId=.
+  const requested = requestedSiteId(request);
+  if (options.explicit && !requested) {
+    return { ok: false, response: NextResponse.json({ error: "siteId is required" }, { status: 400 }) };
+  }
   if (memory) {
     const siteId = await siteForOwner(writer.sub);
-    if (!requested) return { ok: true, siteId };
-    if (requested !== siteId) return { ok: false, response: NextResponse.json({ error: "Site not found" }, { status: 404 }) };
-    return { ok: true, siteId };
+    if (!requested) return { ok: true, siteId, sub: writer.sub };
+    if (!isDevMockSiteId(requested)) return { ok: false, response: NextResponse.json({ error: "Site not found" }, { status: 404 }) };
+    return { ok: true, siteId: requested, sub: writer.sub };
   }
-  if (!requested) return { ok: true, siteId: await siteForOwner(writer.sub) };
+  if (!requested) return { ok: true, siteId: await siteForOwner(writer.sub), sub: writer.sub };
   // A site the caller can't use looks the same as one that doesn't exist.
-  if (!/^[\w-]{1,64}$/.test(requested) || !(await canAccessSite(writer.sub, requested, "viewer"))) {
+  if (!isSiteId(requested) || !(await canAccessSite(writer.sub, requested, "viewer"))) {
     return { ok: false, response: NextResponse.json({ error: "Site not found" }, { status: 404 }) };
   }
   if (!(await canAccessSite(writer.sub, requested, minimum))) {
     return { ok: false, response: NextResponse.json({ error: `This needs the ${minimum} role in the site's organization.` }, { status: 403 }) };
   }
-  return { ok: true, siteId: requested };
+  return { ok: true, siteId: requested, sub: writer.sub };
 }
 
 export async function readJsonBody(request: Request): Promise<{ ok: true; body: unknown } | { ok: false; response: NextResponse }> {

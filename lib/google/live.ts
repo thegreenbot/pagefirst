@@ -5,12 +5,15 @@ import {
   findInsertedTable,
   insertBlockTable,
   imageUri,
+  assertCellDest,
+  insertCellProseRequests,
   insertProseRequests,
   insertSectionRequests,
   resolveImageUri,
   setBlockImageRequests,
 } from "@/lib/google/insert";
-import type { DocsDocument, Op, Prose } from "@/lib/page/types";
+import { isCellMove, type Block, type DocsDocument, type Op, type Prose } from "@/lib/page/types";
+import { parseDocument } from "@/lib/page/parse";
 
 /** The slice of the Google client a live commit needs. */
 export type DocsWriter = {
@@ -22,6 +25,7 @@ const SUPPORTED = new Set<string>([
   "replaceText",
   "setMetadata",
   "insertProse",
+  "insertCellProse",
   "insertBlock",
   "insertSection",
   "removeNode",
@@ -42,9 +46,35 @@ function isList(tag: Prose["tag"]): boolean {
  * paragraph, restyling it) are folded into the insert, so the Doc is written
  * once with the node's final content instead of insert-then-edit.
  */
+function dropFoldedNode(out: Op[], nodeId: string): boolean {
+  const at = out.findIndex(
+    (prior) =>
+      (prior.op === "insertProse" && prior.node.id === nodeId) ||
+      (prior.op === "insertCellProse" && prior.node.id === nodeId) ||
+      (prior.op === "insertBlock" && prior.block.id === nodeId),
+  );
+  if (at !== -1) {
+    out.splice(at, 1);
+    return true;
+  }
+  for (const prior of out) {
+    if (prior.op !== "insertBlock") continue;
+    for (const row of prior.block.rows) {
+      for (const cell of row) {
+        const index = cell.children.findIndex((child) => child.id === nodeId);
+        if (index !== -1) {
+          cell.children.splice(index, 1);
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 export function foldInserts(ops: Op[]): Op[] {
   const fresh = new Map<string, Prose>();
-  const blocks = new Map<string, { options: string[] }>();
+  const blocks = new Map<string, Block>();
   const out: Op[] = [];
   for (const op of ops) {
     if (op.op === "insertProse") {
@@ -60,11 +90,23 @@ export function foldInserts(ops: Op[]): Op[] {
       out.push(copy);
       continue;
     }
+    if (op.op === "insertCellProse") {
+      const copy = { ...op, node: structuredClone(op.node) };
+      const block = blocks.get(copy.blockId);
+      const cell = block?.rows[copy.row]?.[copy.col];
+      if (cell) {
+        const at = Math.min(Math.max(copy.index, 0), cell.children.length);
+        cell.children.splice(at, 0, copy.node);
+        fresh.set(copy.node.id, copy.node);
+        continue;
+      }
+      fresh.set(copy.node.id, copy.node);
+      out.push(copy);
+      continue;
+    }
     if (op.op === "removeNode" && fresh.has(op.nodeId)) {
       // Inserted and removed in one commit: neither is written.
-      const at = out.findIndex((prior) => (prior.op === "insertProse" && prior.node.id === op.nodeId) || (prior.op === "insertBlock" && prior.block.id === op.nodeId));
-      if (at !== -1) {
-        out.splice(at, 1);
+      if (dropFoldedNode(out, op.nodeId)) {
         fresh.delete(op.nodeId);
         continue;
       }
@@ -151,7 +193,7 @@ export async function commitOpsLive(
         }
       }
     }
-    if (op.op === "insertProse" && op.node.tag === "img") {
+    if ((op.op === "insertProse" || op.op === "insertCellProse") && op.node.tag === "img") {
       resolveImageUri(options.mediaBase, op.node.image?.driveFileId ?? "", { doc: start, mediaQuery: options.mediaQuery });
     }
   }
@@ -176,11 +218,13 @@ export async function commitOpsLive(
     const op = step[0];
     const write = (requests: object[]) => (requests.length > 0 ? google.batchUpdate(token, fileId, requests) : Promise.resolve());
     const insert = async (
-      insertOp: Extract<Op, { op: "insertProse" | "insertBlock" }>,
+      insertOp: Extract<Op, { op: "insertProse" | "insertCellProse" | "insertBlock" }>,
       insertOptions: { mediaBase?: string; imageUri?: string; mediaQuery?: (id: string) => string } = options,
     ) => {
-      if (insertOp.op === "insertProse") {
-        const requests = await attempt((d) => insertProseRequests(d, insertOp, insertOptions));
+      if (insertOp.op === "insertProse" || insertOp.op === "insertCellProse") {
+        const requests = await attempt((d) =>
+          insertOp.op === "insertProse" ? insertProseRequests(d, insertOp, insertOptions) : insertCellProseRequests(d, insertOp, insertOptions),
+        );
         const pictureId = insertOp.node.tag === "img" ? (insertOp.node.image?.driveFileId ?? "") : "";
         if (pictureId && options.withTempShare) {
           await options.withTempShare(pictureId, () => write(requests));
@@ -205,7 +249,7 @@ export async function commitOpsLive(
       }
       await run();
     };
-    if (op.op === "insertProse" || op.op === "insertBlock") {
+    if (op.op === "insertProse" || op.op === "insertCellProse" || op.op === "insertBlock") {
       await insert(op);
     } else if (op.op === "insertSection") {
       await write(await attempt((d) => insertSectionRequests(d, op)));
@@ -241,8 +285,17 @@ export async function commitOpsLive(
       // Take the node out, then put the same content back where it goes, under the same id.
       // Bold, italic and links carry over, in a paragraph and inside a block's cells.
       const found = await attempt((d) => findNode(d, op.nodeId));
-      if (found.inBlock) throw new Error("Live commit cannot move a paragraph out of a block");
       const node = found.node;
+      if (isCellMove(op)) {
+        if (node.kind !== "prose") throw new Error("Live commit cannot nest blocks");
+        await attempt((d) => assertCellDest(d, { blockId: op.toBlockId, row: op.row, col: op.col }));
+      } else {
+        const page = await attempt((d) => parseDocument(d));
+        if (!page.sections.some((section) => section.id === op.toSectionId)) {
+          throw new Error(`Missing named range for ${op.toSectionId}`);
+        }
+        if (node.kind === "block" && found.inBlock) throw new Error("Live commit cannot nest blocks");
+      }
       // Refuse before the removal: a node that cannot be written back must not be taken out.
       const inner = node.kind === "block" ? node.rows.flat().flatMap((cell) => cell.children) : [node];
       if (node.kind === "block" && inner.some((item) => item.tag === "img")) {
@@ -255,12 +308,30 @@ export async function commitOpsLive(
       }
       await write(await attempt((d) => removeRequests(d, op.nodeId)));
       doc = await google.fetchDocument(token, fileId);
-      await insert(
-        node.kind === "block"
-          ? { op: "insertBlock", sectionId: op.toSectionId, index: op.index, block: node }
-          : { op: "insertProse", sectionId: op.toSectionId, index: op.index, node },
-        movedImageUri ? { ...options, imageUri: movedImageUri } : options,
-      );
+      if (isCellMove(op)) {
+        if (node.kind !== "prose") throw new Error("Live commit cannot nest blocks");
+        const insertOptions = movedImageUri ? { ...options, imageUri: movedImageUri } : options;
+        const requests = await attempt((d) =>
+          insertCellProseRequests(
+            d,
+            { op: "insertCellProse", blockId: op.toBlockId, row: op.row, col: op.col, index: op.index, node },
+            insertOptions,
+          ),
+        );
+        const pictureId = node.tag === "img" ? (node.image?.driveFileId ?? "") : "";
+        if (pictureId && options.withTempShare) {
+          await options.withTempShare(pictureId, () => write(requests));
+        } else {
+          await write(requests);
+        }
+      } else {
+        await insert(
+          node.kind === "block"
+            ? { op: "insertBlock", sectionId: op.toSectionId, index: op.index, block: node }
+            : { op: "insertProse", sectionId: op.toSectionId, index: op.index, node },
+          movedImageUri ? { ...options, imageUri: movedImageUri } : options,
+        );
+      }
     } else {
       await write(await attempt((d) => buildCommitRequests(d, step).requests));
     }

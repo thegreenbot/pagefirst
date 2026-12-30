@@ -12,8 +12,19 @@ export async function snapshotPage(ctx: ServiceContext, provider: ContentProvide
   try {
     const { accessToken, provider: sourceProvider } = ctx.source;
     const meta = accessToken ? await provider.metadata?.(accessToken, page.fileId).catch(() => null) : null;
+    const slim: Page = {
+      ...page,
+      sections: page.sections.map((section) => ({
+        ...section,
+        children: section.children.map((child) => {
+          if (child.kind !== "block" || !child.dataTable) return child;
+          const block = { kind: child.kind, id: child.id, name: child.name, options: child.options, rows: child.rows };
+          return { ...block, options: [...block.options, `grid:${child.dataTable.gridHash ?? ""}`.slice(0, 40)] };
+        }),
+      })),
+    };
     await recordSnapshot({
-      page, provider: sourceProvider, source, actorSub: ctx.actor.sub,
+      page: slim, provider: sourceProvider, source, actorSub: ctx.actor.sub,
       docModifiedTime: meta?.modifiedTime ?? null, modifiedBy: meta?.modifiedBy ?? null, importId: extra.importId ?? null,
     });
   } catch (error) {

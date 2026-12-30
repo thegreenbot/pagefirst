@@ -22,21 +22,16 @@ async function expectChip(page: Page, name: string, enabled: boolean) {
   await expect(menu).toBeHidden();
 }
 
-test("the marketing home, pricing, and docs are on the same origin as the editor", async ({ page }) => {
+test("app home renders at / and legacy /library redirects to /", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Google Doc");
-  await expect(page.getByRole("link", { name: "Open the editor" }).first()).toHaveAttribute("href", "/library");
-  await page.goto("/pricing");
-  await expect(page.getByRole("heading", { name: "Pricing" })).toBeVisible();
-  await expect(page.getByText("To be announced").first()).toBeVisible();
-  await expect(page.getByText(/\$\d/)).toHaveCount(0);
-  await page.goto("/docs");
-  await expect(page.getByRole("heading", { name: "Docs" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "MCP" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Pages" })).toBeVisible();
+  await page.goto("/library");
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("heading", { name: "Pages" })).toBeVisible();
 });
 
 test("sample mode: open a page, edit, commit and publish a preview", async ({ page }) => {
-  await page.goto("/library");
+  await page.goto("/");
   await expect(page.getByRole("heading", { name: "Pages" })).toBeVisible();
   await expect(page.getByText("These are sample pages.")).toBeVisible();
 
@@ -79,16 +74,16 @@ test("the preview renders after a client-side navigation, when the page nonce ha
   page.on("console", (message) => {
     if (/Content Security Policy/i.test(message.text())) violations.push(message.text());
   });
-  await page.goto("/library");
+  await page.goto("/");
   // Opening a page from the list is a client-side navigation: the server renders
   // the editor with a new per-request nonce, but the browser enforces the first one.
-  await page.locator('a[href="/edit/about?site=1"]').click();
-  await expect(page).toHaveURL(/\/edit\/about\?site=1$/);
+  await page.locator('a[href="/edit/about"]').click();
+  await expect(page).toHaveURL(/\/edit\/about$/);
   // The docked Pages tree (#411) is open by default on a wide viewport.
   const pagesPanel = page.getByRole("complementary", { name: "Site pages" });
   await expect(page.getByRole("button", { name: /Pages/ })).toBeVisible();
   await pagesPanel.getByRole("link", { name: "Notes" }).click();
-  await expect(page).toHaveURL(/\/edit\/.+?\?site=1$/);
+  await expect(page).toHaveURL(/\/edit\/(?!about(?:\?|$))/);
   await expect(page.getByRole("banner")).toContainText("/notes");
   const preview = page.frameLocator('iframe[title="Page preview"]');
   // The first test renames this page, so wait for a heading and not for its text.
@@ -203,6 +198,19 @@ test.describe("on a phone, reordering", () => {
   });
 });
 
+test("the insert plus hit target is large enough to click without pixel-hunting", async ({ page }) => {
+  await page.goto("/edit/about");
+  const plus = page.getByRole("button", { name: /^Add at the end of section 1/ });
+  await plus.focus();
+  await expect(plus).toBeVisible();
+  const box = await plus.boundingBox();
+  expect(box).toBeTruthy();
+  expect(box!.width).toBeGreaterThanOrEqual(36);
+  expect(box!.height).toBeGreaterThanOrEqual(36);
+  await expect(plus).toHaveAttribute("aria-haspopup", "menu");
+  await expect(plus).toHaveAttribute("aria-expanded", "false");
+});
+
 test("contextual insertion: plus between blocks opens a menu, Escape restores focus, choosing inserts", async ({ page }) => {
   await page.goto("/edit/about");
   await expectChip(page, "Commit", false);
@@ -211,7 +219,7 @@ test("contextual insertion: plus between blocks opens a menu, Escape restores fo
   await plus.focus();
   await plus.press("Enter");
   const menu = page.getByRole("menu", { name: "Insert a block" });
-  await expect(menu.getByRole("menuitem")).toHaveText([/Text$/, /Hero$/, /Columns$/, /Cards$/, /Image$/]);
+  await expect(menu.getByRole("menuitem")).toHaveText([/Text$/, /Hero$/, /Columns$/, /Cards$/, /Data table$/, /Image$/]);
   await expect(menu.getByRole("menuitem", { name: "Text" })).toBeFocused();
 
   // Dismissing changes nothing and returns focus to the trigger.
@@ -299,11 +307,23 @@ test.describe("on a phone", () => {
 
 test("contextual insertion uses a bottom sheet", async ({ page }) => {
   await page.goto("/edit/about");
-  await page.getByRole("button", { name: /^Add at the end of section 1/ }).click();
+  const plus = page.getByRole("button", { name: /^Add at the end of section 1/ });
+  await plus.focus();
+  await plus.click();
   const menu = page.getByRole("menu", { name: "Insert a block" });
   const box = await menu.boundingBox();
   expect(box!.y + box!.height).toBeGreaterThan(780);
   expect(box!.width).toBeGreaterThan(380);
+});
+
+test("the insert plus has a 44px touch target", async ({ page }) => {
+  await page.goto("/edit/about");
+  const plus = page.getByRole("button", { name: /^Add at the end of section 1/ });
+  await plus.focus();
+  const box = await plus.boundingBox();
+  expect(box).toBeTruthy();
+  expect(box!.width).toBeGreaterThanOrEqual(44);
+  expect(box!.height).toBeGreaterThanOrEqual(44);
 });
 
 test("the formatting bar sits at the bottom of the screen while editing text", async ({ page }) => {

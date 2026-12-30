@@ -28,8 +28,8 @@ export function siteConfigHash(context: Pick<RenderContext, "config" | "presenta
   );
 }
 
-export function renderKey(revisionId: string, context: RenderContext): string {
-  return sha([revisionId, context.config?.lock.integrity ?? context.theme.manifest.name + "@" + context.theme.manifest.version, siteConfigHash(context)].join("\0"));
+export function renderKey(revisionId: string, context: RenderContext, dataTables = ""): string {
+  return sha([revisionId, context.config?.lock.integrity ?? context.theme.manifest.name + "@" + context.theme.manifest.version, siteConfigHash(context), dataTables].join("\0"));
 }
 
 /** True when the page's latest public publish used this exact key. */

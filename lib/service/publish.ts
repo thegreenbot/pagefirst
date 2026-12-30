@@ -4,7 +4,7 @@ import { encodeMissing, planImages, recordSiteRenditions, siteHasRenditions } fr
 import { mediaOwnerKey } from "@/lib/media";
 import { contentImageReader } from "@/lib/publish/doc-images";
 import { readPreviewAsset, savePreview, savePreviewAssets } from "@/lib/publish/preview";
-import { publishToSite, retireMovedPath, siteHostname, sitePublishingEnabled, unpublishFromSite } from "@/lib/publish/sites";
+import { publicSiteHostname, publishToSite, retireMovedPath, sitePublishingEnabled, unpublishFromSite } from "@/lib/publish/sites";
 import { isCurrentRender, recordRenderKey, renderKey } from "@/lib/site/render-key";
 import { renderContextFor, siteForOwner } from "@/lib/site/theme-config";
 import { budgetWarnings, readSitePolicy } from "@/lib/site/theme-policy";
@@ -13,6 +13,7 @@ import { recordSitePage } from "@/lib/site/theme-preview";
 import { reservePublish, PublishLimitError } from "@/lib/tenant/limits";
 import { requireScope, ServiceError, type ServiceContext } from "./context";
 import { getPage } from "./pages";
+import { freezePageDataTables } from "./data-tables";
 import { providerFor } from "./provider";
 import { snapshotPage } from "./snapshots";
 
@@ -65,26 +66,28 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
 
   // Sample pages have no site; signed-in pages render with their site's stored theme (#56).
   const renderContext = await renderContextFor(payload.sample ? null : ctx.actor.sub, fileId, ctx.siteId);
-  const key = renderKey(payload.page.revisionId, renderContext);
+  const frozen = payload.sample ? { page: payload.page, stamp: "", warning: undefined } : await freezePageDataTables(ctx, payload.page);
+  const page = frozen.page;
+  const key = renderKey(page.revisionId, renderContext, frozen.stamp);
   // Same revision, theme and site config as the last public publish: nothing to render or upload (#67).
   if (wantsPublic && accessToken && ctx.actor.sub && !payload.sample && sitePublishingEnabled()) {
     const siteId = ctx.siteId ?? (await siteForOwner(ctx.actor.sub));
     if (await isCurrentRender(siteId, fileId, key, sourceProvider)) {
-      const path = payload.page.path.replace(/^\/+/, "");
-      const response: PublishResponse = { ok: true, sample: false, previewPath: `/published/${fileId}`, url: `https://${await siteHostname(siteId)}/${path === "index" ? "" : path}`, unchanged: true };
+      const path = page.path.replace(/^\/+/, "");
+      const response: PublishResponse = { ok: true, sample: false, previewPath: `/published/${fileId}`, url: `https://${await publicSiteHostname(siteId)}/${path === "index" ? "" : path}`, unchanged: true };
       return { response, audit: { outcome: "ok", errorCode: "public:unchanged", siteId, resultRevisionId: payload.page.revisionId, pagePath: payload.page.path } };
     }
   }
   // Image renditions (#61 / #245): media store first, then the source document.
   const provider = accessToken && !payload.sample ? providerFor(ctx) : null;
   const imagePlan = await planImages(
-    payload.page,
+    page,
     contentImageReader({
       ownerKey: ctx.actor.sub ? mediaOwnerKey(ctx.actor.sub) : "local",
       readSource: accessToken ? provider?.readMedia?.(accessToken, fileId) : undefined,
     }),
   );
-  const { html, csp, assets, preloads, warnings } = renderPageHtml(payload.page, "publish", renderContext, imagePlan.images);
+  const { html, csp, assets, preloads, warnings } = renderPageHtml(page, "publish", renderContext, imagePlan.images);
   // An organization can refuse to publish a page that renders over a performance budget (#69).
   if (wantsPublic && !payload.sample && databaseConfigured() && (ctx.siteId ?? ctx.actor.sub)) {
     const policy = await readSitePolicy(ctx.siteId ?? (await siteForOwner(ctx.actor.sub!)));
@@ -94,17 +97,17 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
   const previewImages = await encodeMissing(imagePlan.planned, (image) => image.paths.every((path) => readPreviewAsset(path) !== null));
   // Preview assets stay in this instance's memory; public publishing uploads them with the page.
   savePreviewAssets([...assets, ...previewImages.assets]);
-  await savePreview(fileId, html, csp, payload.page.revisionId, payload.sample ? null : ctx.actor.sub);
+  await savePreview(fileId, html, csp, page.revisionId, payload.sample ? null : ctx.actor.sub);
 
-  const response: PublishResponse = { ok: true, sample: payload.sample, previewPath: `/published/${fileId}` };
+  const response: PublishResponse = { ok: true, sample: payload.sample, previewPath: `/published/${fileId}`, ...(frozen.warning ? { warning: frozen.warning } : {}) };
   const audit = (outcome: PublishAudit["outcome"], errorCode: string | null, siteId: string | null = null): PublishOutcome => ({
     response,
     audit: {
       outcome,
       errorCode,
       siteId,
-      resultRevisionId: payload.page.revisionId,
-      pagePath: wantsPublic ? payload.page.path : null,
+      resultRevisionId: page.revisionId,
+      pagePath: wantsPublic ? page.path : null,
       ...(options.importId ? { importId: options.importId } : {}),
     },
   });
@@ -131,10 +134,10 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
       const published = await publishToSite(siteId, payload.page.path, { html, csp, preloads, assets: [...assets, ...siteImages.assets] });
       await recordSiteRenditions(published.siteId, siteImages.encoded);
       // Theme change previews sample these pages, and applying one republishes them (#66).
-      await retireMovedPath(published.siteId, fileId, payload.page.path, sourceProvider);
-      await recordSitePage(published.siteId, { fileId, path: payload.page.path, revisionId: payload.page.revisionId, provider: sourceProvider });
+      await retireMovedPath(published.siteId, fileId, page.path, sourceProvider);
+      await recordSitePage(published.siteId, { fileId, path: page.path, revisionId: page.revisionId, provider: sourceProvider });
       await recordRenderKey(published.siteId, fileId, key, sourceProvider);
-      await snapshotPage(ctx, provider, payload.page, "publish", { importId: options.importId });
+      await snapshotPage(ctx, provider, page, "publish", { importId: options.importId });
       response.url = published.url;
       return audit("ok", "public", published.siteId);
     } catch (error) {

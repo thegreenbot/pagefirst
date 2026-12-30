@@ -1,5 +1,6 @@
-import { createId, nextRevision } from "./types";
+import { createId, isCellMove, nextRevision } from "./types";
 import { normalizeMarks } from "./marks";
+import { canMoveIntoCell, insertProseIntoCell, locateNode, takeNode } from "./cell";
 import type { Block, Mark, Op, Page, Prose, Section } from "./types";
 
 function clampIndex(index: number, length: number): number {
@@ -97,21 +98,21 @@ function removeNode(page: Page, id: string): void {
   throw new Error(`Unknown node ${id}`);
 }
 
-function moveNode(page: Page, nodeId: string, toSectionId: string, index: number): void {
-  let source: Section | undefined;
-  let nodeIndex = -1;
-  for (const section of page.sections) {
-    const found = section.children.findIndex((child) => child.id === nodeId);
-    if (found !== -1) {
-      source = section;
-      nodeIndex = found;
-      break;
+function moveNode(page: Page, op: Extract<Op, { op: "moveNode" }>): void {
+  const place = locateNode(page, op.nodeId);
+  if (isCellMove(op)) {
+    if (place.node.kind !== "prose") throw new Error("Cannot nest blocks");
+    if (!canMoveIntoCell(page, op.nodeId, op.toBlockId, op.row, op.col)) {
+      throw new Error(`Unknown cell ${op.toBlockId}[${op.row}][${op.col}]`);
     }
+    const node = takeNode(page, op.nodeId) as Prose;
+    insertProseIntoCell(page, op.toBlockId, op.row, op.col, op.index, node);
+    return;
   }
-  if (!source) throw new Error(`Unknown node ${nodeId}`);
-  const destination = sectionById(page, toSectionId);
-  const [node] = source.children.splice(nodeIndex, 1);
-  destination.children.splice(clampIndex(index, destination.children.length), 0, node);
+  if (place.kind === "cell" && place.node.kind !== "prose") throw new Error("Cannot nest blocks");
+  const destination = sectionById(page, op.toSectionId);
+  const node = takeNode(page, op.nodeId);
+  destination.children.splice(clampIndex(op.index, destination.children.length), 0, node);
 }
 
 function applyOp(page: Page, op: Op): void {
@@ -149,6 +150,9 @@ function applyOp(page: Page, op: Op): void {
       );
       return;
     }
+    case "insertCellProse":
+      insertProseIntoCell(page, op.blockId, op.row, op.col, op.index, op.node);
+      return;
     case "insertSection":
       page.sections.splice(clampIndex(op.index, page.sections.length), 0, {
         id: op.id ?? createId("s"),
@@ -160,7 +164,7 @@ function applyOp(page: Page, op: Op): void {
       removeNode(page, op.nodeId);
       return;
     case "moveNode":
-      moveNode(page, op.nodeId, op.toSectionId, op.index);
+      moveNode(page, op);
       return;
     case "setImage": {
       const prose = proseById(page, op.nodeId);

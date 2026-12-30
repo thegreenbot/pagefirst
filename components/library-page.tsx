@@ -6,25 +6,47 @@ import { NewPageForm } from "@/components/new-page-form";
 import { OpenDocPicker } from "@/components/open-doc-picker";
 import { SignedOutLibrary } from "@/components/signed-out-library";
 import { SiteFooter } from "@/components/site-footer";
+import { dashboardSites } from "@/lib/dashboard/data";
+import { databaseConfigured } from "@/lib/db/client";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { pickerOffered } from "@/lib/google/config";
-import { editorHomeHref } from "@/lib/http/request-surface";
 import type { Library } from "@/lib/page/types";
 import { ServiceError } from "@/lib/service/context";
 import { EDITOR_SIGN_IN_REQUIRED, getEditorSession, safeReturnPath, serverSessionsEnabled } from "@/lib/session";
+import { canEditSite } from "@/lib/site/editor-site";
+import { editorHref, isSiteId } from "@/lib/site/ids";
 import { createPage, listPages } from "@/lib/store";
 import { auditAction } from "@/lib/audit-request";
+import { canAccessSite } from "@/lib/tenant/orgs";
+import { notFound } from "next/navigation";
 
 async function createPageAction(formData: FormData) {
   "use server";
   const session = await getEditorSession();
   if (!session) throw new ServiceError("unauthenticated", EDITOR_SIGN_IN_REQUIRED);
+  const rawSite = formData.get("siteId");
+  const siteId = typeof rawSite === "string" ? rawSite.trim() : "";
   const value = formData.get("title");
   const trimmed = typeof value === "string" ? value.trim() : "";
   const title = trimmed || "Untitled";
-  const created = await createPage(title, session);
-  await auditAction({ event: "page.create", outcome: "ok", fileId: created.page.fileId, resultRevisionId: created.page.revisionId, pagePath: created.page.path });
-  redirect(`/edit/${created.page.fileId}?site=1`);
+  if (!siteId) {
+    const created = await createPage(title, session);
+    await auditAction({ event: "page.create", outcome: "ok", fileId: created.page.fileId, resultRevisionId: created.page.revisionId, pagePath: created.page.path });
+    redirect(editorHref(created.page.fileId));
+  }
+  if (!isSiteId(siteId)) throw new ServiceError("invalid", "siteId is required");
+  if (!session.sub) throw new ServiceError("unauthenticated", EDITOR_SIGN_IN_REQUIRED);
+  if (devMockEnabled() && !databaseConfigured()) {
+    if (!(await canEditSite(session.sub, siteId))) notFound();
+  } else {
+    if (!(await canAccessSite(session.sub, siteId, "viewer"))) notFound();
+    if (!(await canAccessSite(session.sub, siteId, "editor"))) {
+      throw new ServiceError("forbidden", "This needs the editor role in the site's organization.");
+    }
+  }
+  const created = await createPage(title, session, siteId);
+  await auditAction({ event: "page.create", outcome: "ok", fileId: created.page.fileId, resultRevisionId: created.page.revisionId, pagePath: created.page.path, siteId });
+  redirect(editorHref(created.page.fileId, siteId));
 }
 
 function messageOf(error: unknown): string {
@@ -32,26 +54,35 @@ function messageOf(error: unknown): string {
   return message || "Could not load pages.";
 }
 
-/** The signed-in page library. On the app host this is `/`. On one origin it is `/library`. */
+function firstQuery(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+/** The signed-in page library and dashboard (`/`). */
 export async function LibraryPage({
   searchParams,
 }: {
   searchParams: Promise<{ google?: string | string[]; return?: string | string[]; view?: string | string[] }>;
 }) {
   const query = await searchParams;
-  const google = Array.isArray(query.google) ? query.google[0] : query.google;
+  const google = firstQuery(query.google);
   const session = await getEditorSession();
   if (!session) {
-    const returnTo = safeReturnPath(Array.isArray(query.return) ? query.return[0] : query.return);
+    const returnTo = safeReturnPath(firstQuery(query.return));
     const loginHref = returnTo ? `/api/auth/google?${new URLSearchParams({ return: returnTo })}` : "/api/auth/google";
     return <SignedOutLibrary loginHref={loginHref} googleError={google} />;
   }
-  const sub = serverSessionsEnabled() && !devMockEnabled() ? session.sub : null;
-  if (sub && query.view !== "all") {
+  const sub = (serverSessionsEnabled() || devMockEnabled()) && session.sub ? session.sub : null;
+  if (sub && firstQuery(query.view) === "all") {
+    const sites = await dashboardSites(sub).catch(() => []);
+    if (sites.length === 1) redirect(`/sites/${encodeURIComponent(sites[0]!.id)}/pages`);
+    redirect("/");
+  }
+  if (sub) {
     return (
       <>
         <AppHeader active="pages" />
-        <Dashboard sub={sub} createPageAction={createPageAction} showPicker={pickerOffered()} />
+        <Dashboard sub={sub} createPageAction={createPageAction} showPicker={pickerOffered() || devMockEnabled()} />
         <SiteFooter />
       </>
     );
@@ -72,7 +103,6 @@ export async function LibraryPage({
       <AppHeader active="pages" />
       <main className="mx-auto max-w-5xl px-5 pb-16">
         <section className="border-b border-rule py-14">
-          {sub ? <Link href={await editorHomeHref()} className="mb-4 inline-block text-sm text-green underline underline-offset-2">Back to dashboard</Link> : null}
           <h1 className="font-serif text-5xl tracking-tight text-ink">Pages</h1>
           <p className="mt-4 max-w-2xl text-lg leading-relaxed text-ink-soft">
             An author edits the preview. Commit writes the Google Doc. Publish uploads a static snapshot.
@@ -101,7 +131,7 @@ export async function LibraryPage({
             <ul className="divide-y divide-rule border-y border-rule">
               {library.pages.map((page) => (
                 <li key={page.fileId}>
-                  <Link href={`/edit/${page.fileId}?site=1`} className="block py-4 text-ink">
+                  <Link href={editorHref(page.fileId)} className="block py-4 text-ink">
                     <span className="block font-serif text-2xl tracking-tight">{page.title}</span>
                     <span className="mt-1 block text-sm text-ink-soft">
                       {page.path}

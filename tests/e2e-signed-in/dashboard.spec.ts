@@ -6,7 +6,7 @@ for (const viewport of [{ name: "desktop", width: 1280, height: 800 }, { name: "
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
     test("fits the screen, reorders widgets with the keyboard and restores the order", async ({ page }) => {
-      await page.goto("/library");
+      await page.goto("/");
       await expect(page.getByRole("region", { name: "Dashboard widgets" })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 

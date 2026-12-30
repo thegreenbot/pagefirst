@@ -39,6 +39,31 @@ describe("rebaseOps", () => {
     assert.equal(result.kept.length, 1);
   });
 
+  test("keeps a reparent into a cell when the Doc still has the node and the block", () => {
+    const base = aboutFixture();
+    const intro = base.sections[0]!.children[1] as Prose;
+    const columns = base.sections[2]!.children[0]!;
+    const result = rebaseOps(base, [{ op: "moveNode", nodeId: intro.id, toBlockId: columns.id, row: 0, col: 0, index: 0 }], new Set());
+    assert.equal(result.dropped.length, 0);
+    const block = result.page.sections[2]!.children[0]!;
+    assert.equal(block.kind, "block");
+    if (block.kind === "block") assert.equal(block.rows[0]![0]!.children[0]!.id, intro.id);
+  });
+
+  test("drops a cell insert when the author keeps the Doc's block", () => {
+    const base = aboutFixture();
+    const columns = base.sections[2]!.children[0]!;
+    assert.equal(columns.kind, "block");
+    if (columns.kind !== "block") return;
+    const result = rebaseOps(
+      base,
+      [{ op: "insertCellProse", blockId: columns.id, row: 0, col: 0, index: 0, node: { kind: "prose", id: "n_new", tag: "p", text: "Hi" } }],
+      new Set([`node:${columns.id}`]),
+    );
+    assert.equal(result.dropped.length, 1);
+    assert.equal(result.kept.length, 0);
+  });
+
   test("a metadata choice drops only that key", () => {
     const base = aboutFixture();
     const result = rebaseOps(base, [{ op: "setMetadata", key: "title", value: "T" }, { op: "setMetadata", key: "description", value: "D" }], new Set(["meta:title"]));

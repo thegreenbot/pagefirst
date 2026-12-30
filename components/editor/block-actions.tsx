@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { InsertionSlot, NodeRect } from "@/lib/editor/insertion-slots";
-import { nearestSlot } from "@/lib/editor/reorder";
+import type { NodeRect } from "@/lib/editor/insertion-slots";
+import type { DropTarget } from "@/lib/editor/drop-target";
 
-type Drag = { y: number; grab: number };
+type Drag = { x: number; y: number; grab: number };
 
 const iconButton =
   "pointer-events-auto flex h-7 w-7 items-center justify-center rounded border border-rule bg-paper text-ink shadow-sm hover:bg-rule pointer-coarse:h-10 pointer-coarse:w-10";
@@ -14,14 +14,14 @@ const iconButton =
  * the arrow keys) and a menu with Move up, Move down, Duplicate, Delete and
  * Reorder. While dragging, the block's ghost follows the pointer and a line
  * shows where it will land; Escape or letting go over no boundary cancels.
+ * Cell drops (#433) highlight the target cell instead of the sibling line.
  */
 export function BlockActions({
   label,
   rect,
-  slots,
+  resolveDrop,
   canMoveUp,
   canMoveDown,
-  canDrop,
   onMove,
   onDuplicate,
   onDelete,
@@ -29,22 +29,26 @@ export function BlockActions({
   onColumnLayout,
   onDrop,
   onDragChange,
+  showMenu = true,
+  showGrip = true,
 }: {
   label: string;
   rect: NodeRect;
-  slots: InsertionSlot[];
+  resolveDrop: (x: number, y: number) => DropTarget | null;
   canMoveUp: boolean;
   canMoveDown: boolean;
-  /** Whether dropping at this boundary would change the order. */
-  canDrop: (slot: InsertionSlot) => boolean;
   onMove: (direction: -1 | 1) => void;
   onDuplicate: () => void;
   onDelete: () => void;
   onReorder: () => void;
   /** Present for a Columns block: opens its layout sheet. */
   onColumnLayout?: () => void;
-  onDrop: (slot: InsertionSlot) => void;
+  onDrop: (target: DropTarget) => void;
   onDragChange: (dragging: boolean) => void;
+  /** Inner cell paragraphs hide Duplicate / Reorder; they still drag and delete. */
+  showMenu?: boolean;
+  /** Parent block chrome can keep its menu while the inner paragraph owns the grip. */
+  showGrip?: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -52,10 +56,10 @@ export function BlockActions({
   const [open, setOpen] = useState(false);
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
-  const latest = useRef({ slots, canDrop, onDrop });
-  latest.current = { slots, canDrop, onDrop };
+  const latest = useRef({ resolveDrop, onDrop });
+  latest.current = { resolveDrop, onDrop };
 
-  const target = drag ? nearestSlot(slots.filter(canDrop), drag.y) : null;
+  const target = drag ? resolveDrop(drag.x, drag.y) : null;
 
   useEffect(() => {
     if (open) menu.current?.querySelector<HTMLElement>("[role=menuitem]:not([disabled])")?.focus();
@@ -63,18 +67,19 @@ export function BlockActions({
 
   useEffect(() => {
     if (!drag) return;
-    const top = () => root.current?.getBoundingClientRect().top ?? 0;
+    const origin = () => root.current?.getBoundingClientRect() ?? { top: 0, left: 0 };
     function finish(commit: boolean) {
       const current = dragRef.current;
       dragRef.current = null;
       setDrag(null);
       onDragChange(false);
       if (!commit || !current) return;
-      const slot = nearestSlot(latest.current.slots.filter(latest.current.canDrop), current.y);
-      if (slot) latest.current.onDrop(slot);
+      const next = latest.current.resolveDrop(current.x, current.y);
+      if (next && next.kind !== "blocked") latest.current.onDrop(next);
     }
     const move = (event: PointerEvent) => {
-      const next = { ...dragRef.current!, y: event.clientY - top() };
+      const box = origin();
+      const next = { ...dragRef.current!, x: event.clientX - box.left, y: event.clientY - box.top };
       dragRef.current = next;
       setDrag(next);
     };
@@ -106,8 +111,9 @@ export function BlockActions({
     (event.currentTarget as HTMLElement).focus({ preventScroll: true });
     // The preview frame would swallow pointer events once the pointer leaves the grip; keep them here.
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    const y = event.clientY - (root.current?.getBoundingClientRect().top ?? 0);
-    const next = { y, grab: y - rect.top };
+    const box = root.current?.getBoundingClientRect() ?? { top: 0, left: 0 };
+    const y = event.clientY - box.top;
+    const next = { x: event.clientX - box.left, y, grab: y - rect.top };
     dragRef.current = next;
     setDrag(next);
     onDragChange(true);
@@ -142,7 +148,7 @@ export function BlockActions({
   const item = "flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-ink hover:bg-rule focus:bg-rule focus:outline-none disabled:opacity-40 pointer-coarse:py-3";
 
   return (
-    <div ref={root} className="pointer-events-none absolute inset-0">
+    <div ref={root} className="pointer-events-none absolute inset-0 z-20">
       {drag ? (
         <div
           aria-hidden
@@ -150,31 +156,48 @@ export function BlockActions({
           style={{ top: drag.y - drag.grab, left: rect.left, width: rect.right - rect.left, height: rect.bottom - rect.top }}
         />
       ) : null}
-      {target ? (
-        <div aria-hidden className="absolute flex h-6 -translate-y-1/2 items-center" style={{ top: target.y, left: target.left, width: target.right - target.left }}>
+      {target?.kind === "sibling" ? (
+        <div aria-hidden className="absolute flex h-6 -translate-y-1/2 items-center" style={{ top: target.slot.y, left: target.slot.left, width: target.slot.right - target.slot.left }}>
           <span className="h-0.5 w-full bg-green" />
           <span className="absolute left-1/2 flex h-6 w-6 -translate-x-1/2 items-center justify-center rounded-full bg-green text-paper">+</span>
         </div>
       ) : null}
-      <button
-        type="button"
-        className={`${iconButton} absolute cursor-grab touch-none select-none ${drag ? "cursor-grabbing" : ""}`}
-        style={{ top: Math.max(0, rect.top + 2), left: gripLeft }}
-        aria-label={`Move ${label}: drag, or press the up and down arrow keys`}
-        onPointerDown={startDrag}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowUp" && canMoveUp) {
-            event.preventDefault();
-            onMove(-1);
-          } else if (event.key === "ArrowDown" && canMoveDown) {
-            event.preventDefault();
-            onMove(1);
-          }
-        }}
-      >
-        <span aria-hidden>⠿</span>
-      </button>
-      {drag ? null : (
+      {target?.kind === "cell" || target?.kind === "blocked" ? (
+        <div
+          aria-hidden
+          className={`absolute rounded-md border-2 border-dashed ${target.kind === "blocked" ? "border-ink-soft bg-ink/5" : "border-green bg-green/15"}`}
+          style={{ top: target.box.top, left: target.box.left, width: target.box.right - target.box.left, height: target.box.bottom - target.box.top }}
+        >
+          <span
+            className={`absolute left-1/2 top-2 -translate-x-1/2 rounded-full px-2 py-0.5 text-xs font-medium ${
+              target.kind === "blocked" ? "bg-ink text-paper" : "bg-green text-paper"
+            }`}
+          >
+            {target.label}
+          </span>
+        </div>
+      ) : null}
+      {showGrip ? (
+        <button
+          type="button"
+          className={`${iconButton} absolute cursor-grab touch-none select-none ${drag ? "cursor-grabbing" : ""}`}
+          style={{ top: Math.max(0, rect.top + 2), left: gripLeft }}
+          aria-label={`Move ${label}: drag, or press the up and down arrow keys`}
+          onPointerDown={startDrag}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowUp" && canMoveUp) {
+              event.preventDefault();
+              onMove(-1);
+            } else if (event.key === "ArrowDown" && canMoveDown) {
+              event.preventDefault();
+              onMove(1);
+            }
+          }}
+        >
+          <span aria-hidden>⠿</span>
+        </button>
+      ) : null}
+      {drag || !showMenu ? null : (
         <button
           ref={menuButton}
           type="button"

@@ -1,5 +1,14 @@
-export type PickerDoc = { id: string };
+export type PickerDoc = { id: string; name?: string };
 export type PickerResponse = { action: string; docs?: PickerDoc[] };
+
+export const FOLDER_MIME = "application/vnd.google-apps.folder";
+
+/** DocsView methods used for folder picking. Google's script has no published types. */
+export type FolderViewLike = {
+  setSelectFolderEnabled(enabled: boolean): unknown;
+  setMimeTypes(mimeTypes: string): unknown;
+  setIncludeFolders?(include: boolean): unknown;
+};
 
 /** The PickerBuilder methods this app calls. Google's script has no published types. */
 export type PickerBuilderLike = {
@@ -26,7 +35,7 @@ export function configureDocPicker(
     appId: string;
     origin: string;
     pickedAction: string;
-    onPicked: (fileId: string) => void;
+    onPicked: (fileId: string, name?: string) => void;
     onSettled: () => void;
   },
 ): { setVisible(visible: boolean): void } {
@@ -36,8 +45,16 @@ export function configureDocPicker(
   builder.setAppId(options.appId);
   builder.setOrigin(options.origin.replace(/\/$/, ""));
   builder.setCallback((result) => {
-    if (result.action === options.pickedAction && result.docs?.[0]) options.onPicked(result.docs[0].id);
+    if (result.action === options.pickedAction && result.docs?.[0]) options.onPicked(result.docs[0].id, result.docs[0].name);
     if (result.action !== "loaded") options.onSettled();
   });
   return builder.build();
+}
+
+/** Folder-mode view: pick an existing Drive folder, not a Doc (#439). */
+export function configureFolderView(view: FolderViewLike): FolderViewLike {
+  view.setSelectFolderEnabled(true);
+  view.setMimeTypes(FOLDER_MIME);
+  view.setIncludeFolders?.(true);
+  return view;
 }

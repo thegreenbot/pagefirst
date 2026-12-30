@@ -9,9 +9,10 @@ workers_dev = false
 binding = "SITES"
 bucket_name = "pagefirst-sites"
 
-# Customer sites on the publish-domain wildcard. The apex can also serve the
-# dogfooded marketing tenant once DNS points here and hosts/pagefirst.io is
-# written. app.pagefirst.io stays a more specific DNS-only CNAME to Vercel.
+# Customer sites on the publish-domain wildcard. Production also holds a */*
+# route for Cloudflare-for-SaaS custom customer domains. Any site attached to
+# pagefirst.io / www.pagefirst.io serves through the same hosts/ and canonical/
+# records. app.pagefirst.io stays a more specific DNS-only CNAME to Vercel.
 # The Worker refuses the label "app".
 routes = [
   { pattern = "pagefirst.io/*", zone_name = "pagefirst.io" },

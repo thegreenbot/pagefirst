@@ -6,6 +6,7 @@ import { devMockDocs } from "@/lib/dev/docs";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { sampleModeEnabled } from "@/lib/dev/sample-mode";
 import { annotateChanged, changedInDoc } from "./changes";
+import { annotateSheetChanged, hydratePageDataTables } from "./data-tables";
 import { snapshotPage } from "./snapshots";
 import { redact } from "@/lib/log";
 import { aboutFixture, blankPage } from "@/lib/page/fixture";
@@ -24,6 +25,8 @@ import { cacheContentImages } from "@/lib/publish/doc-images";
 import { requireScope, ServiceError, type ServiceContext } from "./context";
 import { contentToken, providerFor } from "./provider";
 import { messageOf, toServiceError } from "./upstream";
+import { boundRootFolderId } from "@/lib/site/root-folder";
+import { siteForOwner } from "@/lib/site/theme-config";
 
 const sampleHolder = globalThis as typeof globalThis & {
   __pageFirstSamplePages?: Map<string, Page>;
@@ -98,7 +101,8 @@ export async function listPages(ctx: ServiceContext, options: { changed?: boolea
     // Compared with the stored snapshots: one query, no Docs call per page (#30).
     // Dev-mock without Postgres uses the seed/panel snapshot marks (#264).
     const annotated = databaseConfigured() ? await annotateChanged(summaries, ctx.source.provider) : annotateMockChanged(summaries);
-    return { sample: false, pages: options.changed ? annotated.filter((page) => page.changed === true) : annotated };
+    const withSheets = await annotateSheetChanged(annotated, ctx.source.provider).catch(() => annotated);
+    return { sample: false, pages: options.changed ? withSheets.filter((page) => page.changed === true) : withSheets };
   } catch (err) {
     throw toServiceError(err, "Could not list pages.", (text) => redact(text, token));
   }
@@ -129,11 +133,37 @@ export async function getPage(ctx: ServiceContext, fileId: string): Promise<Page
       const mock = devMockDocs().driftOf(fileId);
       if (mock) drift = mock;
     }
-    return { page, sample: false, ...(drift ? { changedInDoc: drift } : {}), ...(pendingSuggestions > 0 ? { pendingSuggestions } : {}) };
+    let hydrated = { page, changedInSheet: false, allowed: true };
+    try {
+      hydrated = await hydratePageDataTables(ctx, page, { live: true });
+    } catch {
+      hydrated = { page, changedInSheet: false, allowed: true };
+    }
+    return {
+      page: hydrated.page,
+      sample: false,
+      dataTablesAllowed: hydrated.allowed,
+      ...(hydrated.changedInSheet ? { changedInSheet: true } : {}),
+      ...(drift ? { changedInDoc: drift } : {}),
+      ...(pendingSuggestions > 0 ? { pendingSuggestions } : {}),
+    };
   } catch (err) {
     const typed = toServiceError(err, "Could not read the page.", (text) => redact(text, token));
     if (typed.code === "not_found") return null;
     throw typed;
+  }
+}
+
+/** The bound Drive root of the site this create belongs to, if the site has one. */
+async function boundFolderForCreate(ctx: ServiceContext): Promise<string | undefined> {
+  const sub = ctx.actor.sub;
+  if (!sub && !ctx.siteId) return undefined;
+  try {
+    const siteId = ctx.siteId ?? (sub ? await siteForOwner(sub) : undefined);
+    if (!siteId) return undefined;
+    return (await boundRootFolderId(siteId)) ?? undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -151,7 +181,8 @@ export async function createPage(ctx: ServiceContext, title: string): Promise<Pa
   try {
     const { createPage: create } = providerFor(ctx);
     if (!create) throw new ServiceError("unsupported", "This content provider cannot create pages.");
-    return { page: await create(token, title), sample: false };
+    const folderId = await boundFolderForCreate(ctx);
+    return { page: await create(token, title, folderId), sample: false };
   } catch (err) {
     throw toServiceError(err, "Could not create the page.", (text) => redact(text, token));
   }
@@ -200,7 +231,13 @@ export async function commit(ctx: ServiceContext, fileId: string, baseRevisionId
     if (!provider.commitOps) return fail("unsupported", "This content provider cannot edit pages.");
     const page = await provider.commitOps(token, fileId, baseRevisionId, ops, { sub: ctx.actor.sub, requestId: ctx.requestId });
     await snapshotPage(ctx, provider, page, "commit");
-    return { ok: true, page, sample: false };
+    let hydratedPage = page;
+    try {
+      hydratedPage = (await hydratePageDataTables(ctx, page, { live: false })).page;
+    } catch {
+      hydratedPage = page;
+    }
+    return { ok: true, page: hydratedPage, sample: false };
   } catch (err) {
     const typed = toServiceError(err, "Commit failed", (text) => redact(text, token));
     if (typed.code === "conflict") return fail("conflict", typed.message, typed.page);

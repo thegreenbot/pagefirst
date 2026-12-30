@@ -26,7 +26,7 @@ export const LIMITS = {
 export const PROSE_TAGS: readonly ProseTag[] = ["h1", "h2", "h3", "h4", "p", "ul", "ol", "img"];
 
 /** Blocks the editor can insert. Blocks already in a Doc may have other names. */
-export const INSERTABLE_BLOCKS: readonly string[] = ["hero", "columns", "cards"];
+export const INSERTABLE_BLOCKS: readonly string[] = ["hero", "columns", "cards", "data-table"];
 
 /** Options come from Doc labels like "columns (contained, dark)": no delimiters or control characters. */
 const OPTION = /^[^(),\u0000-\u001f]{1,40}$/;
@@ -165,7 +165,7 @@ function cell(value: unknown, path: string): Cell {
 
 function block(value: unknown, path: string): Block {
   const raw = object(value, path);
-  onlyKeys(raw, path, ["kind", "id", "name", "options", "rows"]);
+  onlyKeys(raw, path, ["kind", "id", "name", "options", "rows", "dataTable"]);
   if (raw.kind !== "block") throw new Invalid(`${path}.kind`, 'must be "block"');
   if (typeof raw.name !== "string" || !INSERTABLE_BLOCKS.includes(raw.name)) {
     throw new Invalid(`${path}.name`, `must be one of ${INSERTABLE_BLOCKS.join(", ")}`);
@@ -225,6 +225,21 @@ function op(value: unknown, path: string): Op {
         index: index(raw.index, at("index")),
         node: prose(raw.node, at("node")),
       };
+    case "insertCellProse": {
+      onlyKeys(raw, path, ["op", "blockId", "row", "col", "index", "node"]);
+      const row = index(raw.row, at("row"));
+      const col = index(raw.col, at("col"));
+      if (row >= LIMITS.maxRows) throw new Invalid(at("row"), `must be a whole number from 0 to ${LIMITS.maxRows - 1}`);
+      if (col >= LIMITS.maxCellsPerRow) throw new Invalid(at("col"), `must be a whole number from 0 to ${LIMITS.maxCellsPerRow - 1}`);
+      return {
+        op: "insertCellProse",
+        blockId: id(raw.blockId, at("blockId")),
+        row,
+        col,
+        index: index(raw.index, at("index")),
+        node: prose(raw.node, at("node")),
+      };
+    }
     case "insertSection":
       onlyKeys(raw, path, ["op", "index", "id"]);
       return {
@@ -235,14 +250,30 @@ function op(value: unknown, path: string): Op {
     case "removeNode":
       onlyKeys(raw, path, ["op", "nodeId"]);
       return { op: "removeNode", nodeId: id(raw.nodeId, at("nodeId")) };
-    case "moveNode":
+    case "moveNode": {
+      const nodeId = id(raw.nodeId, at("nodeId"));
+      const destIndex = index(raw.index, at("index"));
+      const cellDest = raw.toBlockId !== undefined || raw.row !== undefined || raw.col !== undefined;
+      if (cellDest) {
+        onlyKeys(raw, path, ["op", "nodeId", "toBlockId", "row", "col", "index"]);
+        if (raw.toSectionId !== undefined) throw new Invalid(at("toSectionId"), "cannot be combined with a cell destination");
+        return {
+          op: "moveNode",
+          nodeId,
+          toBlockId: id(raw.toBlockId, at("toBlockId")),
+          row: index(raw.row, at("row")),
+          col: index(raw.col, at("col")),
+          index: destIndex,
+        };
+      }
       onlyKeys(raw, path, ["op", "nodeId", "toSectionId", "index"]);
       return {
         op: "moveNode",
-        nodeId: id(raw.nodeId, at("nodeId")),
+        nodeId,
         toSectionId: id(raw.toSectionId, at("toSectionId")),
-        index: index(raw.index, at("index")),
+        index: destIndex,
       };
+    }
     case "setImage":
       onlyKeys(raw, path, ["op", "nodeId", "driveFileId", "alt"]);
       return {

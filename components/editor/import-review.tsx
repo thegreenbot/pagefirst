@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { PageChange, TextSegment } from "@/lib/page/diff";
 import type { Conflict } from "@/lib/page/merge";
 import type { Op, Page } from "@/lib/page/types";
+import { siteFetch } from "@/lib/site/client";
 
 type Report = {
   reviewedRevisionId: string;
@@ -120,12 +121,14 @@ export function conflictUnitLabel(conflict: Conflict): string {
  */
 export function ImportReview({
   fileId,
+  siteId,
   baseRevisionId,
   ops,
   onApply,
   onClose,
 }: {
   fileId: string;
+  siteId?: string;
   baseRevisionId: string;
   ops: Op[];
   onApply: (docPage: Page, keepDoc: ReadonlySet<string>) => void;
@@ -140,7 +143,7 @@ export function ImportReview({
     let live = true;
     (async () => {
       try {
-        const response = await fetch(`/api/pages/${encodeURIComponent(fileId)}/import`, {
+        const response = await siteFetch(siteId, `/api/pages/${encodeURIComponent(fileId)}/import`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ dryRun: true, baseRevisionId, ops }),
@@ -165,7 +168,7 @@ export function ImportReview({
     setBusy(true);
     setError("");
     try {
-      const response = await fetch(`/api/pages/${encodeURIComponent(fileId)}/import`, {
+      const response = await siteFetch(siteId, `/api/pages/${encodeURIComponent(fileId)}/import`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dryRun: false, expectRevisionId: report.reviewedRevisionId }),

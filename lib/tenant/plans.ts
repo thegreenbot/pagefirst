@@ -7,7 +7,7 @@
 export const PLANS = ["free", "pro", "team", "enterprise"] as const;
 export type Plan = (typeof PLANS)[number];
 
-export const FEATURES = ["customCss", "templateOverrides", "scim", "domainLock", "themeGovernance", "customDomains"] as const;
+export const FEATURES = ["customCss", "templateOverrides", "scim", "domainLock", "themeGovernance", "customDomains", "dataTables"] as const;
 export type Feature = (typeof FEATURES)[number];
 
 const PAID: readonly Plan[] = ["pro", "team", "enterprise"];
@@ -21,6 +21,7 @@ const UNLOCKS: Record<Feature, readonly Plan[]> = {
   domainLock: ENTERPRISE,
   themeGovernance: ENTERPRISE,
   customDomains: PAID,
+  dataTables: PAID,
 };
 
 const FEATURE_NAMES: Record<Feature, string> = {
@@ -30,6 +31,7 @@ const FEATURE_NAMES: Record<Feature, string> = {
   domainLock: "Domain lock",
   themeGovernance: "Theme governance",
   customDomains: "Custom domains",
+  dataTables: "Data tables",
 };
 
 export function featureLabel(feature: Feature): string {

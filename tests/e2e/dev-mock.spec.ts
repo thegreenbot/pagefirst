@@ -17,14 +17,23 @@ async function openSeed(page: Page, fileId: string) {
   return preview;
 }
 
+test("site workspace prepares a managed asset folder inside the bound Drive root", async ({ page }) => {
+  await page.goto("/sites/site_dev_mock/pages");
+  await expect(page.getByRole("heading", { name: "Asset folder" })).toBeVisible();
+  await expect(page.getByText("Linked Sheets and future site assets live in a managed folder")).toBeVisible();
+  await page.getByRole("button", { name: "Prepare asset folder" }).click();
+  await expect(page.getByText(/Managed folder:/)).toBeVisible();
+  await expect(page.getByText(/Pagefirst Assets/)).toBeVisible();
+});
+
 test("dev-mock signs in implicitly and lists the seed library", async ({ page }) => {
-  // On one origin (local / preview) the library is `/library`; `/` is marketing (#301).
-  await page.goto("/library");
+  await page.goto("/");
   await expect(page.getByRole("status").filter({ hasText: "Local mock" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Pages" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await expect(page.getByText("These are sample pages.")).toHaveCount(0);
-  await expect(page.locator('a[href="/edit/default-about?site=1"]')).toBeVisible();
-  await expect(page.locator('a[href="/edit/seed-columns-layout?site=1"]')).toBeVisible();
+  await expect(page.getByRole("article", { name: "Personal site" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Studio" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "All pages in Personal site" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Dev panel" })).toBeVisible();
 });
 
@@ -66,6 +75,28 @@ test("insert block, then undo and redo", async ({ page }) => {
   await chipClick(page, "Redo");
   await expect(preview.locator(".columns")).toHaveCount(columnsAtStart + 1);
   await expectChip(page, "Commit", true);
+});
+
+test("drag a paragraph into a column cell and undo", async ({ page }) => {
+  const preview = await openSeed(page, "default-about");
+  const intro = preview.locator("p[data-pf-id]").first();
+  await intro.click();
+  const grip = page.getByRole("button", { name: /^Move Text:/ });
+  await expect(grip).toBeVisible();
+  const column = preview.locator(".columns > div").first();
+  await expect(column).toBeVisible();
+  const gripBox = (await grip.boundingBox())!;
+  const cellBox = (await column.boundingBox())!;
+  await grip.hover();
+  await page.mouse.down();
+  await page.mouse.move(cellBox.x + cellBox.width / 2, cellBox.y + cellBox.height / 2, { steps: 12 });
+  await expect(page.getByText(/Drop into Column 1/)).toBeVisible();
+  await page.mouse.up();
+  await expect(column.locator("p[data-pf-id]")).toHaveCount(3);
+  await expectChip(page, "Commit", true);
+  await chipClick(page, "Undo");
+  await expect(column.locator("p[data-pf-id]")).toHaveCount(2);
+  void gripBox;
 });
 
 test("reorder a block with the grip and undo", async ({ page }) => {
@@ -160,4 +191,23 @@ test("the editor shares a keyboard-accessible app header on a narrow viewport", 
 
   await page.setViewportSize({ width: 800, height: 800 });
   await expect(nav.getByRole("link", { name: "Sandbox" })).toHaveAttribute("href", "/sandbox");
+});
+
+test("insert a data table, edit a cell, and keep it after commit", async ({ page }) => {
+  const preview = await openSeed(page, "default-about");
+  const plus = page.getByRole("button", { name: /^Add at the end of section 1/ });
+  await plus.focus();
+  await plus.press("Enter");
+  await page.getByRole("menuitem", { name: "Data table" }).click();
+  await expect(page.getByRole("region", { name: "Data table" })).toBeVisible();
+  await expect(preview.locator("table caption")).toHaveText("Data table");
+  const cell = page.getByRole("textbox", { name: "Row 2 column 1" });
+  await cell.fill("Apples");
+  await page.getByRole("button", { name: "Save table" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  await expectChip(page, "Commit", true);
+  await chipClick(page, "Commit");
+  await expect(page.getByRole("status").filter({ hasText: "Committed." })).toBeVisible();
+  await page.reload();
+  await expect(page.frameLocator('iframe[title="Page preview"]').locator("table")).toContainText("Apples");
 });

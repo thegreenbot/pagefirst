@@ -17,6 +17,8 @@ function withEdition<T>(value: string | undefined, run: () => T): T {
 test("free has no custom CSS or template overrides; every paid plan has both", () => {
   assert.equal(planIncludes("free", "customCss"), false);
   assert.equal(planIncludes("free", "templateOverrides"), false);
+  assert.equal(planIncludes("free", "dataTables"), false);
+  assert.equal(planIncludes("pro", "dataTables"), true);
   for (const plan of ["pro", "team", "enterprise"] as const) {
     assert.equal(planIncludes(plan, "customCss"), true);
     assert.equal(planIncludes(plan, "templateOverrides"), true);

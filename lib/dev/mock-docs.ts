@@ -1,6 +1,7 @@
 import type { DocsDocument } from "@/lib/page/types";
-import type { DriveMeta } from "@/lib/google/docs";
+import { FOLDER_MIME, FOLDER_TREE_CAP, type DriveFileMeta, type DriveFolderMeta, type DriveMeta, type FolderInfo } from "@/lib/google/docs";
 import type { GoogleClient } from "@/lib/google/content-provider";
+import type { SpreadsheetMeta } from "@/lib/google/sheets";
 
 /**
  * An in-memory Google Docs backend for local development (#262). It keeps a Doc as paragraphs and tables of
@@ -30,6 +31,22 @@ type MockDoc = {
   modifiedTime: string;
   modifiedBy: { name: string; email: string };
   folders: string[];
+  trashed?: boolean;
+};
+
+type MockFolder = { id: string; name: string; parent?: string; trashed?: boolean; hidden?: boolean; appProperties?: Record<string, string> };
+
+type MockSheet = {
+  id: string;
+  name: string;
+  parent: string;
+  trashed: boolean;
+  modifiedTime: string;
+  appProperties: Record<string, string>;
+  tabName: string;
+  values: string[][];
+  hiddenRows: number[];
+  hiddenCols: number[];
 };
 
 export class MockDocsError extends Error {
@@ -142,6 +159,7 @@ export type MockDocsOptions = {
 /** JSON-serializable MockDocs state for `.pagefirst-dev/state.json` (#268). */
 export type MockDocsSnapshot = {
   docs: object[];
+  folders?: object[];
   log: { fileId: string; requests: object[]; at: string }[];
   sequence: number;
 };
@@ -579,6 +597,8 @@ export type MockBatchLogEntry = {
 
 export class MockDocs {
   private docs = new Map<string, MockDoc>();
+  private folders = new Map<string, MockFolder>();
+  private sheets = new Map<string, MockSheet>();
   /** Base revision ids for "changed in Doc" without Postgres (#264 seed, #267 panel). */
   private bases = new Map<string, string>();
   private readonly now: () => Date;
@@ -609,6 +629,7 @@ export class MockDocs {
   snapshot(): MockDocsSnapshot {
     return {
       docs: [...this.docs.values()].map((doc) => structuredClone(doc) as object),
+      folders: [...this.folders.values()].map((folder) => structuredClone(folder) as object),
       log: structuredClone(this.log),
       sequence,
     };
@@ -617,9 +638,14 @@ export class MockDocs {
   /** Replaces the store. Does not call onChange (boot hydrate / reset). */
   restore(snapshot: MockDocsSnapshot): void {
     this.docs.clear();
+    this.folders.clear();
     for (const raw of snapshot.docs) {
       const doc = structuredClone(raw) as MockDoc;
       this.docs.set(doc.id, doc);
+    }
+    for (const raw of snapshot.folders ?? []) {
+      const folder = structuredClone(raw) as MockFolder;
+      this.folders.set(folder.id, folder);
     }
     this.log.length = 0;
     this.log.push(...structuredClone(snapshot.log));
@@ -731,10 +757,64 @@ export class MockDocs {
 
   reset(): void {
     this.docs.clear();
+    this.folders.clear();
+    this.sheets.clear();
     this.bases.clear();
     this.log.length = 0;
     this.clearSim();
     this.changed();
+  }
+
+  /** Adds or replaces a mock Drive folder the Picker and site listing can use (#439). */
+  putFolder(folder: { id: string; name: string; parent?: string; trashed?: boolean; hidden?: boolean; appProperties?: Record<string, string> }): void {
+    this.folders.set(folder.id, { ...folder, ...(folder.appProperties ? { appProperties: { ...folder.appProperties } } : {}) });
+    this.changed();
+  }
+
+  /** Folders the mock Picker can offer. Hidden folders simulate a missing drive.file grant. */
+  listFolders(): { id: string; name: string; parent?: string }[] {
+    return [...this.folders.values()]
+      .filter((folder) => !folder.trashed && !folder.hidden)
+      .map((folder) => ({ id: folder.id, name: folder.name, ...(folder.parent ? { parent: folder.parent } : {}) }));
+  }
+
+  /** Puts a Doc in folders, creating the Doc's parent list. */
+  setDocFolders(fileId: string, folders: string[]): void {
+    const doc = this.get(fileId);
+    doc.folders = [...folders];
+    this.changed();
+  }
+
+  hideFolder(folderId: string, hidden = true): void {
+    const folder = this.folders.get(folderId);
+    if (!folder) throw new MockDocsError(404, `Requested entity was not found: ${folderId}`);
+    folder.hidden = hidden;
+    this.changed();
+  }
+
+  /** Marks a mock folder trashed so managed-folder recovery can be tested. */
+  trashFolder(folderId: string, trashed = true): void {
+    const folder = this.folders.get(folderId);
+    if (!folder) throw new MockDocsError(404, `Requested entity was not found: ${folderId}`);
+    folder.trashed = trashed;
+    this.changed();
+  }
+
+  private managedFolderMeta(folder: MockFolder): DriveFolderMeta {
+    return {
+      id: folder.id,
+      name: folder.name,
+      mimeType: FOLDER_MIME,
+      trashed: folder.trashed === true,
+      parents: folder.parent ? [folder.parent] : [],
+      appProperties: { ...(folder.appProperties ?? {}) },
+    };
+  }
+
+  private folderMeta(folderId: string): DriveFileMeta {
+    const folder = this.folders.get(folderId);
+    if (!folder || folder.hidden) throw new Error("Drive read failed (404)");
+    return { id: folder.id, name: folder.name, mimeType: FOLDER_MIME, trashed: folder.trashed === true };
   }
 
   has(fileId: string): boolean {
@@ -805,16 +885,98 @@ export class MockDocs {
       listDocuments: async (_token, folderIds) => {
         await this.gate();
         return [...this.docs.values()]
-          .filter((d) => !folderIds || d.folders.some((f) => folderIds.includes(f)))
-          .map((d) => ({ id: d.id, name: d.title, modifiedTime: d.modifiedTime }));
+          .filter((d) => !d.trashed && (!folderIds || d.folders.some((f) => folderIds.includes(f))))
+          .map((d) => ({ id: d.id, name: d.title, modifiedTime: d.modifiedTime, ...(d.folders.length ? { parents: [...d.folders] } : {}) }));
       },
       fetchDocument: async (_token, fileId) => {
         await this.gate();
         return render(this.get(fileId));
       },
-      createDocument: async (_token, title) => {
+      createDocument: async (_token, title, folderId) => {
         await this.gate();
-        return this.create(title);
+        if (folderId) this.folderMeta(folderId);
+        return this.create(title, folderId ? { folders: [folderId] } : {});
+      },
+      getDriveFile: async (_token, fileId): Promise<DriveFileMeta> => {
+        await this.gate();
+        if (this.folders.has(fileId) || [...this.folders.values()].some((folder) => folder.id === fileId)) return this.folderMeta(fileId);
+        const sheet = this.sheets.get(fileId);
+        if (sheet) return { id: sheet.id, name: sheet.name, mimeType: "application/vnd.google-apps.spreadsheet", trashed: sheet.trashed };
+        const doc = this.docs.get(fileId);
+        if (!doc) throw new Error("Drive read failed (404)");
+        return { id: doc.id, name: doc.title, mimeType: "application/vnd.google-apps.document", trashed: doc.trashed === true };
+      },
+      getDriveFolder: async (_token, folderId): Promise<DriveFolderMeta> => {
+        await this.gate();
+        const folder = this.folders.get(folderId);
+        if (!folder || folder.hidden) throw new Error("Drive read failed (404)");
+        return this.managedFolderMeta(folder);
+      },
+      findDriveFoldersByAppProperties: async (_token, props, parentId) => {
+        await this.gate();
+        this.folderMeta(parentId);
+        const entries = Object.entries(props);
+        return [...this.folders.values()]
+          .filter((folder) => folder.parent === parentId && !folder.hidden)
+          .filter((folder) => entries.every(([key, value]) => folder.appProperties?.[key] === value))
+          .map((folder) => this.managedFolderMeta(folder));
+      },
+      createDriveFolder: async (_token, input) => {
+        await this.gate();
+        this.folderMeta(input.parentId);
+        const id = `mockasset${String(++sequence).padStart(6, "0")}`;
+        const folder: MockFolder = {
+          id,
+          name: input.name,
+          parent: input.parentId,
+          trashed: false,
+          appProperties: { ...input.appProperties },
+        };
+        this.folders.set(id, folder);
+        this.changed();
+        return this.managedFolderMeta(folder);
+      },
+      listChildFolders: async (_token, parentId) => {
+        await this.gate();
+        this.folderMeta(parentId);
+        return [...this.folders.values()]
+          .filter((folder) => folder.parent === parentId && !folder.trashed && !folder.hidden)
+          .map((folder) => ({ id: folder.id, name: folder.name }));
+      },
+      listFolderTree: async (_token, rootId) => {
+        await this.gate();
+        const root = this.folderMeta(rootId);
+        if (root.trashed) throw new Error("Drive read failed (404)");
+        const folderIds = [rootId];
+        const folders: Record<string, FolderInfo> = { [rootId]: { name: root.name } };
+        const queue = [rootId];
+        while (queue.length && folderIds.length < FOLDER_TREE_CAP) {
+          const parent = queue.shift()!;
+          for (const child of [...this.folders.values()].filter((folder) => folder.parent === parent && !folder.trashed && !folder.hidden)) {
+            if (folderIds.length >= FOLDER_TREE_CAP) break;
+            if (folders[child.id]) continue;
+            folderIds.push(child.id);
+            folders[child.id] = { name: child.name, parent };
+            queue.push(child.id);
+          }
+        }
+        return { folderIds, folders };
+      },
+      folderNames: async (_token, folderIds) => {
+        await this.gate();
+        const found: Record<string, FolderInfo> = {};
+        for (const id of folderIds.slice(0, 25)) {
+          const folder = this.folders.get(id);
+          if (folder && !folder.hidden && !folder.trashed) found[id] = { name: folder.name, ...(folder.parent ? { parent: folder.parent } : {}) };
+        }
+        return found;
+      },
+      moveFile: async (_token, fileId, toFolderId) => {
+        await this.gate();
+        this.folderMeta(toFolderId);
+        const doc = this.get(fileId);
+        doc.folders = [toFolderId];
+        this.changed();
       },
       batchUpdate: async (_token, fileId, requests) => {
         await this.gate();
@@ -854,12 +1016,98 @@ export class MockDocs {
       },
       parentsOf: async (_token, fileId) => {
         await this.gate();
+        const sheet = this.sheets.get(fileId);
+        if (sheet) return sheet.trashed ? [] : [sheet.parent];
+        const folder = this.folders.get(fileId);
+        if (folder) return folder.parent ? [folder.parent] : [];
         return [...this.get(fileId).folders];
       },
       driveMeta: async (_token, fileId): Promise<DriveMeta> => {
         await this.gate();
+        const sheet = this.sheets.get(fileId);
+        if (sheet) return { modifiedTime: sheet.modifiedTime, lastModifiedBy: { name: this.user.name, email: this.user.email } };
         const doc = this.get(fileId);
         return { modifiedTime: doc.modifiedTime, lastModifiedBy: { name: doc.modifiedBy.name, email: doc.modifiedBy.email } };
+      },
+      createSpreadsheet: async (_token, input) => {
+        await this.gate();
+        this.folderMeta(input.parentId);
+        const id = `mocksheet${String(++sequence).padStart(6, "0")}`;
+        this.sheets.set(id, {
+          id,
+          name: input.name,
+          parent: input.parentId,
+          trashed: false,
+          modifiedTime: this.now().toISOString(),
+          appProperties: { ...input.appProperties },
+          tabName: "Sheet1",
+          values: [],
+          hiddenRows: [],
+          hiddenCols: [],
+        });
+        this.changed();
+        return { id };
+      },
+      copySpreadsheet: async (_token, fileId, input) => {
+        await this.gate();
+        const source = this.sheets.get(fileId);
+        if (!source || source.trashed) throw new Error("Drive write failed (404)");
+        this.folderMeta(input.parentId);
+        const id = `mocksheet${String(++sequence).padStart(6, "0")}`;
+        this.sheets.set(id, {
+          ...structuredClone(source),
+          id,
+          name: input.name,
+          parent: input.parentId,
+          trashed: false,
+          modifiedTime: this.now().toISOString(),
+          appProperties: { ...input.appProperties },
+        });
+        this.changed();
+        return { id };
+      },
+      trashSpreadsheet: async (_token, fileId) => {
+        await this.gate();
+        const sheet = this.sheets.get(fileId);
+        if (sheet) {
+          sheet.trashed = true;
+          this.changed();
+        }
+      },
+      getSpreadsheet: async (_token, fileId): Promise<SpreadsheetMeta> => {
+        await this.gate();
+        const sheet = this.sheets.get(fileId);
+        if (!sheet || sheet.trashed) throw new Error("Sheets read failed (404)");
+        return {
+          spreadsheetId: sheet.id,
+          tabs: [{ sheetId: 0, title: sheet.tabName, hidden: false, hiddenRows: [...sheet.hiddenRows], hiddenCols: [...sheet.hiddenCols] }],
+        };
+      },
+      getSheetValues: async (_token, fileId) => {
+        await this.gate();
+        const sheet = this.sheets.get(fileId);
+        if (!sheet || sheet.trashed) throw new Error("Sheets read failed (404)");
+        return sheet.values.map((row) => [...row]);
+      },
+      batchGetSheetValues: async (_token, requests) => {
+        await this.gate();
+        return requests.map((request) => {
+          const sheet = this.sheets.get(request.fileId);
+          if (!sheet || sheet.trashed) throw new Error("Sheets read failed (404)");
+          return sheet.values.map((row) => [...row]);
+        });
+      },
+      updateSheetValues: async (_token, fileId, range, values) => {
+        await this.gate();
+        void range;
+        const sheet = this.sheets.get(fileId);
+        if (!sheet || sheet.trashed) throw new Error("Sheets write failed (404)");
+        sheet.values = values.map((row) => row.map((cell) => String(cell)));
+        sheet.modifiedTime = this.now().toISOString();
+        this.changed();
+      },
+      batchUpdateSpreadsheet: async () => {
+        await this.gate();
       },
     };
   }

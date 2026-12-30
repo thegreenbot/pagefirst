@@ -11,17 +11,21 @@ import { EditorChip } from "@/components/editor/editor-chip";
 import { EditorMenu } from "@/components/editor/editor-menu";
 import { ReorderSheet } from "@/components/editor/reorder-sheet";
 import { resolveLinkTarget } from "@/lib/editor/link-target";
-import { duplicateNode, moveTarget, nodeLabel, nodeSnippet } from "@/lib/editor/reorder";
+import { duplicateNode, nodeLabel, nodeSnippet } from "@/lib/editor/reorder";
+import { resolveDropTarget, siblingMoveIndex, type DropTarget } from "@/lib/editor/drop-target";
+import { locateNode } from "@/lib/page/cell";
 import { InsertionLayer, type InsertKind } from "@/components/editor/insertion-layer";
 import { ImageControls, pickImageFile, uploadWorkspaceImage } from "@/components/editor/image-controls";
+import { DataTablePanel } from "@/components/editor/data-table-panel";
 import { PreviewFrame } from "@/components/editor/preview-frame";
 import { DEVICE_WIDTH, SiteBar, type Device, type EditorMode } from "@/components/editor/site-bar";
 import { PagesTree } from "@/components/site/pages-tree";
-import { useCompactChrome } from "@/components/editor/use-viewport";
+import { useCoarsePointer, useCompactChrome } from "@/components/editor/use-viewport";
 import { useDevThemeLive } from "@/components/dev-theme-live";
 import { sameMarks } from "@/lib/page/marks";
 import type { CropRect } from "@/lib/editor/crop";
-import { insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
+import { INSERT_HIT_COARSE, INSERT_HIT_FINE, pickNearSlot } from "@/lib/editor/insertion-hit";
+import { cellInsertionSlots, insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
 import { applyOps } from "@/lib/page/ops";
 import { rebaseOps } from "@/lib/editor/rebase";
 import { STUDIO_IMAGE_ID, STUDIO_IMAGE_SVG } from "@/lib/page/fixture-media";
@@ -32,16 +36,20 @@ import {
   type Cell,
   type Mark,
   type Op,
+  type DataTableView,
   type Page,
   type Prose,
   type ProseTag,
   type Section,
 } from "@/lib/page/types";
+import { pageTitle } from "@/lib/page/types";
 import { renderPage } from "@/lib/theme/engine";
 import { withPresentation } from "@/lib/theme/presentation";
 import { resolveTokens, tokenDefs, tokensCss as compileTokens, type TokenValues } from "@/lib/theme/tokens";
 import type { DevThemeSeed } from "@/lib/dev/theme-types";
 import type { AvailableTheme, PagePresentation, SiteThemeConfig } from "@/lib/site/theme-config";
+import { siteFetch } from "@/lib/site/client";
+import { editorHref } from "@/lib/site/ids";
 import type { ThemePackage } from "@/lib/theme/package";
 
 const buttonClass =
@@ -216,6 +224,10 @@ function cardsBlock(): Block {
   };
 }
 
+function dataTableBlock(id = createId("block")): Block {
+  return { kind: "block", id, name: "data-table", options: [], rows: [] };
+}
+
 function findSection(page: Page, sectionId: string): Section | undefined {
   return page.sections.find((section) => section.id === sectionId);
 }
@@ -245,12 +257,16 @@ export function PageEditor({
   initial,
   sample,
   sitePages,
+  siteId,
+  siteName,
   theme,
   nonce,
   siteConfig,
   presentation: initialPresentation,
   themes = [],
   drift = null,
+  dataTablesAllowed = true,
+  changedInSheet = false,
   devMock = false,
   devSnapshot = null,
   navigation,
@@ -263,6 +279,10 @@ export function PageEditor({
   sample: boolean;
   /** Other pages in this site, shown in the header switcher when `?site=1`. */
   sitePages?: { fileId: string; title: string; path: string }[];
+  /** Site whose pages the switcher lists (#439). */
+  siteId?: string;
+  /** Active site name shown in the editor bar so publish cannot be ambiguous (#440). */
+  siteName?: string;
   theme: ThemePackage;
   nonce: string;
   /** Null when there is no stored site (sample mode or no database). */
@@ -272,6 +292,8 @@ export function PageEditor({
   themes?: AvailableTheme[];
   /** Set when the Doc changed outside Pagefirst since the last save or publish (#31). */
   drift?: { modifiedBy?: string | null; modifiedTime?: string | null } | null;
+  dataTablesAllowed?: boolean;
+  changedInSheet?: boolean;
   /** Live disk themes (#266). Ignored unless dev-mock is on. */
   devMock?: boolean;
   devSnapshot?: DevThemeSeed | null;
@@ -313,6 +335,7 @@ export function PageEditor({
   const [usage, setUsage] = useState<PublishUsage | null>(null);
   const [publicCopy, setPublicCopy] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [tableError, setTableError] = useState<{ slot: InsertionSlot; message: string } | null>(null);
   const [focusToken, setFocusToken] = useState(0);
   const [rects, setRects] = useState<NodeRect[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -367,24 +390,34 @@ export function PageEditor({
   const inlineError = fatalError || (devMock ? rendered.error || null : null);
   const themeSignal = sandbox ? sandboxTheme.manifest.name : devMock && liveTheme ? `${liveTheme.revision}:${inlineError ?? ""}:${themeNote ?? ""}` : undefined;
   const located = locate(draft, selectedId);
-  const slots = useMemo(() => insertionSlots(draft.sections, rects), [draft.sections, rects]);
+  const sectionSlots = useMemo(() => insertionSlots(draft.sections, rects), [draft.sections, rects]);
   const topNode = located ? (located.block ?? located.prose ?? null) : null;
+  const columnsId = topNode?.kind === "block" && topNode.name === "columns" ? topNode.id : null;
+  const cellSlots = cellInsertionSlots(draft.sections, rects, columnsId);
+  const slots = [...sectionSlots, ...cellSlots];
   const topRect = topNode ? rects.find((rect) => rect.id === topNode.id) : undefined;
   const topSection = located?.section;
   const topIndex = topNode && topSection ? topSection.children.findIndex((child) => child.id === topNode.id) : -1;
+  const innerProse = located?.block && located.prose ? located.prose : null;
+  const actionNode = innerProse ?? topNode;
+  const actionRect = actionNode ? rects.find((rect) => rect.id === actionNode.id) : undefined;
+  const innerPlace = innerProse ? locateNode(draft, innerProse.id) : null;
   const styleTag =
     located?.prose && styleTags.includes(located.prose.tag) ? located.prose.tag : null;
   const needsDeepSettings = Boolean(located?.prose && (located.prose.tag === "ul" || located.prose.tag === "ol"));
   const imageNode = located?.prose?.tag === "img" ? located.prose : null;
   const imageRect = imageNode ? rects.find((rect) => rect.id === imageNode.id) : undefined;
   const compactChrome = useCompactChrome();
+  const coarsePointer = useCoarsePointer();
+  const coarsePointerRef = useRef(coarsePointer);
+  coarsePointerRef.current = coarsePointer;
 
   useEffect(() => {
     if (needsDeepSettings) setSettingsOpen(true);
   }, [needsDeepSettings, selectedId]);
   // Where the Editor chip's Insert block goes: after the selected block, else the end of the page.
   const chipSlot =
-    (topNode && topSection ? slots.find((slot) => slot.sectionId === topSection.id && slot.index === topIndex + 1) : undefined) ?? slots[slots.length - 1] ?? null;
+    (topNode && topSection ? sectionSlots.find((slot) => slot.sectionId === topSection.id && slot.index === topIndex + 1) : undefined) ?? sectionSlots[sectionSlots.length - 1] ?? null;
   const history = useRef({ undo: () => {}, redo: () => {} });
   history.current = { undo, redo };
   useEffect(() => {
@@ -404,13 +437,8 @@ export function PageEditor({
   slotsRef.current = slots;
   const [nearKey, setNearKey] = useState<string | null>(null);
   function onPreviewPointer(y: number | null) {
-    let best: InsertionSlot | null = null;
-    if (y !== null) {
-      for (const slot of slotsRef.current) {
-        if (Math.abs(slot.y - y) <= 16 && (!best || Math.abs(slot.y - y) < Math.abs(best.y - y))) best = slot;
-      }
-    }
-    setNearKey(best?.key ?? null);
+    const hit = coarsePointerRef.current ? INSERT_HIT_COARSE : INSERT_HIT_FINE;
+    setNearKey((current) => pickNearSlot(slotsRef.current, y, current, hit));
   }
 
   function edit(op: Op, merge = false): boolean {
@@ -428,13 +456,28 @@ export function PageEditor({
   }
 
   /** Inserts at a boundary and moves the caret to the first thing the author can type in. */
+  function insertProseAt(slot: InsertionSlot, node: Prose): boolean {
+    if (slot.cell) {
+      return edit({
+        op: "insertCellProse",
+        blockId: slot.cell.blockId,
+        row: slot.cell.row,
+        col: slot.cell.col,
+        index: slot.index,
+        node,
+      });
+    }
+    return edit({ op: "insertProse", sectionId: slot.sectionId, index: slot.index, node });
+  }
+
   function insertAt(slot: InsertionSlot, kind: InsertKind) {
     if (!findSection(modelRef.current.draft, slot.sectionId)) return;
+    if (slot.cell && (kind === "hero" || kind === "columns" || kind === "cards" || kind === "data-table")) return;
     if (kind === "image") {
       const place = (driveFileId: string, alt: string) => {
         if (!findSection(modelRef.current.draft, slot.sectionId)) return;
         const node: Prose = { kind: "prose", id: createId("p"), tag: "img", image: { driveFileId, alt } };
-        if (edit({ op: "insertProse", sectionId: slot.sectionId, index: slot.index, node })) setSelectedId(node.id);
+        if (insertProseAt(slot, node)) setSelectedId(node.id);
       };
       if (sandbox) {
         place(STUDIO_IMAGE_ID, "Studio");
@@ -453,18 +496,61 @@ export function PageEditor({
       });
       return;
     }
-    if (kind === "text") {
-      const node = paragraphNode();
-      if (edit({ op: "insertProse", sectionId: slot.sectionId, index: slot.index, node })) {
+    if (kind === "text" || kind === "heading" || kind === "list") {
+      const node: Prose =
+        kind === "heading"
+          ? { kind: "prose", id: createId("p"), tag: "h2", text: "" }
+          : kind === "list"
+            ? { kind: "prose", id: createId("p"), tag: "ul", items: [""] }
+            : paragraphNode();
+      if (insertProseAt(slot, node)) {
         setSelectedId(node.id);
         setFocusToken((token) => token + 1);
       }
+      return;
+    }
+    if (kind === "data-table") {
+      void insertDataTable(slot);
       return;
     }
     const block = kind === "hero" ? heroBlock() : kind === "columns" ? columnsBlock() : cardsBlock();
     if (edit({ op: "insertBlock", sectionId: slot.sectionId, index: slot.index, block })) {
       setSelectedId(block.rows[0]?.[0]?.children[0]?.id ?? block.id);
       setFocusToken((token) => token + 1);
+    }
+  }
+
+  async function insertDataTable(slot: InsertionSlot) {
+    if (!dataTablesAllowed) {
+      setStatus("Data tables need a paid plan. Upgrade to create a Sheet.");
+      return;
+    }
+    const block = dataTableBlock();
+    setTableError(null);
+    setStatus("Creating data table…");
+    try {
+      const response = await siteFetch(siteId, `/api/pages/${modelRef.current.draft.fileId}/data-tables`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nodeId: block.id, caption: "Data table", pageTitle: pageTitle(modelRef.current.draft) }),
+      });
+      const data = await readJson(response);
+      if (!response.ok) {
+        const message = errorText(data, response);
+        setTableError({ slot, message });
+        setStatus(message);
+        return;
+      }
+      const table = isRecord(data) && isRecord(data.table) ? (data.table as DataTableView) : undefined;
+      const withGrid = table ? { ...block, dataTable: table } : block;
+      if (edit({ op: "insertBlock", sectionId: slot.sectionId, index: slot.index, block: withGrid })) {
+        setSelectedId(block.id);
+        setStatus("");
+      }
+    } catch (error) {
+      const message = messageOf(error);
+      setTableError({ slot, message });
+      setStatus(message);
     }
   }
 
@@ -499,6 +585,22 @@ export function PageEditor({
     return true;
   }
 
+  function applyDrop(nodeId: string, target: DropTarget) {
+    if (target.kind === "blocked") return;
+    if (target.kind === "cell") {
+      const place = locateNode(modelRef.current.draft, nodeId);
+      if (place.kind === "cell" && place.block.id === target.blockId && place.row === target.row && place.col === target.col && place.index === target.index) {
+        return;
+      }
+      if (!edit({ op: "moveNode", nodeId, toBlockId: target.blockId, row: target.row, col: target.col, index: target.index })) return;
+      setSelectedId(nodeId);
+      setAnnouncement(`Moved ${nodeLabel(locate(modelRef.current.draft, nodeId)?.prose ?? { kind: "prose", id: nodeId, tag: "p" })}. ${target.label}.`);
+      return;
+    }
+    const to = siblingMoveIndex(modelRef.current.draft, nodeId, target.slot);
+    if (to) moveNodeTo(nodeId, to.toSectionId, to.index);
+  }
+
   function moveBlock(sectionId: string, nodeId: string, direction: -1 | 1) {
     const section = findSection(modelRef.current.draft, sectionId);
     if (!section) return;
@@ -508,11 +610,24 @@ export function PageEditor({
     moveNodeTo(nodeId, sectionId, index);
   }
 
+  function moveInner(nodeId: string, direction: -1 | 1) {
+    const place = locateNode(modelRef.current.draft, nodeId);
+    if (place.kind !== "cell") return;
+    const index = place.index + direction;
+    if (index < 0 || index >= place.block.rows[place.row]![place.col]!.children.length) return;
+    if (!edit({ op: "moveNode", nodeId, toBlockId: place.block.id, row: place.row, col: place.col, index })) return;
+    setAnnouncement(`Moved ${nodeLabel(place.node)} to position ${index + 1} of the cell.`);
+  }
+
   function duplicateTopNode(sectionId: string, nodeId: string) {
     const section = findSection(modelRef.current.draft, sectionId);
     const at = section?.children.findIndex((child) => child.id === nodeId) ?? -1;
     const source = section?.children[at];
     if (!section || !source) return;
+    if (source.kind === "block" && source.name === "data-table") {
+      void duplicateDataTable(sectionId, source, at);
+      return;
+    }
     const copy = duplicateNode(source);
     const ok = copy.kind === "block"
       ? edit({ op: "insertBlock", sectionId, index: at + 1, block: copy })
@@ -523,9 +638,42 @@ export function PageEditor({
     }
   }
 
+  async function duplicateDataTable(sectionId: string, source: Block, at: number) {
+    const copy = duplicateNode(source) as Block;
+    try {
+      const response = await siteFetch(siteId, `/api/pages/${modelRef.current.draft.fileId}/data-tables/${source.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "duplicate", newNodeId: copy.id }),
+      });
+      const data = await readJson(response);
+      if (!response.ok) {
+        setStatus(errorText(data, response));
+        return;
+      }
+      const table = isRecord(data) && isRecord(data.table) ? (data.table as DataTableView) : undefined;
+      if (edit({ op: "insertBlock", sectionId, index: at + 1, block: table ? { ...copy, dataTable: table } : copy })) {
+        setSelectedId(copy.id);
+        setAnnouncement("Duplicated Data table.");
+      }
+    } catch (error) {
+      setStatus(messageOf(error));
+    }
+  }
+
   function deleteTopNode(nodeId: string) {
     const node = locate(modelRef.current.draft, nodeId);
     const label = node?.block ? nodeLabel(node.block) : node?.prose ? nodeLabel(node.prose) : "block";
+    if (node?.block?.name === "data-table") {
+      const trashSheet = window.confirm("Unlink this data table? OK keeps the Google Sheet. Cancel leaves the table. Use the next prompt to trash the Sheet.");
+      if (!trashSheet && !window.confirm("Remove the table from the page and keep the Sheet?")) return;
+      const alsoTrash = window.confirm("Also trash the Google Sheet?");
+      void siteFetch(siteId, `/api/pages/${modelRef.current.draft.fileId}/data-tables/${nodeId}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ trashSheet: alsoTrash }),
+      });
+    }
     if (edit({ op: "removeNode", nodeId })) {
       setSelectedId(null);
       setAnnouncement(`Deleted ${label}.`);
@@ -546,7 +694,7 @@ export function PageEditor({
     brandSave.current = setTimeout(() => {
       void (async () => {
         try {
-          const response = await fetch("/api/site/theme", {
+          const response = await siteFetch(siteId, "/api/site/theme", {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(next),
@@ -565,7 +713,7 @@ export function PageEditor({
     setPresentation(next);
     if (sandbox) return;
     try {
-      const response = await fetch(`/api/pages/${modelRef.current.draft.fileId}/presentation`, {
+      const response = await siteFetch(siteId, `/api/pages/${modelRef.current.draft.fileId}/presentation`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(next),
@@ -593,7 +741,7 @@ export function PageEditor({
     committingRef.current = true;
     setCommitting(true);
     try {
-      const response = await fetch(`/api/pages/${current.draft.fileId}/commit`, {
+      const response = await siteFetch(siteId, `/api/pages/${current.draft.fileId}/commit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -655,7 +803,7 @@ export function PageEditor({
     if (sandbox) return;
     const fileId = modelRef.current.draft.fileId;
     try {
-      const response = await fetch(`/api/pages/${fileId}`, { cache: "no-store" });
+      const response = await siteFetch(siteId, `/api/pages/${fileId}`, { cache: "no-store" });
       const data = await readJson(response);
       const page = isRecord(data) ? asPage(data.page) : null;
       if (page) {
@@ -674,7 +822,7 @@ export function PageEditor({
 
   async function loadUsage() {
     try {
-      const response = await fetch("/api/site/usage");
+      const response = await siteFetch(siteId, "/api/site/usage");
       const data = await readJson(response);
       if (response.ok && isRecord(data) && isRecord(data.limits)) setUsage(data as unknown as PublishUsage);
     } catch {
@@ -696,7 +844,7 @@ export function PageEditor({
     publishingRef.current = true;
     setPublishing(true);
     try {
-      const response = await fetch(`/api/pages/${current.draft.fileId}/publish`, {
+      const response = await siteFetch(siteId, `/api/pages/${current.draft.fileId}/publish`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ public: publicCopy }),
@@ -789,7 +937,7 @@ export function PageEditor({
       setStatus(sitePages ? `/${target.path} is not a page in this site yet.` : "Open the site's pages to follow links between them.");
     } else if (target.kind === "page" && target.fileId !== draft.fileId) {
       if (dirty && !window.confirm("Leave this page with uncommitted edits?")) return;
-      router.push(`/edit/${encodeURIComponent(target.fileId)}?site=1`);
+      router.push(editorHref(target.fileId, siteId));
     }
   }
 
@@ -798,7 +946,7 @@ export function PageEditor({
   }
 
   return (
-    <div className="min-h-screen bg-paper text-ink">
+    <div className="min-h-screen bg-paper text-ink" data-site-id={siteId ?? ""} data-site-name={siteName ?? ""}>
       {sandbox ? (
         <AppHeaderView
           navigation={navigation}
@@ -824,7 +972,7 @@ export function PageEditor({
                     {sitePages.map(({ fileId, title }) => fileId === draft.fileId ? (
                       <span key={fileId} aria-current="page" className="break-words rounded-sm bg-paper-2 px-3 py-2 text-sm font-medium">{title}</span>
                     ) : (
-                      <Link key={fileId} href={`/edit/${encodeURIComponent(fileId)}?site=1`} onClick={confirmNavigation} className="break-words rounded-sm px-3 py-2 text-sm hover:bg-paper-2">{title}</Link>
+                      <Link key={fileId} href={editorHref(fileId, siteId)} onClick={confirmNavigation} className="break-words rounded-sm px-3 py-2 text-sm hover:bg-paper-2">{title}</Link>
                     ))}
                   </nav>
                 </details>
@@ -858,6 +1006,7 @@ export function PageEditor({
       ) : (
         <SiteBar
           navigation={navigation}
+          siteName={siteName}
           title={`${sitePages?.find((entry) => entry.fileId === draft.fileId)?.title ?? draft.metadata.title ?? "Untitled"} · ${draft.path === "index" ? "/" : `/${draft.path}`}${sample ? " · Sample" : ""}`}
           pagesOpen={pagesOpen}
           onTogglePages={togglePages}
@@ -895,6 +1044,7 @@ export function PageEditor({
       {!sandbox && reviewing ? (
         <ImportReview
           fileId={draft.fileId}
+          siteId={siteId}
           baseRevisionId={model.savedRevision}
           ops={model.pending}
           onApply={onApplyImport}
@@ -904,7 +1054,7 @@ export function PageEditor({
       <div className="flex">
       {!sandbox && sitePages && pagesOpen ? (
         <aside id="editor-pages-panel" aria-label="Site pages" className="fixed inset-y-0 left-0 top-11 z-20 w-72 max-w-[85vw] overflow-auto border-r border-rule bg-paper p-3 shadow-md lg:sticky lg:top-11 lg:h-[calc(100vh-2.75rem)] lg:shrink-0 lg:shadow-none">
-          <PagesTree current={draft.fileId} />
+          <PagesTree current={draft.fileId} {...(siteId ? { siteId } : {})} />
         </aside>
       ) : null}
       <main className={`min-w-0 flex-1 bg-paper pb-24 ${sandbox ? "mx-auto max-w-6xl px-4 pt-4" : "px-4 pt-14 sm:px-0 sm:pt-0"}`}>
@@ -962,7 +1112,7 @@ export function PageEditor({
                                 initialCrop: info.crop,
                                 isCropped: info.isCropped,
                                 sandboxSignedIn,
-                                loginHref: "/api/auth/google?return=%2Flibrary",
+                                loginHref: "/api/auth/google",
                                 onApplyCrop: (blob: Blob, crop: CropRect) => {
                                   try {
                                     const newId = storeSandboxImage(blob);
@@ -988,24 +1138,52 @@ export function PageEditor({
                       }}
                     />
                   ) : null}
-                  {topNode && topRect && topSection && !(imageNode && compactChrome) ? (
+                  {innerProse && topNode && topRect && topSection && !dragging ? (
                     <BlockActions
                       label={nodeLabel(topNode)}
                       rect={topRect}
-                      slots={slots}
+                      resolveDrop={() => null}
                       canMoveUp={topIndex > 0}
                       canMoveDown={topIndex >= 0 && topIndex < topSection.children.length - 1}
-                      canDrop={(slot) => moveTarget(draft.sections, topNode.id, slot) !== null}
                       onMove={(direction) => moveBlock(topSection.id, topNode.id, direction)}
                       onDuplicate={() => duplicateTopNode(topSection.id, topNode.id)}
                       onDelete={() => deleteTopNode(topNode.id)}
                       onReorder={() => setReordering(true)}
                       onColumnLayout={topNode.kind === "block" && topNode.name === "columns" ? () => setColumnSheet(true) : undefined}
-                      onDrop={(slot) => {
-                        const to = moveTarget(draft.sections, topNode.id, slot);
-                        if (to) moveNodeTo(topNode.id, to.toSectionId, to.index);
-                      }}
+                      onDrop={() => undefined}
                       onDragChange={setDragging}
+                      showGrip={false}
+                    />
+                  ) : null}
+                  {actionNode && actionRect && topSection && !(imageNode && compactChrome) ? (
+                    <BlockActions
+                      label={nodeLabel(actionNode)}
+                      rect={actionRect}
+                      resolveDrop={(x, y) =>
+                        resolveDropTarget({
+                          page: draft,
+                          node: actionNode,
+                          x,
+                          y,
+                          rects,
+                          slots: sectionSlots,
+                          canDropSibling: (slot) => siblingMoveIndex(draft, actionNode.id, slot) !== null,
+                        })
+                      }
+                      canMoveUp={innerPlace?.kind === "cell" ? innerPlace.index > 0 : topIndex > 0}
+                      canMoveDown={
+                        innerPlace?.kind === "cell"
+                          ? innerPlace.index < innerPlace.block.rows[innerPlace.row]![innerPlace.col]!.children.length - 1
+                          : topIndex >= 0 && topIndex < topSection.children.length - 1
+                      }
+                      onMove={(direction) => (innerProse ? moveInner(innerProse.id, direction) : moveBlock(topSection.id, actionNode.id, direction))}
+                      onDuplicate={() => duplicateTopNode(topSection.id, actionNode.id)}
+                      onDelete={() => deleteTopNode(actionNode.id)}
+                      onReorder={() => setReordering(true)}
+                      onColumnLayout={!innerProse && topNode?.kind === "block" && topNode.name === "columns" ? () => setColumnSheet(true) : undefined}
+                      onDrop={(target) => applyDrop(actionNode.id, target)}
+                      onDragChange={setDragging}
+                      showMenu={!innerProse}
                     />
                   ) : null}
                 </>
@@ -1015,6 +1193,52 @@ export function PageEditor({
         </div>
       </main>
       </div>
+      {changedInSheet ? (
+        <p role="status" className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-sm">
+          Sheet changed since last publish
+        </p>
+      ) : null}
+      {tableError ? (
+        <p role="alert" className="border-t border-red-200 bg-red-50 px-4 py-2 text-sm">
+          {tableError.message}{" "}
+          <button type="button" className="underline" onClick={() => void insertDataTable(tableError.slot)}>
+            Retry
+          </button>
+        </p>
+      ) : null}
+      {!dataTablesAllowed ? (
+        <p role="status" className="border-t px-4 py-2 text-sm">
+          Data tables need a paid plan. <Link href="/orgs">Upgrade</Link> to create or edit Sheets.
+        </p>
+      ) : null}
+      {(() => {
+        const selected = selectedId ? locate(draft, selectedId) : null;
+        const active = selected?.block?.name === "data-table" ? selected.block : null;
+        if (!active?.dataTable) return null;
+        return (
+          <DataTablePanel
+            fileId={draft.fileId}
+            nodeId={active.id}
+            table={active.dataTable}
+            allowed={dataTablesAllowed}
+            siteFetchJson={async (path, init) => {
+              const response = await siteFetch(siteId, path, init);
+              return { ok: response.ok, status: response.status, data: await readJson(response) };
+            }}
+            onChange={(table) => {
+              const next = structuredClone(modelRef.current.draft);
+              for (const section of next.sections) {
+                for (const child of section.children) {
+                  if (child.kind === "block" && child.id === active.id) child.dataTable = table;
+                }
+              }
+              const state = { ...modelRef.current, draft: next };
+              modelRef.current = state;
+              setModel(state);
+            }}
+          />
+        );
+      })()}
       {settingsOpen ? (
         <>
           <div
@@ -1079,10 +1303,10 @@ export function PageEditor({
                 </label>
               ) : null}
               {!sandbox && hasSite && themes.length > 1 ? (
-                <ThemePicker current={theme.manifest.name} themes={themes} disabled={dirty} onStatus={setStatus} />
+                <ThemePicker current={theme.manifest.name} themes={themes} disabled={dirty} onStatus={setStatus} siteId={siteId} />
               ) : null}
               {hasSite ? <BrandPanel theme={previewTheme} brand={brand} onChange={changeBrand} /> : null}
-              {!sandbox && hasSite ? <DomainsPanel /> : null}
+              {!sandbox && hasSite ? <DomainsPanel siteId={siteId} /> : null}
               <MetadataEditor metadata={draft.metadata} onEdit={edit} />
             </div>
           </aside>
@@ -1377,12 +1601,12 @@ type ChangeReportView = {
 };
 
 /** Republishes pages one by one, waiting out the publish rate limit. Returns the paths that failed. */
-async function republish(pages: { fileId: string; path: string }[], onStatus: (message: string) => void): Promise<string[]> {
+async function republish(pages: { fileId: string; path: string }[], onStatus: (message: string) => void, siteId?: string): Promise<string[]> {
   const failed: string[] = [];
   for (const [index, page] of pages.entries()) {
     onStatus(`Republishing ${index + 1} of ${pages.length}: ${page.path}`);
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const response = await fetch(`/api/pages/${encodeURIComponent(page.fileId)}/publish`, {
+      const response = await siteFetch(siteId, `/api/pages/${encodeURIComponent(page.fileId)}/publish`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ public: true }),
@@ -1413,11 +1637,13 @@ function ThemePicker({
   themes,
   disabled,
   onStatus,
+  siteId,
 }: {
   current: string;
   themes: AvailableTheme[];
   disabled: boolean;
   onStatus: (message: string) => void;
+  siteId?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ id: string; report: ChangeReportView } | null>(null);
@@ -1426,7 +1652,7 @@ function ThemePicker({
     if (themeName === current) return;
     setBusy(true);
     try {
-      const response = await fetch("/api/site/theme/previews", {
+      const response = await siteFetch(siteId, "/api/site/theme/previews", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ themeName }),
@@ -1444,7 +1670,7 @@ function ThemePicker({
     if (!preview) return;
     setBusy(true);
     try {
-      const response = await fetch(`/api/site/theme/previews/${encodeURIComponent(preview.id)}/${action}`, { method: "POST" });
+      const response = await siteFetch(siteId, `/api/site/theme/previews/${encodeURIComponent(preview.id)}/${action}`, { method: "POST" });
       const body = await readJson(response);
       if (!response.ok) {
         onStatus(errorText(body, response));
@@ -1458,7 +1684,7 @@ function ThemePicker({
         return;
       }
       const pages = (body as { republish: { fileId: string; path: string }[] }).republish;
-      const failed = await republish(pages, onStatus);
+      const failed = await republish(pages, onStatus, siteId);
       if (failed.length) {
         // Keep the message on screen; the editor picks up the new theme on the next load.
         onStatus(`Theme applied. These pages did not republish; publish them again: ${failed.join(", ")}`);

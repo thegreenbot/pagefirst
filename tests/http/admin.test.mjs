@@ -77,7 +77,7 @@ describe("admin shell gate (#386)", () => {
         await app?.stop();
       });
 
-      test("returns 404 on /admin and /admin/themes and hides System admin from /library", async () => {
+      test("returns 404 on /admin and /admin/themes and hides System admin from /", async () => {
         for (const path of ["/admin", "/admin/themes"]) {
           const response = await fetch(`${app.base}${path}`, {
             redirect: "manual",
@@ -86,7 +86,7 @@ describe("admin shell gate (#386)", () => {
           assert.equal(response.status, 404, `${path} should return 404 for non-admins`);
         }
 
-        const library = await fetch(`${app.base}/library`, {
+        const library = await fetch(`${app.base}/`, {
           redirect: "manual",
           headers: { cookie },
         });
@@ -116,7 +116,7 @@ describe("admin shell gate (#386)", () => {
         await app?.stop();
       });
 
-      test("redirects /admin to /admin/themes, renders shell nav on /admin/themes, and links System admin from /library", async () => {
+      test("redirects /admin to /admin/themes, renders shell nav on /admin/themes, and links System admin from /", async () => {
         const index = await fetch(`${app.base}/admin`, {
           redirect: "manual",
           headers: { cookie },
@@ -136,7 +136,7 @@ describe("admin shell gate (#386)", () => {
           assert.ok(themesHtml.includes(`href="${href}"`), `expected shell nav link ${href}`);
         }
 
-        const library = await fetch(`${app.base}/library`, {
+        const library = await fetch(`${app.base}/`, {
           redirect: "manual",
           headers: { cookie },
         });

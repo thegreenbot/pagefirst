@@ -19,6 +19,9 @@ import * as domainsRoute from "@/app/api/v1/site/domains/route";
 import * as domainRoute from "@/app/api/v1/site/domains/[id]/route";
 import * as domainCheckRoute from "@/app/api/v1/site/domains/[id]/check/route";
 import * as republishRoute from "@/app/api/v1/site/republish/route";
+import * as assetFolderRoute from "@/app/api/v1/site/asset-folder/route";
+import * as dataTablesRoute from "@/app/api/v1/pages/[fileId]/data-tables/route";
+import * as dataTableRoute from "@/app/api/v1/pages/[fileId]/data-tables/[nodeId]/route";
 
 /**
  * The MCP tools (#41). Each one calls the same `/api/v1` route handler the REST
@@ -405,6 +408,66 @@ export const TOOLS: readonly Tool[] = [
     requires: ["pages:publish"],
     plan: (a) => ({ handler: domainRoute.DELETE, method: "DELETE", path: `/api/v1/site/domains/${encodeURIComponent(str(a, "id", { max: 64 })!)}`, params: { id: str(a, "id", { max: 64 })! }, idempotencyKey: key(a) }),
     summarize: () => "Domain removed.",
+  },
+  {
+    name: "get_site_asset_folder",
+    title: "Get the site asset folder",
+    description: "The site's managed Google Drive asset folder, without creating one. Folder-scoped credentials must already include the managed folder id.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    requires: ["pages:read"],
+    plan: () => ({ handler: assetFolderRoute.GET, method: "GET", path: "/api/v1/site/asset-folder" }),
+    summarize: (d) => (typeof d.folderId === "string" ? `Asset folder ${d.folderId}.` : "No asset folder yet."),
+  },
+  {
+    name: "ensure_site_asset_folder",
+    title: "Prepare the site asset folder",
+    description: "Creates or reuses the site's managed Drive asset folder inside its bound Drive root. Restricted keys must already list the folder id.",
+    inputSchema: { type: "object", properties: { idempotencyKey }, required: ["idempotencyKey"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    requires: ["pages:commit"],
+    plan: (a) => ({ handler: assetFolderRoute.POST, method: "POST", path: "/api/v1/site/asset-folder", idempotencyKey: key(a) }),
+    summarize: (d) => (typeof d.folderName === "string" ? `Asset folder ${d.folderName}.` : "Asset folder ready."),
+  },
+  {
+    name: "create_data_table",
+    title: "Create a data table",
+    description: "Creates a paid-plan data table backed by a private Google Sheet in the site's managed asset folder. Then commit an insertBlock op named data-table with the same node id.",
+    inputSchema: { type: "object", properties: { fileId, nodeId: { type: "string" }, caption: { type: "string" }, pageTitle: { type: "string" }, idempotencyKey }, required: ["fileId", "nodeId", "idempotencyKey"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    requires: ["pages:commit"],
+    plan: (a) => ({ handler: dataTablesRoute.POST, method: "POST", path: `/api/v1/pages/${encodeURIComponent(str(a, "fileId", { max: 200 })!)}/data-tables`, params: { fileId: str(a, "fileId", { max: 200 })! }, body: { nodeId: str(a, "nodeId", { max: 200 }), caption: str(a, "caption", { max: 80, required: false }), pageTitle: str(a, "pageTitle", { max: 200, required: false }) }, idempotencyKey: key(a) }),
+    summarize: () => "Data table created.",
+  },
+  {
+    name: "get_data_table",
+    title: "Get a data table",
+    description: "Reads a bound data table grid from its linked Sheet, truncated to 50 rows by 12 columns.",
+    inputSchema: { type: "object", properties: { fileId, nodeId: { type: "string" } }, required: ["fileId", "nodeId"], additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    requires: ["pages:read"],
+    plan: (a) => ({ handler: dataTableRoute.GET, method: "GET", path: `/api/v1/pages/${encodeURIComponent(str(a, "fileId", { max: 200 })!)}/data-tables/${encodeURIComponent(str(a, "nodeId", { max: 200 })!)}`, params: { fileId: str(a, "fileId", { max: 200 })!, nodeId: str(a, "nodeId", { max: 200 })! } }),
+    summarize: () => "Data table loaded.",
+  },
+  {
+    name: "write_data_table",
+    title: "Write a data table",
+    description: "Writes the in-app grid through to the linked Sheet with RAW values. Conflicts if the Sheet changed since the last sync unless force is true.",
+    inputSchema: { type: "object", properties: { fileId, nodeId: { type: "string" }, rows: { type: "array" }, headerRow: { type: "boolean" }, force: { type: "boolean" }, idempotencyKey }, required: ["fileId", "nodeId", "rows", "idempotencyKey"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    requires: ["pages:commit"],
+    plan: (a) => ({ handler: dataTableRoute.PUT, method: "PUT", path: `/api/v1/pages/${encodeURIComponent(str(a, "fileId", { max: 200 })!)}/data-tables/${encodeURIComponent(str(a, "nodeId", { max: 200 })!)}`, params: { fileId: str(a, "fileId", { max: 200 })!, nodeId: str(a, "nodeId", { max: 200 })! }, body: { rows: a.rows, headerRow: a.headerRow, force: a.force }, idempotencyKey: key(a) }),
+    summarize: () => "Data table saved.",
+  },
+  {
+    name: "refresh_data_table",
+    title: "Refresh a data table",
+    description: "Pulls the latest FORMATTED_VALUE grid from the linked Sheet.",
+    inputSchema: { type: "object", properties: { fileId, nodeId: { type: "string" }, idempotencyKey }, required: ["fileId", "nodeId", "idempotencyKey"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    requires: ["pages:commit"],
+    plan: (a) => ({ handler: dataTableRoute.POST, method: "POST", path: `/api/v1/pages/${encodeURIComponent(str(a, "fileId", { max: 200 })!)}/data-tables/${encodeURIComponent(str(a, "nodeId", { max: 200 })!)}`, params: { fileId: str(a, "fileId", { max: 200 })!, nodeId: str(a, "nodeId", { max: 200 })! }, body: { action: "refresh" }, idempotencyKey: key(a) }),
+    summarize: () => "Data table refreshed.",
   },
   {
     name: "republish_site",

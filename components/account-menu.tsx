@@ -5,7 +5,6 @@ import { useRef } from "react";
 import type { AppNavigation } from "@/components/app-header-view";
 
 const accountLinks = [
-  { href: "/plan", label: "Plan", route: "plan" },
   { href: "/orgs", label: "Organizations", route: "orgs" },
   { href: "/site/speed", label: "Site speed", route: "speed" },
 ] as const;

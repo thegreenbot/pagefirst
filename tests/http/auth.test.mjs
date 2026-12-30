@@ -46,7 +46,7 @@ describe("Google OAuth routes", () => {
       headers: { cookie: cookieHeader(jar) },
     });
     assert.equal(res.status, 307);
-    assert.equal(new URL(res.headers.get("location")).pathname, "/library");
+    assert.equal(new URL(res.headers.get("location")).pathname, "/");
     assert.equal(new URL(res.headers.get("location")).search, "");
     const set = cookiesFrom(res);
     assert.equal(set.pf_access, "fake-token");
@@ -81,7 +81,7 @@ describe("Google OAuth routes", () => {
   });
 
   test("a create-page form stops working when the author's session ends", async () => {
-    const response = await fetch(`${app.base}/library`, { headers: { cookie: "pf_access=fake-token" } });
+    const response = await fetch(`${app.base}/`, { headers: { cookie: "pf_access=fake-token" } });
     assert.equal(response.status, 200);
     const signedInHtml = await response.text();
     const form = [...signedInHtml.matchAll(/<form\b[^>]*>.*?<\/form>/gs)].find(([markup]) => markup.includes('name="title"'))?.[0];
@@ -91,7 +91,7 @@ describe("Google OAuth routes", () => {
     const body = new FormData();
     body.set(actionField, "");
     body.set("title", "New page");
-    const submitted = await fetch(`${app.base}/library`, {
+    const submitted = await fetch(`${app.base}/`, {
       method: "POST",
       headers: { origin: app.base },
       body,

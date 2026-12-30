@@ -32,12 +32,32 @@ export type Prose = {
   image?: { driveFileId: string; alt: string };
 };
 
+/** Hydrated Sheets grid for a `data-table` block. Never stored in the Doc. */
+export type DataTableView = {
+  caption: string;
+  headerRow: boolean;
+  rows: string[][];
+  truncated: boolean;
+  sourceRows: number;
+  sourceCols: number;
+  truncationMessage?: string | null;
+  sheetFileId?: string;
+  sheetUrl?: string;
+  modifiedTime?: string | null;
+  gridHash?: string;
+  unavailable?: boolean;
+  changedSincePublish?: boolean;
+  editable?: boolean;
+};
+
 export type Block = {
   kind: "block";
   id: string;
   name: string;
   options: string[];
   rows: Cell[][];
+  /** Present after the server hydrates a bound Sheet. Clients must not send this on commit. */
+  dataTable?: DataTableView;
 };
 
 export type Cell = {
@@ -53,11 +73,26 @@ export type Op =
   | { op: "setMetadata"; key: string; value: string }
   | { op: "insertBlock"; sectionId: string; index: number; block: Block }
   | { op: "insertProse"; sectionId: string; index: number; node: Prose }
+  /** Insert a Prose node into a block cell. `row`/`col` are 0-based in `Block.rows`. */
+  | { op: "insertCellProse"; blockId: string; row: number; col: number; index: number; node: Prose }
   /** `id` names the new section so later ops can use it; one is made when it is left out. */
   | { op: "insertSection"; index: number; id?: string }
   | { op: "removeNode"; nodeId: string }
+  /**
+   * Top-level reorder uses `toSectionId`. Reparenting a `Prose` into a block cell
+   * (#433) uses `toBlockId` + `row` + `col`. `index` is counted after the node is
+   * taken out, matching the original `moveNode` contract.
+   */
   | { op: "moveNode"; nodeId: string; toSectionId: string; index: number }
+  | { op: "moveNode"; nodeId: string; toBlockId: string; row: number; col: number; index: number }
   | { op: "setImage"; nodeId: string; driveFileId: string; alt: string };
+
+/** True when a `moveNode` targets a block cell rather than a section. */
+export function isCellMove(
+  op: Extract<Op, { op: "moveNode" }>,
+): op is Extract<Op, { op: "moveNode"; toBlockId: string }> {
+  return "toBlockId" in op && typeof op.toBlockId === "string";
+}
 
 export type DocsRange = { startIndex?: number; endIndex?: number };
 
@@ -149,6 +184,10 @@ export type PagePayload = {
   changedInDoc?: ChangedInDoc;
   /** Suggested edits in the Doc that no one has accepted or rejected (live Docs only). */
   pendingSuggestions?: number;
+  /** Whether this site's plan may create or edit data tables. */
+  dataTablesAllowed?: boolean;
+  /** True when a bound Sheet changed since the last publish. */
+  changedInSheet?: boolean;
 };
 
 export type CommitSuccess = {

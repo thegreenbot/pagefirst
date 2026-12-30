@@ -896,4 +896,71 @@ export const MIGRATIONS: Migration[] = [
        WHERE s.id = b.site_id AND b.event = 'admin.site_block';
     `,
   },
+  {
+    id: 42,
+    name: "per-site Drive root folder",
+    sql: `
+      -- The Google Drive folder a site's pages live in (#439). Null until an
+      -- owner or admin picks one; existing sites keep listing published pages.
+      ALTER TABLE sites
+        ADD COLUMN drive_root_folder_id text,
+        ADD COLUMN drive_root_folder_name text;
+    `,
+  },
+  {
+    id: 43,
+    name: "per-site managed Drive asset folder",
+    sql: `
+      -- Creator-owned Google Drive folder for linked Sheets and future site
+      -- assets (#319). Created on demand inside the site's bound Drive root
+      -- (#439). folder_id follows Drive's folder-id rule.
+      CREATE TABLE site_asset_folders (
+        site_id         text PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,
+        provider        text NOT NULL DEFAULT 'google',
+        folder_id       text NOT NULL CHECK (folder_id ~ '^[\\w-]{10,128}$'),
+        folder_name     text NOT NULL,
+        owner_sub       text NOT NULL,
+        app_properties  jsonb NOT NULL,
+        created_at      timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE UNIQUE INDEX site_asset_folders_folder_id_idx ON site_asset_folders (folder_id);
+    `,
+  },
+  {
+    id: 44,
+    name: "sheets-backed data table bindings",
+    sql: `
+      -- Server-side Sheet bindings and frozen grids (#320). Bindings are never
+      -- trusted from Doc text. Grids are stored by hash so page_snapshots stay small.
+      CREATE TABLE data_table_bindings (
+        site_id                      text NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+        provider                     text NOT NULL DEFAULT 'google',
+        file_id                      text NOT NULL,
+        node_id                      text NOT NULL,
+        sheet_file_id                text NOT NULL CHECK (sheet_file_id ~ '^[\\w-]{10,128}$'),
+        actor_sub                    text NOT NULL,
+        tab_name                     text NOT NULL,
+        a1_range                     text NOT NULL,
+        header_row                   boolean NOT NULL DEFAULT true,
+        last_synced_modified_time    timestamptz,
+        last_synced_grid_hash        text,
+        last_published_grid_hash     text,
+        last_published_modified_time timestamptz,
+        editor_dirty                 boolean NOT NULL DEFAULT false,
+        status                       text NOT NULL DEFAULT 'ok' CHECK (status IN ('ok', 'unavailable', 'unlinked')),
+        caption                      text NOT NULL DEFAULT 'Data table',
+        created_at                   timestamptz NOT NULL DEFAULT now(),
+        updated_at                   timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (provider, file_id, node_id)
+      );
+      CREATE INDEX data_table_bindings_sheet_idx ON data_table_bindings (sheet_file_id);
+      CREATE INDEX data_table_bindings_file_idx ON data_table_bindings (file_id);
+
+      CREATE TABLE data_table_grids (
+        grid_hash  text PRIMARY KEY,
+        grid       jsonb NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+    `,
+  },
 ];

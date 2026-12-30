@@ -6,7 +6,18 @@ import { mockMediaBase, withSimulatedTempShare } from "@/lib/dev/media";
 import { databaseConfigured } from "@/lib/db/client";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { planAdopt } from "@/lib/google/adopt";
-import { batchUpdate, createDocument, driveMeta, fetchDocument, listDocuments, folderNames, moveFile, parentsOf, type DriveMeta, type FolderInfo } from "@/lib/google/docs";
+import { batchUpdate, createDocument, createDriveFolder, driveMeta, fetchDocument, findDriveFoldersByAppProperties, getDriveFile, getDriveFolder, listChildFolders, listDocuments, listFolderTree, folderNames, moveFile, parentsOf, type DriveFileMeta, type DriveFolderMeta, type DriveMeta, type FolderInfo } from "@/lib/google/docs";
+import {
+  batchGetSheetValues,
+  batchUpdateSpreadsheet,
+  copySpreadsheet,
+  createSpreadsheet,
+  getSheetValues,
+  getSpreadsheet,
+  trashSpreadsheet,
+  updateSheetValues,
+  type SpreadsheetMeta,
+} from "@/lib/google/sheets";
 import { contentUriFor, fetchInlineImageBytes } from "@/lib/google/inline-images";
 import { commitOpsLive } from "@/lib/google/live";
 import { countSuggestions } from "@/lib/google/suggestions";
@@ -22,12 +33,29 @@ export type GoogleClient = {
   folderNames?(token: string, folderIds: readonly string[]): Promise<Record<string, FolderInfo>>;
   parentsOf?(token: string, fileId: string): Promise<string[]>;
   driveMeta?(token: string, fileId: string): Promise<DriveMeta>;
+  getDriveFile?(token: string, fileId: string): Promise<DriveFileMeta>;
+  getDriveFolder?(token: string, folderId: string): Promise<DriveFolderMeta>;
+  findDriveFoldersByAppProperties?(token: string, props: Record<string, string>, parentId: string): Promise<DriveFolderMeta[]>;
+  createDriveFolder?(token: string, input: { name: string; parentId: string; appProperties: Record<string, string> }): Promise<DriveFolderMeta>;
+  listChildFolders?(token: string, parentId: string): Promise<{ id: string; name: string }[]>;
+  listFolderTree?(token: string, rootId: string): Promise<{ folderIds: string[]; folders: Record<string, FolderInfo> }>;
   fetchDocument(token: string, fileId: string): Promise<DocsDocument>;
-  createDocument(token: string, title: string): Promise<DocsDocument>;
+  createDocument(token: string, title: string, folderId?: string): Promise<DocsDocument>;
   batchUpdate(token: string, fileId: string, requests: object[]): Promise<unknown>;
+  createSpreadsheet?(token: string, input: { name: string; parentId: string; appProperties: Record<string, string> }): Promise<{ id: string }>;
+  copySpreadsheet?(token: string, fileId: string, input: { name: string; parentId: string; appProperties: Record<string, string> }): Promise<{ id: string }>;
+  trashSpreadsheet?(token: string, fileId: string): Promise<void>;
+  getSpreadsheet?(token: string, fileId: string): Promise<SpreadsheetMeta>;
+  getSheetValues?(token: string, fileId: string, range: string): Promise<string[][]>;
+  batchGetSheetValues?(token: string, requests: { fileId: string; range: string }[]): Promise<string[][][]>;
+  updateSheetValues?(token: string, fileId: string, range: string, values: string[][]): Promise<void>;
+  batchUpdateSpreadsheet?(token: string, fileId: string, requests: object[]): Promise<void>;
 };
 
-export const googleTransport: GoogleClient = { listDocuments, fetchDocument, createDocument, batchUpdate, parentsOf, driveMeta, folderNames, moveFile };
+export const googleTransport: GoogleClient = {
+  listDocuments, fetchDocument, createDocument, batchUpdate, parentsOf, driveMeta, folderNames, moveFile, getDriveFile, getDriveFolder, findDriveFoldersByAppProperties, createDriveFolder, listChildFolders, listFolderTree,
+  createSpreadsheet, copySpreadsheet, trashSpreadsheet, getSpreadsheet, getSheetValues, batchGetSheetValues, updateSheetValues, batchUpdateSpreadsheet,
+};
 
 function parse(doc: DocsDocument) {
   return parseDocument(doc, slugify(doc.title ?? ""));
@@ -74,8 +102,8 @@ export function googleContentProvider(google: GoogleClient): ContentProvider {
       return { page: parse(doc), pendingSuggestions: countSuggestions(doc), readMedia: googleMediaReader(token, async () => doc) };
     },
     readMedia: (token, fileId) => googleMediaReader(token, () => google.fetchDocument(token, fileId)),
-    async createPage(token, title) {
-      const doc = await google.createDocument(token, title);
+    async createPage(token, title, folderId) {
+      const doc = await google.createDocument(token, title, folderId);
       return parseDocument(doc, slugify(doc.title || title));
     },
     async commitOps(token, fileId, baseRevisionId, ops, request) {

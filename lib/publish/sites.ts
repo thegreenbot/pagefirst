@@ -31,6 +31,15 @@ function newLabel(): string {
   return label;
 }
 
+/** Active custom domains for a site, oldest verified first (matching canonical selection). */
+async function activeCustomHostnames(siteId: string): Promise<string[]> {
+  const rows = await query<{ hostname: string }>(
+    "SELECT hostname FROM site_domains WHERE site_id = $1 AND status = 'active' ORDER BY verified_at, created_at, id",
+    [siteId],
+  );
+  return rows.map((row) => row.hostname);
+}
+
 /** The site's hostname, assigning a random label the first time. */
 export async function siteHostname(siteId: string): Promise<string> {
   const domain = publishDomain();
@@ -50,6 +59,12 @@ export async function siteHostname(siteId: string): Promise<string> {
     }
   }
   throw new Error("Could not assign a site address");
+}
+
+/** The site's preferred public hostname: its canonical active custom domain, or its publish subdomain. */
+export async function publicSiteHostname(siteId: string): Promise<string> {
+  const [primary] = await activeCustomHostnames(siteId);
+  return primary ?? (await siteHostname(siteId));
 }
 
 export type SitePublish = {
@@ -80,6 +95,12 @@ async function recordFile(siteId: string, key: string, sha256: string): Promise<
   );
 }
 
+async function purgePageAcrossHosts(siteId: string, defaultHost: string, pagePath: string, customHosts?: string[]): Promise<void> {
+  const extras = customHosts ?? (await activeCustomHostnames(siteId));
+  const urls = [...new Set([pageUrl(defaultHost, pagePath), ...extras.map((host) => pageUrl(host, pagePath))])];
+  await purgeUrls(urls);
+}
+
 /**
  * Writes one page (and its assets) to the owner's site and returns the page's
  * public URL. Files the site already holds with the same bytes are skipped, so
@@ -97,6 +118,8 @@ export async function publishToOwnSite(
 /** The same, for a site already chosen: the caller's own, or an organization's they may publish to (#45). */
 export async function publishToSite(siteId: string, pagePath: string, page: SitePublish): Promise<{ siteId: string; url: string; uploaded: number }> {
   const hostname = await siteHostname(siteId);
+  const customHosts = await activeCustomHostnames(siteId);
+  const primaryHost = customHosts[0] ?? hostname;
   const known = await knownFiles(siteId);
   let uploaded = 0;
   const put = async (key: string, sha256: string, write: () => Promise<unknown>) => {
@@ -111,9 +134,9 @@ export async function publishToSite(siteId: string, pagePath: string, page: Site
   }
   const link = (page.preloads ?? []).join(", ");
   await put(siteObjectKey(siteId, pagePath), digest(page.html, page.csp, link), () => putSitePage(siteId, pagePath, page.html, page.csp, link));
-  // A republished page replaces what the edge cache holds for it.
-  if (uploaded > 0) await purgeUrls([pageUrl(hostname, pagePath)]);
-  return { siteId, url: pageUrl(hostname, pagePath), uploaded };
+  // A republished page replaces what the edge cache holds for it on every active host.
+  if (uploaded > 0) await purgePageAcrossHosts(siteId, hostname, pagePath, customHosts);
+  return { siteId, url: pageUrl(primaryHost, pagePath), uploaded };
 }
 
 async function forgetPageFile(siteId: string, path: string): Promise<void> {
@@ -127,7 +150,7 @@ export async function unpublishFromSite(siteId: string, fileId: string, provider
   if (!row) return false;
   await forgetPageFile(siteId, row.path);
   await query("DELETE FROM site_pages WHERE site_id = $1 AND file_id = $2 AND provider = $3", [siteId, fileId, provider]);
-  await purgeUrls([pageUrl(await siteHostname(siteId), row.path)]);
+  await purgePageAcrossHosts(siteId, await siteHostname(siteId), row.path);
   return true;
 }
 
@@ -138,5 +161,5 @@ export async function retireMovedPath(siteId: string, fileId: string, newPath: s
   const [other] = await query("SELECT 1 FROM site_pages WHERE site_id = $1 AND path = $2 AND (file_id <> $3 OR provider <> $4)", [siteId, row.path, fileId, provider]);
   if (other) return;
   await forgetPageFile(siteId, row.path);
-  await purgeUrls([pageUrl(await siteHostname(siteId), row.path)]);
+  await purgePageAcrossHosts(siteId, await siteHostname(siteId), row.path);
 }

@@ -2,8 +2,6 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { closeDatabase, query } from "@/lib/db/client";
 import { resetTestDatabase, testDatabaseUrl } from "@/lib/db/test-db";
-import { bindMarketingSite } from "@/lib/marketing/owner";
-import { MARKETING_SITE_ID } from "@/lib/marketing/site";
 import { dashboardRecentEdits, dashboardSites } from "./data";
 import { defaultDashboardLayout } from "./layout";
 import { readDashboardLayout, saveDashboardLayout } from "./preferences";
@@ -30,7 +28,7 @@ describe("dashboard data", { skip: !url }, () => {
     await resetTestDatabase(url!);
   });
   beforeEach(async () => {
-    await query("TRUNCATE users, organizations, sites, site_pages CASCADE");
+    await query("TRUNCATE users, organizations, sites, site_pages, site_domains CASCADE");
   });
   after(closeDatabase);
 
@@ -55,24 +53,22 @@ describe("dashboard data", { skip: !url }, () => {
     assert.ok((await dashboardSites("owner")).some((s) => s.id === "site-owner"));
   });
 
-  test("bound marketing site appears first with pagefirst.io label, URL, and site settings path", async () => {
+  test("a site with an active custom domain uses its canonical domain as publishedUrl", async () => {
     await seedUser("owner");
     await query("INSERT INTO site_pages (site_id, file_id, path) VALUES ('site-owner', 'fileOwn000001', 'index')");
-    await bindMarketingSite("owner");
+    await query(
+      `INSERT INTO site_domains (site_id, hostname, status, verification_token, provider_ref, verified_at, created_at)
+       VALUES
+         ('site-owner', 'pagefirst.io', 'active', 't1', 'admin:direct', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z'),
+         ('site-owner', 'www.pagefirst.io', 'active', 't2', 'admin:direct', '2026-12-02T00:00:00Z', '2026-12-02T00:00:00Z')`,
+    );
 
-    const beforePages = await dashboardSites("owner");
-    assert.equal(beforePages[0]!.id, MARKETING_SITE_ID);
-    assert.equal(beforePages[0]!.name, "pagefirst.io (marketing)");
-    assert.equal(beforePages[0]!.publishedUrl, "https://pagefirst.io/");
-
-    await query("INSERT INTO site_pages (site_id, file_id, path) VALUES ($1, 'fileMkt000001', 'index')", [MARKETING_SITE_ID]);
-    const afterPages = await dashboardSites("owner");
-    assert.equal(afterPages[0]!.id, MARKETING_SITE_ID);
-    assert.equal(afterPages[0]!.name, "pagefirst.io (marketing)");
-    assert.equal(afterPages[0]!.publishedUrl, "https://pagefirst.io/");
-    assert.deepEqual(afterPages[0]!.pages.map((p) => p.fileId), ["fileMkt000001"]);
-    assert.equal(afterPages[0]!.settingsPath, "/edit/fileMkt000001?settings=site");
-    assert.equal(afterPages[1]!.id, "site-owner");
+    const sites = await dashboardSites("owner");
+    assert.equal(sites[0]!.id, "site-owner");
+    assert.equal(sites[0]!.publishedUrl, "https://pagefirst.io/");
+    assert.deepEqual(sites[0]!.pages.map((p) => p.fileId), ["fileOwn000001"]);
+    assert.equal(sites[0]!.settingsPath, "/edit/fileOwn000001?siteId=site-owner&settings=site");
+    assert.equal(sites[0]!.role, "owner");
   });
 
   test("recent edits are the caller's own, newest first, one row per page", async () => {

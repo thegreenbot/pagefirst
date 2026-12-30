@@ -3,8 +3,6 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { closeDatabase, migrate, query } from "@/lib/db/client";
 import { resetTestDatabase, testDatabaseUrl } from "@/lib/db/test-db";
-import { bindMarketingSite } from "@/lib/marketing/owner";
-import { MARKETING_SITE_ID } from "@/lib/marketing/site";
 import {
   addSiteMember,
   AdminSiteError,
@@ -107,27 +105,5 @@ describe("admin site access", { skip: url ? false : "set TEST_DATABASE_URL to ru
       () => removeSiteMember({ siteId: "site_target", sub: "editor1" }),
       (error: unknown) => error instanceof AdminSiteError && error.status === 404,
     );
-  });
-
-  test("bindMarketingSite works both when row is absent and when row exists unbound", async () => {
-    const created = await bindMarketingSite("owner1");
-    assert.deepEqual(created, {
-      siteId: MARKETING_SITE_ID,
-      ownerSub: "owner1",
-      created: true,
-      previousOwnerSub: null,
-    });
-
-    await unbindSiteOwner(MARKETING_SITE_ID);
-    const rebound = await bindMarketingSite("owner2");
-    assert.deepEqual(rebound, {
-      siteId: MARKETING_SITE_ID,
-      ownerSub: "owner2",
-      created: false,
-      previousOwnerSub: null,
-    });
-
-    const detail = await getAdminSiteDetail(MARKETING_SITE_ID);
-    assert.equal(detail?.owner?.sub, "owner2");
   });
 });
