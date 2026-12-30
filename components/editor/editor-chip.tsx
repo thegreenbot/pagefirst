@@ -186,7 +186,7 @@ export function EditorChip({
   return (
     <>
       {open ? <div aria-hidden className="fixed inset-0 z-30" onClick={() => close(false)} /> : null}
-      <div ref={root} className="fixed z-30" style={style} data-dock={side}>
+      <div ref={root} className={`fixed ${open ? "z-30" : "z-[25]"}`} style={style} data-dock={side}>
         <button
           ref={button}
           type="button"

@@ -101,7 +101,7 @@ export function SiteBar({
         <button type="button" className="min-h-9 shrink-0 rounded-full bg-green px-3 text-sm text-white disabled:opacity-40" disabled={publish.busy} onClick={publish.onPublish}>
           {publish.busy ? "Publishing…" : "Publish"}
         </button>
-        <nav aria-label="App navigation" className="flex shrink-0 items-center text-sm [&_summary]:text-white/80 [&_summary:hover]:text-white">
+        <nav aria-label="App navigation" className="ml-auto flex shrink-0 items-center text-sm [&_summary]:text-white/80 [&_summary:hover]:text-white">
           <Link href="/sandbox" prefetch={false} className={`${ghost} max-sm:hidden`}>Sandbox</Link>
           {navigation.signedIn ? <AccountMenu active={navigation.active} admin={navigation.admin} showLogout={navigation.showLogout} /> : <a href={navigation.loginHref} className={ghost}>Login</a>}
         </nav>

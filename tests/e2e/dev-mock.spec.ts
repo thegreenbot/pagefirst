@@ -169,6 +169,27 @@ test.describe("on a phone", () => {
     await sheet.getByRole("button", { name: "Done" }).tap();
     await expect(sheet).toBeHidden();
   });
+
+  test("account menu stays inside the viewport on a phone", async ({ page }) => {
+    await openSeed(page, "default-about");
+    const nav = page.getByRole("navigation", { name: "App navigation" });
+    const account = nav.getByText("My Account", { exact: true });
+    await account.tap();
+    const organizations = nav.getByRole("link", { name: "Organizations" });
+    await expect(organizations).toBeVisible();
+    const menuBox = await organizations.locator("..").boundingBox();
+    expect(menuBox).not.toBeNull();
+    expect(menuBox!.x).toBeGreaterThanOrEqual(0);
+    expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(390);
+    // The open menu must sit above the closed floating Editor chip so taps reach menu links.
+    const linkBox = await organizations.boundingBox();
+    expect(linkBox).not.toBeNull();
+    const hitHref = await page.evaluate(({ x, y }) => {
+      const target = document.elementFromPoint(x, y)?.closest("a");
+      return target?.getAttribute("href") ?? null;
+    }, { x: linkBox!.x + linkBox!.width / 2, y: linkBox!.y + linkBox!.height / 2 });
+    expect(hitHref).toBe("/orgs");
+  });
 });
 
 test("the editor shares a keyboard-accessible app header on a narrow viewport", async ({ page }) => {
@@ -184,6 +205,10 @@ test("the editor shares a keyboard-accessible app header on a narrow viewport", 
   await account.focus();
   await account.press("Enter");
   await expect(organizations).toBeVisible();
+  const menuBox = await organizations.locator("..").boundingBox();
+  expect(menuBox).not.toBeNull();
+  expect(menuBox!.x).toBeGreaterThanOrEqual(0);
+  expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(320);
   await organizations.focus();
   await organizations.press("Escape");
   await expect(organizations).toBeHidden();
