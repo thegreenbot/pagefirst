@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { cacheControl, candidateKeys, createSiteCache, DEFAULT_SITE_CSP, handleSiteRequest, RECORD_TTL_MS, type R2BucketLike, type R2ObjectBody, type SiteWorkerEnv } from "./site-worker";
+import { cacheControl, candidateKeys, createSiteCache, DEFAULT_SITE_CSP, extractValidatedMetaCsp, handleSiteRequest, RECORD_TTL_MS, type R2BucketLike, type R2ObjectBody, type SiteWorkerEnv } from "./site-worker";
 
 function bucket(files: Record<string, { body: string; type?: string; csp?: string }>): R2BucketLike & { reads: string[] } {
   const reads: string[] = [];
@@ -155,9 +155,35 @@ describe("site worker", () => {
       const { cache } = cached();
       assert.equal(await (await getC(env, cache, "https://www.alice.test-domain.com/about")).text(), "alice about");
       const reads = env.SITES.reads.length;
-      assert.equal(reads, 5, "host, canonical, blocked, throttled, file");
+      assert.equal(reads, 6, "host, canonical, blocked, throttled, file, meta");
       for (let i = 0; i < 5; i++) assert.equal(await (await getC(env, cache, "https://www.alice.test-domain.com/about")).text(), "alice about");
       assert.equal(env.SITES.reads.length, reads);
+    });
+
+    test("HEAD and If-None-Match on a cache miss succeed without throwing and populate the cache", async () => {
+      const env = { SITES: bucket(files) };
+      const { cache } = cached();
+      const head = await getC(env, cache, "https://alice.sites.example/", { method: "HEAD" });
+      assert.equal(head.status, 200);
+      assert.equal(await head.text(), "");
+      assert.equal(head.headers.get("content-security-policy"), "default-src 'none'; frame-ancestors 'none'");
+      assert.equal(head.headers.get("etag"), '"etag-sites/alice/index.html"');
+      assert.equal(head.headers.get("cache-control"), "public, max-age=60");
+      const readsAfterHead = env.SITES.reads.length;
+      const body = await getC(env, cache, "https://alice.sites.example/");
+      assert.equal(body.status, 200);
+      assert.equal(await body.text(), "alice home");
+      assert.equal(env.SITES.reads.length, readsAfterHead, "GET after cache-miss HEAD hits the cache");
+
+      const { cache: freshCache } = cached();
+      const notModified = await getC(env, freshCache, "https://alice.sites.example/", {
+        headers: { "if-none-match": '"etag-sites/alice/index.html"' },
+      });
+      assert.equal(notModified.status, 304);
+      assert.equal(await notModified.text(), "");
+      const readsAfter304 = env.SITES.reads.length;
+      assert.equal(await (await getC(env, freshCache, "https://alice.sites.example/")).text(), "alice home");
+      assert.equal(env.SITES.reads.length, readsAfter304, "GET after cache-miss 304 hits the cache");
     });
 
     test("cached answers keep headers, HEAD and 304 behaviour", async () => {
@@ -170,6 +196,74 @@ describe("site worker", () => {
       assert.equal(head.headers.get("content-security-policy"), "default-src 'none'; frame-ancestors 'none'");
       const again = await getC(env, cache, "https://alice.sites.example/", { headers: { "if-none-match": '"etag-sites/alice/index.html"' } });
       assert.equal(again.status, 304);
+    });
+
+    test("serves CSP and Link from meta/ sidecar and blocks direct /meta/ access", async () => {
+      const sidecarCsp = "default-src 'none'; script-src 'none'; style-src 'sha256-XRHAQCzNv2/Zw/e1mgnOklR7WU/9nqy4jv0kkNG7T2Y='; img-src 'self' https: data:; font-src 'self'; base-uri 'none'; form-action 'none'";
+      const preload = '</assets/pf/502d634cd2c7ffcd.woff2>; rel=preload; as=font; type="font/woff2"; crossorigin';
+      const env = {
+        SITES: bucket({
+          ...files,
+          "sites/alice/styled.html": { body: "<!DOCTYPE html><html><head></head><body>ok</body></html>", type: "text/html; charset=utf-8" },
+          "meta/sites/alice/styled.html": { body: JSON.stringify({ csp: sidecarCsp, link: preload }), type: "application/json; charset=utf-8" },
+        }),
+      };
+      const res = await get(env, "https://alice.sites.example/styled");
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("content-security-policy"), `${sidecarCsp}; frame-ancestors 'none'`);
+      assert.equal(res.headers.get("link"), preload);
+      assert.equal((await get(env, "https://alice.sites.example/meta/sites/alice/styled.html")).status, 404);
+    });
+
+    test("falls back to strictly validated meta CSP and font preloads for legacy HTML objects", async () => {
+      const metaCsp = "default-src 'none'; script-src 'none'; style-src 'sha256-XRHAQCzNv2/Zw/e1mgnOklR7WU/9nqy4jv0kkNG7T2Y=' 'sha256-KeGr9UvYiZ+vEz5ltb+Wn9jOYNlVR5t/Ma0cGyvNtO4='; img-src 'self' https: data:; font-src 'self'; base-uri 'none'; form-action 'none'";
+      const legacyHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${metaCsp}">
+<link rel="preload" href="/assets/pf/502d634cd2c7ffcd.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/pf/502d634cd2c7ffcd.woff2" as="font" type="font/woff2" crossorigin>
+</head>
+<body><main><p>hi</p></main></body>
+</html>`;
+      const env = {
+        SITES: bucket({
+          ...files,
+          "sites/alice/legacy.html": { body: legacyHtml, type: "text/html; charset=utf-8" },
+          "sites/alice/unsafe.html": {
+            body: `<html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"></head><body>bad</body></html>`,
+            type: "text/html; charset=utf-8",
+          },
+        }),
+      };
+      const { cache } = cached();
+      const res = await getC(env, cache, "https://alice.sites.example/legacy");
+      assert.equal(res.status, 200);
+      assert.equal(await res.text(), legacyHtml);
+      assert.equal(res.headers.get("content-security-policy"), `${metaCsp}; frame-ancestors 'none'`);
+      assert.equal(res.headers.get("link"), '</assets/pf/502d634cd2c7ffcd.woff2>; rel=preload; as=font; type="font/woff2"; crossorigin');
+
+      const unsafe = await getC(env, cache, "https://alice.sites.example/unsafe");
+      assert.equal(unsafe.headers.get("content-security-policy"), `${DEFAULT_SITE_CSP}; frame-ancestors 'none'`);
+
+      assert.equal(
+        extractValidatedMetaCsp(`<head><meta content="default-src 'none'; script-src 'none'; style-src *; base-uri 'none'; form-action 'none'" http-equiv="Content-Security-Policy"></head>`),
+        null,
+      );
+      assert.equal(
+        extractValidatedMetaCsp(`<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"></head>`),
+        null,
+      );
+      assert.equal(
+        extractValidatedMetaCsp(`<head><meta http-equiv="Content-Security-Policy" content="script-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'"></head>`),
+        null,
+      );
+      const validWithIslands = "default-src 'none'; script-src 'self' 'sha256-XRHAQCzNv2/Zw/e1mgnOklR7WU/9nqy4jv0kkNG7T2Y='; style-src 'self' 'sha256-KeGr9UvYiZ+vEz5ltb+Wn9jOYNlVR5t/Ma0cGyvNtO4='; img-src 'self' https: data:; connect-src https://beacon.example.com; frame-src https://embed.example.com; font-src 'self'; base-uri 'none'; form-action 'none'";
+      assert.equal(
+        extractValidatedMetaCsp(`<head><meta http-equiv="Content-Security-Policy" content="${validWithIslands}"></head>`),
+        validWithIslands,
+      );
     });
 
     test("a missing path is remembered briefly instead of re-read", async () => {
