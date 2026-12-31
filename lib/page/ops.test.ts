@@ -177,8 +177,32 @@ test("edits tags, images, metadata, options, and lists", () => {
   const normalized = applyOps(page, [{ op: "setMetadata", key: "Title", value: "Renamed" }]);
   assert.equal(normalized.metadata.title, "Renamed");
   assert.equal("Title" in normalized.metadata, false);
+  assert.equal(normalized.path, "renamed");
   const clearedTitle = applyOps(normalized, [{ op: "setMetadata", key: "TITLE", value: "" }]);
   assert.equal("title" in clearedTitle.metadata, false);
+  assert.equal(clearedTitle.path, "about-the-studio");
+
+  const customSlug = applyOps(page, [{ op: "setMetadata", key: "Slug", value: "/Custom-Page/" }]);
+  assert.equal(customSlug.metadata.slug, "/Custom-Page/");
+  assert.equal(customSlug.path, "custom-page");
+  const homeSlug = applyOps(customSlug, [{ op: "setMetadata", key: "slug", value: "/" }]);
+  assert.equal(homeSlug.path, "index");
+  const clearedSlug = applyOps(homeSlug, [{ op: "setMetadata", key: "slug", value: "" }]);
+  assert.equal("slug" in clearedSlug.metadata, false);
+  assert.equal(clearedSlug.path, "about");
+
+  const clearedSlugFallback = applyOps(
+    { ...aboutFixture(), metadata: { slug: "temp" }, sections: [] },
+    [{ op: "setMetadata", key: "slug", value: "" }],
+    { fallbackPath: "drive-file" },
+  );
+  assert.equal(clearedSlugFallback.path, "drive-file");
+
+  const headingOnly = applyOps(
+    { ...page, metadata: {} },
+    [{ op: "replaceText", nodeId: heading.id, text: "New Heading" }],
+  );
+  assert.equal(headingOnly.path, "new-heading");
 
   const listPage: Page = {
     fileId: "f",

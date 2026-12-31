@@ -112,4 +112,54 @@ describe("site-scoped All pages (#439)", { skip: url ? false : "set TEST_DATABAS
     assert.equal(listed.needsPicker, true);
     assert.equal(treeIds(listed.tree).includes("published01"), true);
   });
+
+  test("sitePages reuses snapshot and site_pages paths and surfaces collisions without Docs reads (#450)", async () => {
+    await query("INSERT INTO users (sub) VALUES ('owner-pages')");
+    const siteId = await siteForOwner("owner-pages");
+    await writeRootFolder(siteId, "folderSiteRoot01", "Site root");
+    await query("INSERT INTO site_pages (site_id, file_id, path) VALUES ($1, 'docSnapped01', 'stale-path'), ($1, 'docLiveOnly1', 'about')", [siteId]);
+    await query(
+      "INSERT INTO page_snapshots (file_id, revision_id, source, content_hash, page, provider) VALUES ('docSnapped01', 'r1', 'commit', 'h1', $1, 'google')",
+      [JSON.stringify({ fileId: "docSnapped01", revisionId: "r1", path: "about", metadata: {}, sections: [] })],
+    );
+    globalThis.fetch = async (input) => {
+      const parsed = new URL(String(input));
+      if (parsed.pathname.endsWith("/folderSiteRoot01")) {
+        return json({ id: "folderSiteRoot01", name: "Site root", mimeType: "application/vnd.google-apps.folder", trashed: false });
+      }
+      return json({ files: [] });
+    };
+    let docReads = 0;
+    const adapter = googleContentProvider({
+      listDocuments: async () => [
+        { id: "docSnapped01", name: "Untitled 1", parents: ["folderSiteRoot01"] },
+        { id: "docLiveOnly1", name: "Untitled 2", parents: ["folderSiteRoot01"] },
+        { id: "docDraft0001", name: "Contact", parents: ["folderSiteRoot01"] },
+      ],
+      fetchDocument: async () => {
+        docReads += 1;
+        return {} as never;
+      },
+      createDocument: async () => ({}) as never,
+      batchUpdate: async () => undefined,
+    });
+    const listed = await sitePages(ctx(adapter), siteId);
+    assert.equal(docReads, 0);
+    assert.deepEqual(listed.collisions, [
+      {
+        path: "about",
+        pages: [
+          { fileId: "docSnapped01", title: "Untitled 1" },
+          { fileId: "docLiveOnly1", title: "Untitled 2" },
+        ],
+      },
+    ]);
+    const pages = listed.tree.filter((n) => n.type === "page");
+    assert.equal(pages.find((p) => p.fileId === "docSnapped01")?.path, "about");
+    assert.equal(pages.find((p) => p.fileId === "docSnapped01")?.duplicateSlug, true);
+    assert.equal(pages.find((p) => p.fileId === "docLiveOnly1")?.path, "about");
+    assert.equal(pages.find((p) => p.fileId === "docLiveOnly1")?.duplicateSlug, true);
+    assert.equal(pages.find((p) => p.fileId === "docDraft0001")?.path, "contact");
+    assert.equal(pages.find((p) => p.fileId === "docDraft0001")?.duplicateSlug, undefined);
+  });
 });

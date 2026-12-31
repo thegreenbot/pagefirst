@@ -1,3 +1,4 @@
+import { parseDocument } from "@/lib/page/parse";
 import type { DocsDocument } from "@/lib/page/types";
 import { FOLDER_MIME, FOLDER_TREE_CAP, type DriveFileMeta, type DriveFolderMeta, type DriveMeta, type FolderInfo } from "@/lib/google/docs";
 import type { GoogleClient } from "@/lib/google/content-provider";
@@ -877,6 +878,12 @@ export class MockDocs {
 
   has(fileId: string): boolean {
     return this.docs.has(fileId);
+  }
+
+  /** Resolved URL path for a mock Doc, matching `parseDocument()` without needing a Docs read per row (#450). */
+  resolvedPath(fileId: string): string | null {
+    const doc = this.docs.get(fileId);
+    return doc ? parseDocument(render(doc)).path : null;
   }
 
   /** Remembers the current revision as the last Pagefirst snapshot of this Doc. */

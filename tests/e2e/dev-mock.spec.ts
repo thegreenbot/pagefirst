@@ -324,3 +324,48 @@ test("page metadata edits persist to the Doc on commit and clearing persists acr
   await expect(cleared.getByLabel("title", { exact: true })).toHaveValue("Updated Meta Title");
   await expect(cleared.getByLabel("description", { exact: true })).toHaveValue("");
 });
+
+test("page slug edits persist, support /, warn on duplicates, and clear back to title (#450)", async ({ page }) => {
+  await page.goto("/edit/seed-empty?siteId=site_dev_mock");
+  await expect(page.frameLocator('iframe[title="Page preview"]').locator("[data-pf-id]").first()).toBeVisible();
+  await chipClick(page, "Page settings");
+  const inspector = page.getByRole("dialog", { name: "Inspector" });
+  const slugInput = inspector.getByLabel("slug", { exact: true });
+  await expect(slugInput).toHaveValue("");
+  await expect(inspector.getByText(/Effective URL: \/empty-page/)).toBeVisible();
+
+  await slugInput.fill("custom-slug");
+  await expect(inspector.getByText(/Effective URL: \/custom-slug/)).toBeVisible();
+  await inspector.getByRole("button", { name: "Commit to Doc" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Committed." })).toBeVisible();
+
+  await page.reload();
+  await chipClick(page, "Page settings");
+  const reloaded = page.getByRole("dialog", { name: "Inspector" });
+  await expect(reloaded.getByLabel("slug", { exact: true })).toHaveValue("custom-slug");
+  await expect(reloaded.getByText(/Effective URL: \/custom-slug/)).toBeVisible();
+
+  await reloaded.getByLabel("slug", { exact: true }).fill("/");
+  await expect(reloaded.getByText(/Effective URL: \//)).toBeVisible();
+  await reloaded.getByRole("button", { name: "Commit to Doc" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Committed." })).toBeVisible();
+  await reloaded.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("complementary", { name: "Site pages" }).getByText(/\(home\)/)).toBeVisible();
+
+  await chipClick(page, "Page settings");
+  const collisionDialog = page.getByRole("dialog", { name: "Inspector" });
+  await collisionDialog.getByLabel("slug", { exact: true }).fill("images");
+  await expect(collisionDialog.getByRole("alert").filter({ hasText: "/images" })).toBeVisible();
+
+  await collisionDialog.getByRole("button", { name: "Clear" }).click();
+  await expect(collisionDialog.getByLabel("slug", { exact: true })).toHaveValue("");
+  await expect(collisionDialog.getByText(/Effective URL: \/empty-page/)).toBeVisible();
+  await collisionDialog.getByRole("button", { name: "Commit to Doc" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Committed." })).toBeVisible();
+
+  await page.reload();
+  await chipClick(page, "Page settings");
+  const afterClear = page.getByRole("dialog", { name: "Inspector" });
+  await expect(afterClear.getByLabel("slug", { exact: true })).toHaveValue("");
+  await expect(afterClear.getByText(/Effective URL: \/empty-page/)).toBeVisible();
+});

@@ -85,6 +85,7 @@ describe("lib/onedrive/content-provider", () => {
     const result = await provider.readPage("tok-secret", itemId);
     assert.equal(result.revisionId, '"etag-initial-1"');
     assert.equal(result.title, "Stable <title> & text");
+    assert.equal(result.page.path, "stable-title-text");
     assert.equal(result.pendingSuggestions, 0);
 
     const children = result.page.sections[0].children;
@@ -176,5 +177,23 @@ describe("lib/onedrive/content-provider", () => {
         return true;
       },
     );
+  });
+
+  test("falls back to filename without .docx when a DOCX has no h1 (#450)", async () => {
+    const enc = new TextEncoder();
+    const bytes = buildMinimalDocxZip({
+      "word/document.xml": enc.encode(
+        `<?xml version="1.0" encoding="utf-8"?>` +
+          `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
+          `<w:body><w:sdt><w:sdtPr><w:tag w:val="n_p1"/></w:sdtPr>` +
+          `<w:sdtContent><w:p><w:r><w:t>Body only.</w:t></w:r></w:p></w:sdtContent></w:sdt></w:body></w:document>`,
+      ),
+    });
+    const client = createMockOneDriveClient([
+      { id: "nohead!01", name: "My Notes.docx", bytes, eTag: '"e1"' },
+    ]);
+    const provider = oneDriveContentProvider(client);
+    const result = await provider.readPage("tok", "nohead!01");
+    assert.equal(result.page.path, "my-notes");
   });
 });

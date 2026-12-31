@@ -133,15 +133,22 @@ export const lastPublishedSnapshot = (fileId: string, provider: ProviderId = GOO
 /** The newest commit snapshot. */
 export const lastCommittedSnapshot = (fileId: string, provider: ProviderId = GOOGLE_PROVIDER) => latestSnapshot(fileId, "commit", provider);
 
-/** Newest snapshot per Doc, for a site-level check against Drive modified times (#30). */
-export async function latestSnapshotTimes(fileIds: readonly string[], provider: ProviderId = GOOGLE_PROVIDER): Promise<Map<string, { revisionId: string; docModifiedTime: string | null; createdAt: string }>> {
-  const out = new Map<string, { revisionId: string; docModifiedTime: string | null; createdAt: string }>();
+/** Newest snapshot per Doc, for a site-level check against Drive modified times (#30) and resolved slug reuse (#450). */
+export async function latestSnapshotTimes(fileIds: readonly string[], provider: ProviderId = GOOGLE_PROVIDER): Promise<Map<string, { revisionId: string; docModifiedTime: string | null; createdAt: string; path: string | null }>> {
+  const out = new Map<string, { revisionId: string; docModifiedTime: string | null; createdAt: string; path: string | null }>();
   if (!databaseConfigured() || fileIds.length === 0) return out;
-  const rows = await query<{ file_id: string; revision_id: string; doc_modified_time: Date | null; created_at: Date }>(
-    `SELECT DISTINCT ON (file_id) file_id, revision_id, doc_modified_time, created_at
+  const rows = await query<{ file_id: string; revision_id: string; doc_modified_time: Date | null; created_at: Date; path: string | null }>(
+    `SELECT DISTINCT ON (file_id) file_id, revision_id, doc_modified_time, created_at, page->>'path' AS path
      FROM page_snapshots WHERE file_id = ANY($1) AND provider = $2 ORDER BY file_id, id DESC`,
     [[...fileIds], provider],
   );
-  for (const row of rows) out.set(row.file_id, { revisionId: row.revision_id, docModifiedTime: row.doc_modified_time?.toISOString() ?? null, createdAt: row.created_at.toISOString() });
+  for (const row of rows) {
+    out.set(row.file_id, {
+      revisionId: row.revision_id,
+      docModifiedTime: row.doc_modified_time?.toISOString() ?? null,
+      createdAt: row.created_at.toISOString(),
+      path: row.path?.trim() || null,
+    });
+  }
   return out;
 }

@@ -4,6 +4,7 @@ import { databaseConfigured, query } from "@/lib/db/client";
 import { isReservedPublishLabel } from "@/lib/publish/reserved-hosts";
 import { deleteSitePage, putHost, putSiteAsset, putSitePage, r2Configured, siteObjectKey } from "@/lib/publish/r2";
 import { pageUrl, purgeUrls } from "@/lib/publish/purge";
+import { listMemorySitePages, memorySitePagesEnabled } from "@/lib/site/memory-pages";
 import { siteForOwner } from "@/lib/site/theme-config";
 
 /**
@@ -152,6 +153,25 @@ export async function unpublishFromSite(siteId: string, fileId: string, provider
   await query("DELETE FROM site_pages WHERE site_id = $1 AND file_id = $2 AND provider = $3", [siteId, fileId, provider]);
   await purgePageAcrossHosts(siteId, await siteHostname(siteId), row.path);
   return true;
+}
+
+/** Finds another page already published at `pagePath` within the same site (#450). */
+export async function findPublishedPathConflict(
+  siteId: string,
+  pagePath: string,
+  fileId: string,
+  provider: ProviderId = GOOGLE_PROVIDER,
+): Promise<{ fileId: string; provider: ProviderId } | null> {
+  if (memorySitePagesEnabled()) {
+    const match = listMemorySitePages(siteId, provider).find((row) => row.path === pagePath && row.fileId !== fileId);
+    return match ? { fileId: match.fileId, provider: match.provider } : null;
+  }
+  if (!databaseConfigured()) return null;
+  const [other] = await query<{ file_id: string; provider: ProviderId }>(
+    "SELECT file_id, provider FROM site_pages WHERE site_id = $1 AND path = $2 AND (file_id <> $3 OR provider <> $4) LIMIT 1",
+    [siteId, pagePath, fileId, provider],
+  );
+  return other ? { fileId: other.file_id, provider: other.provider } : null;
 }
 
 /** When a page is republished at a new path, the old file must not stay public. Call before recording the new path. */

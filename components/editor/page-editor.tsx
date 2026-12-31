@@ -28,6 +28,7 @@ import { sameMarks } from "@/lib/page/marks";
 import type { CropRect } from "@/lib/editor/crop";
 import { INSERT_HIT_COARSE, INSERT_HIT_FINE, pickNearSlot } from "@/lib/editor/insertion-hit";
 import { cellInsertionSlots, insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
+import { firstHeadingText, normalizeSlug, slugSegment } from "@/lib/content/slug";
 import { applyOps } from "@/lib/page/ops";
 import { coalescePending } from "@/lib/editor/pending";
 import { rebaseOps } from "@/lib/editor/rebase";
@@ -93,8 +94,8 @@ function createModel(page: Page): EditorState {
   };
 }
 
-function applyEdit(state: EditorState, op: Op, merge = false): EditorState {
-  const draft = applyOps(structuredClone(state.draft), [op]);
+function applyEdit(state: EditorState, op: Op, merge = false, fallbackPath?: string): EditorState {
+  const draft = applyOps(structuredClone(state.draft), [op], fallbackPath !== undefined ? { fallbackPath } : undefined);
   if (!draft?.sections) throw new Error("Edit failed");
   const { pending, merged } = coalescePending(state.pending, op, merge);
   const history = merged ? state.history : [...state.history, { draft: state.draft, pending: state.pending }].slice(-HISTORY_LIMIT);
@@ -354,9 +355,40 @@ export function PageEditor({
   const brandSave = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasSite = sandbox || siteConfig !== null;
 
+  const [knownSitePages, setKnownSitePages] = useState(sitePages);
+  useEffect(() => {
+    setKnownSitePages(sitePages);
+  }, [sitePages]);
+
   modelRef.current = model;
   const dirty = model.pending.length > 0;
   const { draft } = model;
+  const initialHasTitleSlug = Boolean(
+    (initial.metadata.title && slugSegment(initial.metadata.title)) ||
+      (() => {
+        const heading = firstHeadingText(initial.sections);
+        return heading ? slugSegment(heading) : "";
+      })(),
+  );
+  const docFallbackPath = useMemo(() => {
+    if (!initial.metadata.slug && !initialHasTitleSlug) return initial.path;
+    const listedTitle = knownSitePages?.find((entry) => entry.fileId === initial.fileId)?.title;
+    const fromListed = listedTitle ? slugSegment(listedTitle) : "";
+    return fromListed || undefined;
+  }, [initial.metadata.slug, initial.path, initial.fileId, initialHasTitleSlug, knownSitePages]);
+  const docFallbackRef = useRef<string | undefined>(docFallbackPath);
+  docFallbackRef.current = docFallbackPath;
+  const draftHeading = firstHeadingText(draft.sections);
+  const hasTitleSlug = Boolean(
+    (draft.metadata.title && slugSegment(draft.metadata.title)) ||
+      (draftHeading && slugSegment(draftHeading)),
+  );
+  const slugConflict = useMemo(() => {
+    const other = knownSitePages?.find((entry) => entry.fileId !== draft.fileId && entry.path === draft.path);
+    if (!other) return null;
+    const displayPath = draft.path === "index" ? "/" : `/${draft.path}`;
+    return `Another page ("${other.title}") already uses ${displayPath}.`;
+  }, [knownSitePages, draft.fileId, draft.path]);
   const liveTheme = useDevThemeLive(!sandbox && devMock, devSnapshot, theme);
   const previewTheme = sandbox ? sandboxTheme : liveTheme?.theme ?? theme;
   const fatalError = devMock && liveTheme && !liveTheme.theme ? liveTheme.error ?? "Theme failed to load" : null;
@@ -460,7 +492,7 @@ export function PageEditor({
   function edit(op: Op, merge = false): boolean {
     const current = modelRef.current;
     try {
-      const next = applyEdit(current, op, merge);
+      const next = applyEdit(current, op, merge, docFallbackRef.current);
       modelRef.current = next;
       setModel(next);
       setStatus("");
@@ -793,6 +825,7 @@ export function PageEditor({
         setModel(next);
         setConflict(false);
         setStatus("Committed.");
+        window.dispatchEvent(new Event("pagefirst:pages-changed"));
         return;
       }
       if (isRecord(data) && data.ok === false && (data.status === 409 || response.status === 409)) {
@@ -901,6 +934,7 @@ export function PageEditor({
           url: typeof data.url === "string" ? data.url : undefined,
         });
         setStatus(typeof data.warning === "string" ? data.warning : "");
+        window.dispatchEvent(new Event("pagefirst:pages-changed"));
         return;
       }
       setStatus(errorText(data, response));
@@ -1049,7 +1083,7 @@ export function PageEditor({
         <SiteBar
           navigation={navigation}
           siteName={siteName}
-          title={`${sitePages?.find((entry) => entry.fileId === draft.fileId)?.title ?? draft.metadata.title ?? "Untitled"} · ${draft.path === "index" ? "/" : `/${draft.path}`}${sample ? " · Sample" : ""}`}
+          title={`${draft.metadata.title || knownSitePages?.find((entry) => entry.fileId === draft.fileId)?.title || "Untitled"} · ${draft.path === "index" ? "/" : `/${draft.path}`}${sample ? " · Sample" : ""}`}
           pagesOpen={pagesOpen}
           onTogglePages={togglePages}
           showPages={Boolean(sitePages)}
@@ -1096,7 +1130,7 @@ export function PageEditor({
       <div className="flex">
       {!sandbox && sitePages && pagesOpen ? (
         <aside id="editor-pages-panel" aria-label="Site pages" className="fixed inset-y-0 left-0 top-11 z-20 w-72 max-w-[85vw] overflow-auto border-r border-rule bg-paper p-3 shadow-md lg:sticky lg:top-11 lg:h-[calc(100vh-2.75rem)] lg:shrink-0 lg:shadow-none">
-          <PagesTree current={draft.fileId} {...(siteId ? { siteId } : {})} />
+          <PagesTree current={draft.fileId} {...(siteId ? { siteId } : {})} onPagesLoaded={setKnownSitePages} />
         </aside>
       ) : null}
       <main className={`min-w-0 flex-1 bg-paper pb-24 ${sandbox ? "mx-auto max-w-6xl px-4 pt-4" : "px-4 pt-14 sm:px-0 sm:pt-0"}`}>
@@ -1352,6 +1386,9 @@ export function PageEditor({
               {!sandbox && hasSite ? <DomainsPanel siteId={siteId} /> : null}
               <MetadataEditor
                 metadata={draft.metadata}
+                path={draft.path}
+                hasTitleSlug={hasTitleSlug}
+                slugConflict={slugConflict}
                 dirty={dirty}
                 committing={committing}
                 sandbox={sandbox}
@@ -1468,6 +1505,9 @@ function ListEditor({ node, onEdit }: { node: Prose; onEdit: (op: Op) => boolean
 
 function MetadataEditor({
   metadata,
+  path,
+  hasTitleSlug,
+  slugConflict,
   dirty,
   committing,
   sandbox,
@@ -1476,6 +1516,9 @@ function MetadataEditor({
   onCommit,
 }: {
   metadata: Record<string, string>;
+  path: string;
+  hasTitleSlug: boolean;
+  slugConflict: string | null;
   dirty: boolean;
   committing: boolean;
   sandbox: boolean;
@@ -1483,6 +1526,10 @@ function MetadataEditor({
   onEdit: (op: Op, merge?: boolean) => boolean;
   onCommit: () => void;
 }) {
+  const rawSlug = metadata.slug ?? "";
+  const invalidSlug = Boolean(rawSlug.trim() && !normalizeSlug(rawSlug));
+  const displayPath = path === "index" ? "/" : `/${path}`;
+
   return (
     <details open className="mt-6 border border-rule">
       <summary className="cursor-pointer bg-paper-2 px-4 py-3 text-sm text-ink">
@@ -1497,6 +1544,48 @@ function MetadataEditor({
         {(["title", "description"] as const).map((key) => (
           <MetaField key={key} name={key} value={metadata[key] ?? ""} onEdit={onEdit} />
         ))}
+        <div className="grid gap-1.5">
+          <label className="block text-sm text-ink">
+            <span className="text-xs font-medium uppercase tracking-[0.14em] text-ink-soft">slug</span>
+            <input
+              type="text"
+              value={rawSlug}
+              placeholder={path}
+              aria-describedby="page-slug-hint"
+              onChange={(event) => {
+                onEdit({ op: "setMetadata", key: "slug", value: event.target.value }, true);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              className="mt-2 w-full border border-rule bg-paper px-3 py-2 text-ink focus:border-ink focus:outline-none"
+            />
+          </label>
+          <div id="page-slug-hint" className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-soft">
+            <span>
+              Effective URL: <code className="font-mono text-ink">{displayPath}</code>
+              {!rawSlug
+                ? hasTitleSlug
+                  ? " (from title)"
+                  : " (from file name)"
+                : invalidSlug
+                  ? " (invalid slug — using fallback)"
+                  : null}
+            </span>
+            {rawSlug ? (
+              <button
+                type="button"
+                className="underline hover:text-ink"
+                onClick={() => {
+                  onEdit({ op: "setMetadata", key: "slug", value: "" });
+                }}
+              >
+                Clear
+              </button>
+            ) : null}
+          </div>
+          {slugConflict ? <p role="alert" className="text-xs text-red-700">{slugConflict}</p> : null}
+        </div>
         {!sandbox ? (
           <div className="flex flex-wrap items-center gap-3">
             <button

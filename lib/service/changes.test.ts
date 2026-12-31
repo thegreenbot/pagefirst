@@ -104,4 +104,35 @@ describe("changed in Google Doc", { skip: url ? false : "set TEST_DATABASE_URL t
     const result = await getPage(ctx(g), "p2");
     assert.deepEqual(result?.changedInDoc, { baseRevisionId: "rev1", modifiedTime: null, modifiedBy: null });
   });
+
+  test("listPages reuses snapshot paths over fallbackPaths and Drive names with zero Docs reads (#450)", async () => {
+    await recordSnapshot({
+      page: parseDocument(doc("snapped", "rev1"), "from-snapshot"),
+      source: "commit",
+      actorSub: "u1",
+      docModifiedTime: "2026-11-27T10:00:00Z",
+    });
+    const files = [
+      { id: "snapped", name: "Drive Name One", modifiedTime: "2026-11-27T10:00:00Z" },
+      { id: "published-only", name: "Drive Name Two", modifiedTime: "2026-11-27T10:00:00Z" },
+      { id: "fresh", name: "Drive Name Three", modifiedTime: "2026-11-27T10:00:00Z" },
+    ];
+    listCalls = 0;
+    docCalls = 0;
+    const fallbackPaths = new Map([
+      ["snapped", "stale-published"],
+      ["published-only", "from-site-pages"],
+    ]);
+    const { pages } = await listPages(ctx(google(files, {})), { fallbackPaths });
+    assert.equal(listCalls, 1);
+    assert.equal(docCalls, 0);
+    assert.deepEqual(
+      Object.fromEntries(pages.map((p) => [p.fileId, p.path])),
+      {
+        snapped: "from-snapshot",
+        "published-only": "from-site-pages",
+        fresh: "drive-name-three",
+      },
+    );
+  });
 });

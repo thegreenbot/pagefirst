@@ -1,3 +1,4 @@
+import { firstHeadingText, normalizeSlug, resolvePagePath, slugSegment } from "@/lib/content/slug";
 import { createId, isCellMove, nextRevision } from "./types";
 import { normalizeMarks } from "./marks";
 import { canMoveIntoCell, insertProseIntoCell, locateNode, takeNode } from "./cell";
@@ -179,9 +180,26 @@ function applyOp(page: Page, op: Op): void {
   }
 }
 
-export function applyOps(page: Page, ops: Op[]): Page {
+export function applyOps(page: Page, ops: Op[], options?: { fallbackPath?: string }): Page {
+  const prevExplicitSlug = Boolean(page.metadata.slug && normalizeSlug(page.metadata.slug));
+  const prevMetaTitleSlug = Boolean(page.metadata.title && slugSegment(page.metadata.title));
+  const prevHeading = firstHeadingText(page.sections);
+  const prevFromTitle = prevMetaTitleSlug || Boolean(prevHeading && slugSegment(prevHeading));
+
   const next = structuredClone(page);
   for (const op of ops) applyOp(next, op);
+  const fallbackPath =
+    options?.fallbackPath !== undefined
+      ? options.fallbackPath
+      : (prevExplicitSlug && next.metadata.slug !== page.metadata.slug) ||
+          (prevFromTitle && !next.metadata.slug)
+        ? undefined
+        : page.path;
+  next.path = resolvePagePath({
+    metadata: next.metadata,
+    sections: next.sections,
+    fallbackPath,
+  });
   next.revisionId = nextRevision(page.revisionId);
   return next;
 }

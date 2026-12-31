@@ -95,6 +95,7 @@ describe("snapshots", { skip: url ? false : "set TEST_DATABASE_URL to run Postgr
     const times = await latestSnapshotTimes(["doc-a", "doc-b", "doc-c"]);
     assert.equal(times.size, 2);
     assert.equal(times.get("doc-a")?.docModifiedTime, "2026-11-27T10:00:00.000Z");
+    assert.equal(times.get("doc-a")?.path, page("r1").path);
   });
 
   test("a live commit through the service records its snapshot, and survives a Drive failure", async () => {

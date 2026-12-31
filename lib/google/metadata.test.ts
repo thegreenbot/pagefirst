@@ -195,3 +195,41 @@ test("applyMetadataOps handles no-op clears, 1-column refusal, and deleting the 
     { deleteTableRow: { tableCellLocation: { tableStartLocation: { index: 1 }, rowIndex: 1, columnIndex: 0 } } },
   ]);
 });
+
+test("applyMetadataOps creates, updates, and clears slug in the metadata table (#450)", async () => {
+  const { MockDocs } = await import("@/lib/dev/mock-docs");
+  const { parseDocument } = await import("@/lib/page/parse");
+  const mock = new MockDocs();
+  const client = mock.client();
+  mock.load(
+    {
+      documentId: "slug-meta",
+      title: "Untitled Document",
+      body: {
+        content: [
+          { startIndex: 0, endIndex: 1 },
+          para(1, "Welcome", { paragraphStyle: { namedStyleType: "HEADING_1" } }),
+        ],
+      },
+    },
+    { id: "slug-meta" },
+  );
+
+  let doc = await client.fetchDocument("t", "slug-meta");
+  assert.equal(parseDocument(doc).path, "welcome");
+
+  await applyMetadataOps(client, "t", "slug-meta", doc, [{ op: "setMetadata", key: "slug", value: "about" }]);
+  doc = await client.fetchDocument("t", "slug-meta");
+  assert.equal(parseDocument(doc).metadata.slug, "about");
+  assert.equal(parseDocument(doc).path, "about");
+
+  await applyMetadataOps(client, "t", "slug-meta", doc, [{ op: "setMetadata", key: "Slug", value: "/" }]);
+  doc = await client.fetchDocument("t", "slug-meta");
+  assert.equal(parseDocument(doc).metadata.slug, "/");
+  assert.equal(parseDocument(doc).path, "index");
+
+  await applyMetadataOps(client, "t", "slug-meta", doc, [{ op: "setMetadata", key: "slug", value: "" }]);
+  doc = await client.fetchDocument("t", "slug-meta");
+  assert.equal("slug" in parseDocument(doc).metadata, false);
+  assert.equal(parseDocument(doc).path, "welcome");
+});

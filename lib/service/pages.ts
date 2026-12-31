@@ -82,13 +82,26 @@ export async function requireFolder(ctx: ServiceContext, fileId: string): Promis
   }
 }
 
-function annotateMockChanged(pages: PageSummary[]): PageSummary[] {
-  if (!devMockEnabled()) return pages;
+function annotateMockChanged(pages: PageSummary[], fallbackPaths?: ReadonlyMap<string, string>): PageSummary[] {
+  if (!devMockEnabled()) {
+    if (!fallbackPaths?.size) return pages;
+    return pages.map((page) => {
+      const path = fallbackPaths.get(page.fileId) ?? page.path;
+      return path === page.path ? page : { ...page, path };
+    });
+  }
   const mock = devMockDocs();
-  return pages.map((page) => (mock.driftOf(page.fileId) ? { ...page, changed: true } : page));
+  return pages.map((page) => {
+    const path = mock.resolvedPath(page.fileId) ?? fallbackPaths?.get(page.fileId) ?? page.path;
+    const changed = mock.driftOf(page.fileId) ? true : undefined;
+    return { ...page, path, ...(changed ? { changed } : {}) };
+  });
 }
 
-export async function listPages(ctx: ServiceContext, options: { changed?: boolean } = {}): Promise<Library> {
+export async function listPages(
+  ctx: ServiceContext,
+  options: { changed?: boolean; fallbackPaths?: ReadonlyMap<string, string> } = {},
+): Promise<Library> {
   requireScope(ctx, "pages:read");
   if (isSample(ctx)) {
     ensureSample();
@@ -100,7 +113,9 @@ export async function listPages(ctx: ServiceContext, options: { changed?: boolea
     const summaries = await providerFor(ctx).listPages(token, folderIds);
     // Compared with the stored snapshots: one query, no Docs call per page (#30).
     // Dev-mock without Postgres uses the seed/panel snapshot marks (#264).
-    const annotated = databaseConfigured() ? await annotateChanged(summaries, ctx.source.provider) : annotateMockChanged(summaries);
+    const annotated = databaseConfigured()
+      ? await annotateChanged(summaries, ctx.source.provider, options.fallbackPaths)
+      : annotateMockChanged(summaries, options.fallbackPaths);
     const withSheets = await annotateSheetChanged(annotated, ctx.source.provider).catch(() => annotated);
     return { sample: false, pages: options.changed ? withSheets.filter((page) => page.changed === true) : withSheets };
   } catch (err) {
