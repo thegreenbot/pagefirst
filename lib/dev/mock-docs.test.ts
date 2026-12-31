@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
+import { rebaseOps } from "@/lib/editor/rebase";
 import { parseDocument } from "@/lib/page/parse";
-import { commit, createPage, getPage } from "@/lib/service";
+import { commit, createPage, getPage, importPage } from "@/lib/service";
 import type { ServiceContext } from "@/lib/service";
 import type { Block, Node, Op, Page, Prose } from "@/lib/page/types";
 import { MockDocs } from "./mock-docs";
@@ -324,4 +325,80 @@ describe("mock Google Docs", () => {
       /only row/,
     );
   });
+
+  test("first commit on an unadopted Doc succeeds and Review changes handles external edits (#451)", async () => {
+    // Create a raw Google Doc with prose and no Pagefirst named ranges.
+    const created = mock.create("Unadopted Doc");
+    const fileId = created.documentId!;
+    const client = mock.client();
+    await client.batchUpdate("t", fileId, [
+      { insertText: { text: "Welcome\nFirst paragraph", location: { index: 1 } } },
+      {
+        updateParagraphStyle: {
+          range: { startIndex: 1, endIndex: 9 },
+          paragraphStyle: { namedStyleType: "HEADING_1" },
+          fields: "namedStyleType",
+        },
+      },
+    ]);
+    const rawDoc = await client.fetchDocument("t", fileId);
+    assert.deepEqual(Object.keys(rawDoc.namedRanges ?? {}), []);
+
+    // Open in the editor: deterministic ids are assigned without writing to the Doc.
+    const loaded = await getPage(ctx, fileId);
+    assert.ok(loaded);
+    const page = loaded.page;
+    assert.deepEqual(texts(page), ["h1:Welcome", "p:First paragraph"]);
+    const headingId = page.sections[0]!.children[0]!.id;
+    const bodyId = page.sections[0]!.children[1]!.id;
+
+    // First commit mixes an insert above existing content with an edit on an unadopted node.
+    const firstCommit = await commit(ctx, fileId, page.revisionId, [
+      { op: "insertProse", sectionId: page.sections[0]!.id, index: 0, node: prose("lead", "Lead in", "p") },
+      { op: "replaceText", nodeId: bodyId, text: "Edited first paragraph" },
+    ]);
+    assert.ok(firstCommit.ok, JSON.stringify(firstCommit));
+    assert.deepEqual(texts(firstCommit.page), ["p:Lead in", "h1:Welcome", "p:Edited first paragraph"]);
+    assert.deepEqual(
+      flat(firstCommit.page).map((node) => node.id),
+      ["lead", headingId, bodyId],
+    );
+    const afterAdopt = await client.fetchDocument("t", fileId);
+    assert.ok(afterAdopt.namedRanges?.[`pg/node/${headingId}`]);
+    assert.ok(afterAdopt.namedRanges?.[`pg/node/${bodyId}`]);
+    assert.ok(afterAdopt.namedRanges?.["pg/node/lead"]);
+
+    // Simulate an external edit in Google Docs -> next commit returns 409 conflict.
+    mock.editExternally(fileId, [{ insertText: { text: "External ", location: { index: 1 } } }]);
+    const pendingDraftOps: Op[] = [
+      { op: "replaceText", nodeId: "n_absent_ephemeral", text: "Stale edit" },
+      { op: "replaceText", nodeId: bodyId, text: "Second draft edit" },
+    ];
+    const stale = await commit(ctx, fileId, firstCommit.page.revisionId, pendingDraftOps);
+    assert.equal(stale.ok, false);
+    assert.equal(stale.ok === false && stale.code, "conflict");
+
+    // Review changes (dryRun) succeeds cleanly even when draftOps include an absent node id or base is empty.
+    const review = await importPage(ctx, fileId, {
+      dryRun: true,
+      policy: "manual",
+      draftOps: pendingDraftOps,
+    });
+    assert.equal(review.dryRun, true);
+    assert.ok(review.changes.length > 0);
+
+    // Accepting the import + rebasing drops the absent op and keeps the valid draft op cleanly.
+    const imported = await importPage(ctx, fileId, {
+      dryRun: false,
+      policy: "doc-wins",
+      expectRevisionId: review.reviewedRevisionId,
+    });
+    const rebased = rebaseOps(imported.page, pendingDraftOps, new Set());
+    assert.equal(rebased.dropped.length, 1);
+    assert.equal(rebased.kept.length, 1);
+    const followUp = await commit(ctx, fileId, imported.page.revisionId, rebased.kept);
+    assert.ok(followUp.ok, JSON.stringify(followUp));
+    assert.deepEqual(texts(followUp.page), ["p:External Lead in", "h1:Welcome", "p:Second draft edit"]);
+  });
 });
+

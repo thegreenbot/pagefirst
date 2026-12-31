@@ -14,7 +14,7 @@ import {
 } from "@/lib/google/insert";
 import { applyMetadataOps } from "@/lib/google/metadata";
 import { isCellMove, type Block, type DocsDocument, type Op, type Prose } from "@/lib/page/types";
-import { parseDocument } from "@/lib/page/parse";
+import { FIRST_SECTION_ID, namedRangeSpecs, parseDocument } from "@/lib/page/parse";
 
 /** The slice of the Google client a live commit needs. */
 export type DocsWriter = {
@@ -169,8 +169,80 @@ export type CommitLiveOptions = {
 };
 
 /**
- * Writes ops to a Doc. Content typed in Docs has no named range yet, so a step that
- * cannot find one adopts the Doc first and tries again.
+ * True when any op targets an existing node or section whose named range is not
+ * yet in the Doc, and adopting `doc` now would create that range. Adopting once
+ * up front keeps deterministic ids aligned with the editor's page before earlier
+ * steps (such as inserts or metadata edits) shift indexes (#451).
+ */
+function needsUpfrontAdopt(doc: DocsDocument, ops: readonly Op[]): boolean {
+  const existing = new Set<string>();
+  for (const [key, group] of Object.entries(doc.namedRanges ?? {})) {
+    existing.add(key);
+    if (group?.name) existing.add(group.name);
+  }
+  const created = new Set<string>();
+  const needed = new Set<string>();
+  const wantNode = (id: string) => {
+    if (!created.has(id) && !existing.has(`pg/node/${id}`)) needed.add(`pg/node/${id}`);
+  };
+  const wantSection = (id: string) => {
+    if (id !== FIRST_SECTION_ID && !created.has(id) && !existing.has(`pg/section/${id}`)) {
+      needed.add(`pg/section/${id}`);
+    }
+  };
+  for (const op of ops) {
+    switch (op.op) {
+      case "replaceText":
+      case "setTag":
+      case "setBlockOptions":
+      case "setImage":
+        wantNode(op.nodeId);
+        break;
+      case "removeNode":
+        if (!created.has(op.nodeId)) {
+          if (!existing.has(`pg/node/${op.nodeId}`) && !existing.has(`pg/section/${op.nodeId}`)) {
+            needed.add(`pg/node/${op.nodeId}`);
+            if (op.nodeId !== FIRST_SECTION_ID) needed.add(`pg/section/${op.nodeId}`);
+          }
+        }
+        break;
+      case "moveNode":
+        wantNode(op.nodeId);
+        if (isCellMove(op)) wantNode(op.toBlockId);
+        else wantSection(op.toSectionId);
+        break;
+      case "insertProse":
+        wantSection(op.sectionId);
+        created.add(op.node.id);
+        break;
+      case "insertBlock":
+        wantSection(op.sectionId);
+        created.add(op.block.id);
+        for (const row of op.block.rows) {
+          for (const cell of row) {
+            for (const child of cell.children) created.add(child.id);
+          }
+        }
+        break;
+      case "insertCellProse":
+        wantNode(op.blockId);
+        created.add(op.node.id);
+        break;
+      case "insertSection":
+        if (op.id) created.add(op.id);
+        break;
+      case "setMetadata":
+        break;
+    }
+  }
+  if (needed.size === 0) return false;
+  return namedRangeSpecs(doc).some((spec) => needed.has(spec.name));
+}
+
+/**
+ * Writes ops to a Doc. Content typed in Docs has no named range yet, so an
+ * unadopted Doc is adopted before mutating steps run (and any later step that
+ * still misses a range falls back to adopting and retrying).
  */
 export async function commitOpsLive(
   google: DocsWriter,
@@ -199,6 +271,13 @@ export async function commitOpsLive(
     }
   }
   let doc = start;
+  if (needsUpfrontAdopt(doc, folded)) {
+    const adopt = buildAdoptRequests(doc).requests;
+    if (adopt.length > 0) {
+      await google.batchUpdate(token, fileId, adopt);
+      doc = await google.fetchDocument(token, fileId);
+    }
+  }
   let fresh = true;
   for (const step of steps(folded)) {
     if (!fresh) doc = await google.fetchDocument(token, fileId);

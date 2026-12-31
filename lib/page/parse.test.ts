@@ -562,3 +562,81 @@ test("image alt comes from the Docs inline object description (#245)", () => {
   assert.equal(image.tag, "img");
   assert.deepEqual(image.image, { driveFileId: "kix.photo", alt: "Studio window" });
 });
+
+test("unadopted Docs parse to deterministic ids across separate object instances (#451)", () => {
+  const build = (): DocsDocument => ({
+    documentId: "unadopted-1",
+    revisionId: "rev-1",
+    title: "Unadopted",
+    body: {
+      content: [
+        para("Title\n", { style: "HEADING_1", start: 1, end: 7 }),
+        para("Same\n", { start: 7, end: 12 }),
+        para("Same\n", { start: 12, end: 17 }),
+        para("Item 1\n", { start: 17, end: 24, bullet: { listId: "kix.ul" } }),
+        para("Item 2\n", { start: 24, end: 31, bullet: { listId: "kix.ul" } }),
+        para("\n", { start: 31, end: 33, inlineObjectId: "kix.pic" }),
+        para("---\n", { start: 33, end: 37 }),
+        {
+          startIndex: 37,
+          endIndex: 70,
+          table: {
+            rows: [
+              { tableCells: [cell("columns\n")] },
+              {
+                tableCells: [
+                  { content: [para("Left\n", { start: 45, end: 50 })] },
+                  { content: [para("Right\n", { start: 55, end: 61 })] },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    },
+  });
+
+  const first = parseDocument(build());
+  const second = parseDocument(build());
+  assert.deepEqual(first, second);
+
+  const specs = namedRangeSpecs(build());
+  const ids = pageIds(first);
+  for (const id of ids) assert.equal(isSafeId(id), true, id);
+  for (const spec of specs) {
+    const id = spec.name.startsWith("pg/section/")
+      ? spec.name.slice("pg/section/".length)
+      : spec.name.slice("pg/node/".length);
+    assert.ok(ids.has(id), `expected spec ${spec.name} to match parsed page`);
+  }
+
+  // Two identical paragraphs at different spans still get distinct deterministic ids.
+  const firstSame = asProse(first.sections[0].children[1]);
+  const secondSame = asProse(first.sections[0].children[2]);
+  assert.notEqual(firstSame.id, secondSame.id);
+
+  // Duplicate named range clashes also resolve deterministically across parses.
+  const dupDoc = (): DocsDocument => ({
+    body: {
+      content: [
+        para("Copy\n", { start: 1, end: 6 }),
+        para("Copy\n", { start: 6, end: 11 }),
+      ],
+    },
+    namedRanges: {
+      "pg/node/dup": {
+        name: "pg/node/dup",
+        namedRanges: [
+          { ranges: [{ startIndex: 1, endIndex: 6 }] },
+          { ranges: [{ startIndex: 6, endIndex: 11 }] },
+        ],
+      },
+    },
+  });
+  const dupA = parseDocument(dupDoc());
+  const dupB = parseDocument(dupDoc());
+  assert.deepEqual(dupA, dupB);
+  assert.equal(asProse(dupA.sections[0].children[0]).id, "dup");
+  assert.notEqual(asProse(dupA.sections[0].children[1]).id, "dup");
+});
+
