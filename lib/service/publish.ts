@@ -68,11 +68,11 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
   const renderContext = await renderContextFor(payload.sample ? null : ctx.actor.sub, fileId, ctx.siteId);
   const frozen = payload.sample ? { page: payload.page, stamp: "", warning: undefined } : await freezePageDataTables(ctx, payload.page);
   const page = frozen.page;
-  const key = renderKey(page.revisionId, renderContext, frozen.stamp);
-  // Same revision, theme and site config as the last public publish: nothing to render or upload (#67).
+  const key = renderKey(page.revisionId, renderContext, frozen.stamp, page.path);
+  // Same revision, path, theme and site config as the last public publish: nothing to render or upload (#67, #452).
   if (wantsPublic && accessToken && ctx.actor.sub && !payload.sample && sitePublishingEnabled()) {
     const siteId = ctx.siteId ?? (await siteForOwner(ctx.actor.sub));
-    if (await isCurrentRender(siteId, fileId, key, sourceProvider)) {
+    if (await isCurrentRender(siteId, fileId, key, sourceProvider, page.path)) {
       const path = page.path.replace(/^\/+/, "");
       const response: PublishResponse = { ok: true, sample: false, previewPath: `/published/${fileId}`, url: `https://${await publicSiteHostname(siteId)}/${path === "index" ? "" : path}`, unchanged: true };
       return { response, audit: { outcome: "ok", errorCode: "public:unchanged", siteId, resultRevisionId: payload.page.revisionId, pagePath: payload.page.path } };

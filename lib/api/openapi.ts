@@ -231,7 +231,7 @@ export const openapi = {
       post: {
         operationId: "republishSite",
         summary: "Republish every published page as one job",
-        description: "Pages whose revision, theme and site config are unchanged since their last publish are not rendered or uploaded again (item result unchanged: true).",
+        description: "Pages whose revision, path, theme and site config are unchanged since their last publish are not rendered or uploaded again (item result unchanged: true).",
         parameters: [idempotencyKey],
         responses: { "202": { description: "Accepted" }, default: error },
       },
