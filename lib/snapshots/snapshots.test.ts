@@ -55,10 +55,25 @@ describe("snapshots", { skip: url ? false : "set TEST_DATABASE_URL to run Postgr
   });
 
   test("a retried call, or the same revision and content, is one row", async () => {
-    assert.equal(await recordSnapshot({ page: page("r1"), source: "commit", actorSub: "u1" }), true);
-    assert.equal(await recordSnapshot({ page: page("r1"), source: "commit", actorSub: "u1" }), false);
+    const same = page("r1");
+    assert.equal(await recordSnapshot({ page: same, source: "commit", actorSub: "u1" }), true);
+    assert.equal(await recordSnapshot({ page: same, source: "commit", actorSub: "u1" }), false);
     const rows = await query<{ n: string }>("SELECT count(*)::text AS n FROM page_snapshots");
     assert.equal(rows[0]!.n, "1");
+  });
+
+  test("the same revision with a new path refreshes the snapshot's Drive time (#452)", async () => {
+    const first = page("r1");
+    first.path = "home";
+    assert.equal(await recordSnapshot({ page: first, source: "publish", actorSub: "u1", docModifiedTime: "2026-12-30T10:00:00Z" }), true);
+    const renamed = page("r1");
+    renamed.path = "index";
+    assert.equal(await recordSnapshot({ page: renamed, source: "publish", actorSub: "u1", docModifiedTime: "2026-12-30T11:00:00Z" }), true);
+    const rows = await query<{ n: string }>("SELECT count(*)::text AS n FROM page_snapshots");
+    assert.equal(rows[0]!.n, "1");
+    const snapshot = await lastPublishedSnapshot("doc-a");
+    assert.equal(snapshot?.page.path, "index");
+    assert.equal(snapshot?.docModifiedTime, "2026-12-30T11:00:00.000Z");
   });
 
   test("keeps Drive attribution and modified time", async () => {

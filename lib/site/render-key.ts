@@ -4,10 +4,11 @@ import { query } from "@/lib/db/client";
 import type { RenderContext } from "./theme-config";
 
 /**
- * Rendering is a pure function of a page revision, the theme version and the
- * site config (#67), so each output has a key: hash(revisionId + themeIntegrity
- * + siteConfigHash). A page already published under the same key is not
- * rendered or uploaded again.
+ * Rendering is a pure function of a page revision, the published path, the
+ * theme version and the site config (#67, #452), so each output has a key:
+ * hash(revisionId + path + themeIntegrity + siteConfigHash). A page already
+ * published under the same key at the same path is not rendered or uploaded
+ * again. Drive renames change `page.path` without bumping Docs `revisionId`.
  */
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -28,14 +29,17 @@ export function siteConfigHash(context: Pick<RenderContext, "config" | "presenta
   );
 }
 
-export function renderKey(revisionId: string, context: RenderContext, dataTables = ""): string {
-  return sha([revisionId, context.config?.lock.integrity ?? context.theme.manifest.name + "@" + context.theme.manifest.version, siteConfigHash(context), dataTables].join("\0"));
+export function renderKey(revisionId: string, context: RenderContext, dataTables = "", path = ""): string {
+  return sha([revisionId, path, context.config?.lock.integrity ?? context.theme.manifest.name + "@" + context.theme.manifest.version, siteConfigHash(context), dataTables].join("\0"));
 }
 
-/** True when the page's latest public publish used this exact key. */
-export async function isCurrentRender(siteId: string, fileId: string, key: string, provider: ProviderId = GOOGLE_PROVIDER): Promise<boolean> {
-  const rows = await query<{ render_key: string | null }>("SELECT render_key FROM site_pages WHERE site_id = $1 AND file_id = $2 AND provider = $3", [siteId, fileId, provider]);
-  return rows[0]?.render_key === key;
+/** True when the page's latest public publish used this exact key at this path. */
+export async function isCurrentRender(siteId: string, fileId: string, key: string, provider: ProviderId = GOOGLE_PROVIDER, path?: string): Promise<boolean> {
+  const rows = await query<{ render_key: string | null; path: string }>("SELECT render_key, path FROM site_pages WHERE site_id = $1 AND file_id = $2 AND provider = $3", [siteId, fileId, provider]);
+  if (!rows[0] || rows[0].render_key !== key) return false;
+  // Path is also checked on its own so a Drive rename cannot hit public:unchanged
+  // even if an older render_key was stored without the path (#452).
+  return path === undefined || rows[0].path === path;
 }
 
 export async function recordRenderKey(siteId: string, fileId: string, key: string, provider: ProviderId = GOOGLE_PROVIDER): Promise<void> {

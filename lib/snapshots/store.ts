@@ -93,10 +93,22 @@ export async function recordSnapshot(input: NewSnapshot): Promise<boolean> {
     [page.fileId, input.source, provider],
   );
   if (latest[0] && latest[0].content_hash === hash && latest[0].revision_id === page.revisionId) return false;
+  // A Drive rename keeps the Docs revisionId but changes path (and so contentHash).
+  // The unique key is (provider, file, revision, source), so a republish must
+  // refresh that row — otherwise the Changed badge stays on the old modifiedTime (#452).
   const inserted = await query<{ id: string }>(
     `INSERT INTO page_snapshots (file_id, revision_id, source, actor_sub, content_hash, doc_modified_time, modified_by, page, import_id, provider)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-     ON CONFLICT (provider, file_id, revision_id, source) DO NOTHING
+     ON CONFLICT (provider, file_id, revision_id, source) DO UPDATE SET
+       actor_sub = EXCLUDED.actor_sub,
+       content_hash = EXCLUDED.content_hash,
+       doc_modified_time = EXCLUDED.doc_modified_time,
+       modified_by = EXCLUDED.modified_by,
+       page = EXCLUDED.page,
+       import_id = EXCLUDED.import_id,
+       created_at = now()
+     WHERE page_snapshots.content_hash IS DISTINCT FROM EXCLUDED.content_hash
+        OR page_snapshots.doc_modified_time IS DISTINCT FROM EXCLUDED.doc_modified_time
      RETURNING id`,
     [page.fileId, page.revisionId, input.source, input.actorSub, hash, input.docModifiedTime ?? null, input.modifiedBy ?? null, JSON.stringify(page), input.importId ?? null, provider],
   );
