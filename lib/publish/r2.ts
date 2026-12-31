@@ -39,6 +39,12 @@ export function hostObjectKey(hostname: string): string {
   return `hosts/${host}`;
 }
 
+/** Sidecar key holding per-page response metadata (`csp`, `link`), outside `sites/` so visitors cannot fetch it. */
+export function metaObjectKey(objectKey: string): string {
+  if (!objectKey.startsWith("sites/")) throw new Error("Invalid site object key");
+  return `meta/${objectKey}`;
+}
+
 function objectUrl(config: R2Config, key: string): string {
   return `${API}/accounts/${encodeURIComponent(config.accountId)}/r2/buckets/${encodeURIComponent(config.bucket)}/objects/${key
     .split("/")
@@ -49,16 +55,12 @@ function objectUrl(config: R2Config, key: string): string {
 async function send(
   method: "PUT" | "DELETE",
   key: string,
-  init: { body?: string | Uint8Array; contentType?: string; csp?: string; link?: string } = {},
+  init: { body?: string | Uint8Array; contentType?: string } = {},
 ): Promise<void> {
   const config = r2Config();
   if (!config) throw new Error("Publishing storage is not configured");
   const headers: Record<string, string> = { Authorization: `Bearer ${config.token}` };
   if (init.contentType) headers["Content-Type"] = init.contentType;
-  // R2 stores cf-r2-meta-* headers as customMetadata, which the Worker sends as the page's CSP.
-  if (init.csp) headers["cf-r2-meta-csp"] = init.csp;
-  // The page's preload Link header (#63), which Cloudflare turns into 103 Early Hints.
-  if (init.link) headers["cf-r2-meta-link"] = init.link;
   const response = await fetch(objectUrl(config, key), { method, headers, body: typeof init.body === "object" ? Buffer.from(init.body) : init.body, signal: AbortSignal.timeout(15_000) });
   await response.arrayBuffer().catch(() => undefined);
   if (!response.ok && !(method === "DELETE" && response.status === 404)) {
@@ -70,7 +72,17 @@ async function send(
 /** Writes one page of one site. Other pages and other sites are untouched. */
 export async function putSitePage(siteId: string, pagePath: string, html: string, csp: string, link = ""): Promise<string> {
   const key = siteObjectKey(siteId, pagePath);
-  await send("PUT", key, { body: html, contentType: "text/html; charset=utf-8", csp, link: link || undefined });
+  const metaKey = metaObjectKey(key);
+  // Write metadata before the HTML object so a visitor never sees a new page without its metadata.
+  if (csp || link) {
+    await send("PUT", metaKey, {
+      body: JSON.stringify({ ...(csp ? { csp } : {}), ...(link ? { link } : {}) }),
+      contentType: "application/json; charset=utf-8",
+    });
+  } else {
+    await send("DELETE", metaKey);
+  }
+  await send("PUT", key, { body: html, contentType: "text/html; charset=utf-8" });
   return key;
 }
 
@@ -85,7 +97,8 @@ export async function putSiteAsset(siteId: string, assetPath: string, body: stri
 }
 
 export async function deleteSitePage(siteId: string, pagePath: string): Promise<void> {
-  await send("DELETE", siteObjectKey(siteId, pagePath));
+  const key = siteObjectKey(siteId, pagePath);
+  await Promise.all([send("DELETE", key), send("DELETE", metaObjectKey(key))]);
 }
 
 /**
@@ -97,10 +110,21 @@ export async function removeSiteFile(siteId: string, recorded: string): Promise<
   if (!SITE_ID.test(siteId)) throw new Error("Invalid site id");
   if (recorded.startsWith("host:")) return send("DELETE", hostObjectKey(recorded.slice(5)));
   if (recorded === `canonical:${siteId}`) return deleteCanonicalHost(siteId);
-  if (recorded.startsWith(`sites/${siteId}/`)) return send("DELETE", recorded);
+  if (recorded.startsWith(`sites/${siteId}/`)) {
+    if (recorded.endsWith(".html")) {
+      await Promise.all([send("DELETE", recorded), send("DELETE", metaObjectKey(recorded))]);
+      return;
+    }
+    return send("DELETE", recorded);
+  }
   const keys = candidateKeys(`/${recorded}`);
   if (!keys?.[0]) throw new Error("Invalid recorded path");
-  await send("DELETE", `sites/${siteId}/${keys[0]}`);
+  const key = `sites/${siteId}/${keys[0]}`;
+  if (key.endsWith(".html")) {
+    await Promise.all([send("DELETE", key), send("DELETE", metaObjectKey(key))]);
+    return;
+  }
+  await send("DELETE", key);
 }
 
 /** Points a hostname at a site. Only called after the app has checked who owns the site. */

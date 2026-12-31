@@ -5,7 +5,8 @@
  *
  *   hosts/<hostname>          → the siteId that hostname serves (text)
  *   canonical/<siteId>        → the custom hostname that site prefers (text); other hosts redirect to it
- *   sites/<siteId>/<file>     → that site's files, with `csp` in customMetadata
+ *   sites/<siteId>/<file>     → that site's files, optionally with `csp` / `link` in customMetadata
+ *   meta/sites/<siteId>/<file> → JSON `{ csp?, link? }` sidecar written by the R2 REST API (outside `sites/`, unreachable by visitors)
  *
  * A request maps hostname → siteId → file. Nothing a visitor sends can name
  * another site's folder: the siteId only ever comes from the hosts/ record.
@@ -207,6 +208,115 @@ function notFound(): Response {
   return response;
 }
 
+const SHA256_SOURCE = /^'sha256-[A-Za-z0-9+/]{43}='$/;
+const HTTPS_ORIGIN = /^https:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/;
+const REQUIRED_CSP_DIRECTIVES = ["default-src", "script-src", "style-src", "base-uri", "form-action"] as const;
+
+function isSafeHeaderValue(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 4096 && !/[\r\n]/.test(value);
+}
+
+async function readPageMeta(env: SiteWorkerEnv, objectKey: string): Promise<{ csp?: string; link?: string } | null> {
+  const record = await env.SITES.get(`meta/${objectKey}`);
+  if (!record) return null;
+  try {
+    const parsed = JSON.parse(await record.text()) as { csp?: unknown; link?: unknown };
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      csp: isSafeHeaderValue(parsed.csp) ? parsed.csp : undefined,
+      link: isSafeHeaderValue(parsed.link) ? parsed.link : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function headSlice(html: string): string {
+  const headEnd = html.search(/<\/head>/i);
+  const limit = headEnd === -1 ? 32_768 : Math.min(headEnd, 32_768);
+  return html.slice(0, limit);
+}
+
+/**
+ * Extracts and strictly validates a `<meta http-equiv="Content-Security-Policy">`
+ * matching `publishedCsp()` for legacy HTML objects uploaded before `meta/` sidecars.
+ */
+export function extractValidatedMetaCsp(html: string): string | null {
+  const head = headSlice(html);
+  const match =
+    head.match(/<meta\s+[^>]*http-equiv\s*=\s*(?:"Content-Security-Policy"|'Content-Security-Policy')[^>]*content\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>/i) ??
+    head.match(/<meta\s+[^>]*content\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*http-equiv\s*=\s*(?:"Content-Security-Policy"|'Content-Security-Policy')[^>]*>/i);
+  if (!match) return null;
+  const raw = (match[1] ?? match[2] ?? "").replace(/&quot;/g, '"').replace(/&amp;/g, "&").trim();
+  if (!isSafeHeaderValue(raw)) return null;
+
+  const seen = new Set<string>();
+  const parts = raw.split(";");
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (!trimmed) return null;
+    const space = trimmed.indexOf(" ");
+    if (space === -1) return null;
+    const name = trimmed.slice(0, space).toLowerCase();
+    const rest = trimmed.slice(space + 1).trim();
+    if (!rest || seen.has(name)) return null;
+    seen.add(name);
+
+    const tokens = rest.split(/\s+/);
+    switch (name) {
+      case "default-src":
+      case "base-uri":
+      case "form-action":
+        if (rest !== "'none'") return null;
+        break;
+      case "img-src":
+        if (rest !== "'self' https: data:") return null;
+        break;
+      case "font-src":
+        if (rest !== "'self'") return null;
+        break;
+      case "script-src":
+        if (rest !== "'none'") {
+          if (tokens[0] !== "'self'" || !tokens.slice(1).every((t) => SHA256_SOURCE.test(t))) return null;
+        }
+        break;
+      case "style-src": {
+        const hashes = tokens[0] === "'self'" ? tokens.slice(1) : tokens;
+        if (tokens.length === 0 || !hashes.every((t) => SHA256_SOURCE.test(t))) return null;
+        break;
+      }
+      case "connect-src":
+      case "frame-src":
+        if (tokens.length === 0 || !tokens.every((t) => HTTPS_ORIGIN.test(t))) return null;
+        break;
+      default:
+        return null;
+    }
+  }
+  if (!REQUIRED_CSP_DIRECTIVES.every((directive) => seen.has(directive))) return null;
+  return raw;
+}
+
+function extractFontPreloadLinks(html: string): string {
+  const head = headSlice(html);
+  const pattern = /<link\s+rel="preload"\s+href="(\/assets\/pf\/[A-Za-z0-9._-]+\.woff2)"\s+as="font"\s+type="font\/woff2"\s+crossorigin>/gi;
+  const seen = new Set<string>();
+  const links: string[] = [];
+  for (const match of head.matchAll(pattern)) {
+    const href = match[1];
+    if (!href || seen.has(href)) continue;
+    seen.add(href);
+    links.push(`<${href}>; rel=preload; as=font; type="font/woff2"; crossorigin`);
+  }
+  return links.join(", ");
+}
+
+function cancelBody(body: ReadableStream | string | null, ctx?: WaitContext): void {
+  if (!body || typeof body === "string") return;
+  const cancelled = body.cancel().catch(() => undefined);
+  if (ctx) ctx.waitUntil(cancelled);
+}
+
 export async function handleSiteRequest(request: Request, env: SiteWorkerEnv, ctx?: WaitContext, cache?: SiteCache): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     const response = plain(405, "Method not allowed");
@@ -256,38 +366,68 @@ export async function handleSiteRequest(request: Request, env: SiteWorkerEnv, ct
   const pageKey = cache?.pages ? new Request(`https://${host}${url.pathname}`) : null;
   if (pageKey && cache?.pages) {
     const hit = await cache.pages.match(pageKey);
-    if (hit) return fromCache(request, hit);
+    if (hit) return fromCache(request, hit, ctx);
   }
 
   for (const key of keys) {
-    const object = await env.SITES.get(`sites/${siteId}/${key}`);
+    const objectKey = `sites/${siteId}/${key}`;
+    const object = await env.SITES.get(objectKey);
     if (!object) continue;
-    const csp = object.customMetadata?.csp || DEFAULT_SITE_CSP;
+    let csp = isSafeHeaderValue(object.customMetadata?.csp) ? object.customMetadata.csp : "";
+    let link = isSafeHeaderValue(object.customMetadata?.link) ? object.customMetadata.link : "";
+    let body: ReadableStream | string | null = object.body;
+    if (key.endsWith(".html")) {
+      if (!csp) {
+        const meta = await readPageMeta(env, objectKey);
+        if (meta?.csp) csp = meta.csp;
+        if (!link && meta?.link) link = meta.link;
+      }
+      if (!csp) {
+        const html = await object.text();
+        body = html;
+        csp = extractValidatedMetaCsp(html) ?? "";
+        if (!link) link = extractFontPreloadLinks(html);
+      }
+    }
     const headers = new Headers({
       ...BASE_HEADERS,
       "Content-Type": object.httpMetadata?.contentType || "application/octet-stream",
-      "Content-Security-Policy": `${csp}; frame-ancestors 'none'`,
+      "Content-Security-Policy": `${csp || DEFAULT_SITE_CSP}; frame-ancestors 'none'`,
       ETag: object.httpEtag,
       "Cache-Control": cacheControl(key),
     });
     if (key.endsWith(".html")) {
       headers.set("Speculation-Rules", `"${SPECULATION_RULES_PATH}"`);
       // Preloads stored at publish time; Cloudflare sends them as 103 Early Hints.
-      const link = object.customMetadata?.link;
-      if (link && !/[\r\n]/.test(link)) headers.set("Link", link);
+      if (link) headers.set("Link", link);
     }
+    const notModified = request.headers.get("if-none-match") === object.httpEtag;
     if (pageKey && cache?.pages) {
-      // Store a full 200 copy whatever this request asked, then answer from it like any later hit.
-      const full = new Response(object.body, { headers });
-      const pages = cache.pages;
-      const [forCache, forVisitor] = full.body ? full.body.tee() : [null, null];
-      const store = pages.put(pageKey, new Response(forCache, { headers })).catch(() => undefined);
+      if (request.method === "HEAD" || notModified) {
+        const store = cache.pages.put(pageKey, new Response(body, { headers })).catch(() => undefined);
+        if (ctx) ctx.waitUntil(store);
+        return new Response(null, { status: notModified ? 304 : 200, headers });
+      }
+      if (typeof body === "string") {
+        const store = cache.pages.put(pageKey, new Response(body, { headers })).catch(() => undefined);
+        if (ctx) ctx.waitUntil(store);
+        return new Response(body, { headers });
+      }
+      // Store a full 200 copy while streaming the visitor's response.
+      const [forCache, forVisitor] = body ? body.tee() : [null, null];
+      const store = cache.pages.put(pageKey, new Response(forCache, { headers })).catch(() => undefined);
       if (ctx) ctx.waitUntil(store);
-      if (request.method === "HEAD") void forVisitor?.cancel();
-      return fromCache(request, new Response(forVisitor, { headers }));
+      return new Response(forVisitor, { headers });
     }
-    if (request.headers.get("if-none-match") === object.httpEtag) return new Response(null, { status: 304, headers });
-    return new Response(request.method === "HEAD" ? null : object.body, { headers });
+    if (notModified) {
+      cancelBody(body, ctx);
+      return new Response(null, { status: 304, headers });
+    }
+    if (request.method === "HEAD") {
+      cancelBody(body, ctx);
+      return new Response(null, { headers });
+    }
+    return new Response(body, { headers });
   }
   const miss = notFound();
   if (pageKey && cache?.pages) {
@@ -298,12 +438,17 @@ export async function handleSiteRequest(request: Request, env: SiteWorkerEnv, ct
 }
 
 /** Turns a stored full copy of a file into the answer to this request: 304, HEAD, or the body. */
-function fromCache(request: Request, stored: Response): Response {
+function fromCache(request: Request, stored: Response, ctx?: WaitContext): Response {
   const etag = stored.headers.get("etag");
   if (stored.status === 200 && etag && request.headers.get("if-none-match") === etag) {
+    cancelBody(stored.body, ctx);
     return new Response(null, { status: 304, headers: stored.headers });
   }
-  return request.method === "HEAD" ? new Response(null, { status: stored.status, headers: stored.headers }) : stored;
+  if (request.method === "HEAD") {
+    cancelBody(stored.body, ctx);
+    return new Response(null, { status: stored.status, headers: stored.headers });
+  }
+  return stored;
 }
 
 declare const caches: { default: CacheLike } | undefined;

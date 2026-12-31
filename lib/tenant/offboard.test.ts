@@ -48,7 +48,7 @@ describe("closing an organization", { skip: url ? false : "TEST_DATABASE_URL not
     const result = await closeOrganization(org.id);
     assert.deepEqual(result, { sites: 1, files: 3 });
     const deleted = calls.filter((c) => c.method === "DELETE").map((c) => decodeURIComponent(c.url.split("/objects/")[1] ?? ""));
-    assert.deepEqual(deleted.sort(), ["hosts/p1.pages.example", "sites/site_one/assets/app.css", "sites/site_one/index.html"]);
+    assert.deepEqual(deleted.sort(), ["hosts/p1.pages.example", "meta/sites/site_one/index.html", "sites/site_one/assets/app.css", "sites/site_one/index.html"]);
     assert.equal(await getOrganization(org.id), null);
     assert.equal((await query("SELECT 1 FROM sites WHERE id = 'site_one'")).length, 0);
   });

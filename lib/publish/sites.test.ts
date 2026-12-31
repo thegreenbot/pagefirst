@@ -10,7 +10,7 @@ const realFetch = globalThis.fetch;
 
 /** A fake R2 REST API that keeps objects in memory and can be served by the real Worker. */
 function fakeR2() {
-  const objects = new Map<string, { body: string; type: string | null; csp: string | null; link: string | null }>();
+  const objects = new Map<string, { body: string; type: string | null }>();
   const methods: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const target = new URL(String(input));
@@ -20,11 +20,9 @@ function fakeR2() {
     const headers = new Headers(init?.headers);
     methods.push(`${init?.method} ${key}`);
     if (init?.method === "PUT") objects.set(key, {
-        body: String(init.body),
-        type: headers.get("content-type"),
-        csp: headers.get("cf-r2-meta-csp"),
-        link: headers.get("cf-r2-meta-link"),
-      });
+      body: String(init.body),
+      type: headers.get("content-type"),
+    });
     if (init?.method === "DELETE") objects.delete(key);
     return new Response("{}");
   }) as typeof fetch;
@@ -36,7 +34,7 @@ function fakeR2() {
         body: new Response(file.body).body,
         httpEtag: '"x"',
         httpMetadata: { contentType: file.type ?? undefined },
-        customMetadata: file.csp || file.link ? { ...(file.csp ? { csp: file.csp } : {}), ...(file.link ? { link: file.link } : {}) } : undefined,
+        customMetadata: undefined,
         text: async () => file.body,
       };
     },
@@ -89,7 +87,7 @@ describe("publishing to your own site", { skip: url ? false : "set TEST_DATABASE
     assert.equal(await (await handleSiteRequest(new Request(alice.url), env)).text(), "<p>alice</p>");
     assert.equal(await (await handleSiteRequest(new Request(bob.url), env)).text(), "<p>bob v2</p>");
     const writesForAlice = r2.methods.filter((m) => m.includes(alice.siteId));
-    assert.equal(writesForAlice.length, 1, "only Alice's own publish wrote to her folder");
+    assert.deepEqual(writesForAlice, [`PUT meta/sites/${alice.siteId}/about.html`, `PUT sites/${alice.siteId}/about.html`], "only Alice's own publish wrote to her folder");
   });
 
   test("publishing one page leaves the site's other pages in place", async () => {
@@ -115,7 +113,7 @@ describe("publishing to your own site", { skip: url ? false : "set TEST_DATABASE
     const writes = r2.methods.length;
     const changed = await publishToOwnSite("erin-sub", "about", { ...page("v2"), assets: [css] });
     assert.equal(changed.uploaded, 1);
-    assert.deepEqual(r2.methods.slice(writes), [`PUT sites/${first.siteId}/about.html`]);
+    assert.deepEqual(r2.methods.slice(writes), [`PUT meta/sites/${first.siteId}/about.html`, `PUT sites/${first.siteId}/about.html`]);
   });
 
   test("pages carry their preload Link header and Speculation Rules; assets are immutable", async () => {
