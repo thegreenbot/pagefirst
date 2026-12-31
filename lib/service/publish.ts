@@ -10,6 +10,8 @@ import { renderContextFor, siteForOwner } from "@/lib/site/theme-config";
 import { budgetWarnings, readSitePolicy } from "@/lib/site/theme-policy";
 import { databaseConfigured } from "@/lib/db/client";
 import { recordSitePage } from "@/lib/site/theme-preview";
+import { removeMemorySitePage } from "@/lib/site/memory-pages";
+import { devMockMemory } from "@/lib/dev/memory";
 import { reservePublish, PublishLimitError } from "@/lib/tenant/limits";
 import { requireScope, ServiceError, type ServiceContext } from "./context";
 import { getPage } from "./pages";
@@ -148,6 +150,19 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
     }
   }
 
+  // Dev-mock has no R2 or Postgres, but the editor still needs a live URL and a Pages-tree badge (#453).
+  if (devMockMemory()) {
+    if (!ctx.actor.sub || payload.sample || !provider) {
+      response.warning = "Sign in with Google before publishing a public copy.";
+      return audit("denied", "public:no_account");
+    }
+    const siteId = ctx.siteId ?? (await siteForOwner(ctx.actor.sub));
+    await recordSitePage(siteId, { fileId, path: page.path, revisionId: page.revisionId, provider: sourceProvider });
+    const path = page.path.replace(/^\/+/, "");
+    response.url = `https://${siteId.replace(/_/g, "-")}.mock.localhost/${path === "index" ? "" : path}`;
+    return audit("ok", "public", siteId);
+  }
+
   // Public publishing needs R2 and a publish domain; without them the preview is all there is (#94).
   response.warning = "Public publishing isn't set up on this instance. Your preview is ready.";
   return audit("denied", "public:not_configured");
@@ -160,7 +175,9 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
  */
 export async function unpublishPage(ctx: ServiceContext, fileId: string): Promise<{ ok: true; removed: boolean }> {
   requireScope(ctx, "pages:publish");
-  if (!ctx.actor.sub || !sitePublishingEnabled()) throw new ServiceError("unsupported", "Public publishing isn't set up on this instance.");
+  if (!ctx.actor.sub) throw new ServiceError("unsupported", "Public publishing isn't set up on this instance.");
   const siteId = ctx.siteId ?? (await siteForOwner(ctx.actor.sub));
+  if (devMockMemory()) return { ok: true, removed: removeMemorySitePage(siteId, fileId, ctx.source.provider) };
+  if (!sitePublishingEnabled()) throw new ServiceError("unsupported", "Public publishing isn't set up on this instance.");
   return { ok: true, removed: await unpublishFromSite(siteId, fileId, ctx.source.provider) };
 }

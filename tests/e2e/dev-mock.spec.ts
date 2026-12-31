@@ -294,6 +294,36 @@ test("insert a data table, edit a cell, and keep it after commit", async ({ page
   await expect(page.frameLocator('iframe[title="Page preview"]').locator("table")).toContainText("Apples");
 });
 
+test("top-bar Publish goes live by default and refreshes the Pages badge (#453)", async ({ page }) => {
+  await page.goto("/edit/seed-empty?siteId=site_dev_mock");
+  await expect(page.frameLocator('iframe[title="Page preview"]').locator("[data-pf-id]").first()).toBeVisible();
+  const pagesToggle = page.getByRole("banner").getByRole("button", { name: /Pages/ });
+  if ((await pagesToggle.getAttribute("aria-expanded")) !== "true") await pagesToggle.click();
+  const pages = page.getByRole("complementary", { name: "Site pages" });
+  const empty = pages.getByRole("link", { name: /Empty page/ });
+  await expect(empty.getByText("Draft")).toBeVisible();
+
+  await page.getByRole("button", { name: "Editor", exact: true }).click();
+  const menu = page.getByRole("menu", { name: "Editor menu" });
+  await expect(menu.getByText("Public copy")).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: /^Preview/ })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /^Publish/ })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /^Unpublish/ })).toBeDisabled();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("banner").getByRole("button", { name: "Publish", exact: true }).click();
+  const live = page.getByRole("link", { name: /^Live at https:\/\/site-dev-mock\.mock\.localhost\// });
+  await expect(live).toBeVisible();
+  await expect(page.getByText("Published.", { exact: true })).toBeVisible();
+  await expect(empty.getByText("Published")).toBeVisible();
+  await expect(empty.getByText("Draft")).toHaveCount(0);
+
+  await chipClick(page, "Unpublish");
+  await expect(page.getByRole("banner").getByText("Unpublished.")).toBeVisible();
+  await expect(empty.getByText("Draft")).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Live at https:\/\// })).toHaveCount(0);
+});
+
 test("page metadata edits persist to the Doc on commit and clearing persists across reload (#449)", async ({ page }) => {
   await openSeed(page, "seed-empty");
   await chipClick(page, "Page settings");

@@ -37,6 +37,14 @@ export function recordMemorySitePage(
   store().set(siteId, next);
 }
 
+/** Drops a mock published row. Returns whether the page was live. */
+export function removeMemorySitePage(siteId: string, fileId: string, provider: ProviderId = GOOGLE_PROVIDER): boolean {
+  const rows = store().get(siteId) ?? [];
+  const next = rows.filter((row) => !(row.fileId === fileId && row.provider === provider));
+  store().set(siteId, next);
+  return next.length !== rows.length;
+}
+
 export function memorySitePagePaths(siteId: string): Set<string> {
   return new Set(listMemorySitePages(siteId).map((row) => row.path));
 }

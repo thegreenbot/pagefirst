@@ -15,7 +15,7 @@ import { availableThemes, renderContextFor } from "@/lib/site/theme-config";
 import { getEditorSession, safeReturnPath } from "@/lib/session";
 import { resolveEditorSite } from "@/lib/site/editor-site";
 import { editorHref, isSiteId } from "@/lib/site/ids";
-import { pagesInTree } from "@/lib/site/page-tree";
+import { pageStatusInTree, pagesInTree } from "@/lib/site/page-tree";
 import { sitePages } from "@/lib/site/pages";
 
 export const dynamic = "force-dynamic";
@@ -90,6 +90,8 @@ export default async function EditPage({
     : tree && !tree.sample
       ? pagesInTree(tree.tree)
       : undefined;
+  const listedStatus = tree && !tree.sample ? pageStatusInTree(tree.tree, fileId) : null;
+  const pageLive = listedStatus === "published" || listedStatus === "changed";
   return (
     <>
       <PageEditor
@@ -118,6 +120,7 @@ export default async function EditPage({
         changedInSheet={payload.changedInSheet === true}
         navigation={navigation}
         initialSettingsOpen={openSettings}
+        initiallyLive={pageLive}
       />
     </>
   );

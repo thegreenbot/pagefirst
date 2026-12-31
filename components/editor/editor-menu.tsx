@@ -25,8 +25,9 @@ export type EditorMenuProps = {
   onCommit: () => void;
   publishing: boolean;
   onPublish: () => void;
-  publicCopy: boolean;
-  onPublicCopy: (value: boolean) => void;
+  onUnpublish: () => void;
+  livePublish: boolean;
+  pageLive: boolean;
   usage: ReactNode;
   snapshotHref: string | null;
   cloudflareHref: string | null;
@@ -81,23 +82,25 @@ export function EditorMenu(props: EditorMenuProps) {
       {props.sandbox ? null : props.snapshotHref ? (
         <a role="menuitem" href={props.snapshotHref} className="grid gap-0.5 rounded px-3 py-2 text-sm hover:bg-rule focus:bg-rule focus:outline-none pointer-coarse:py-3">
           <span>Preview</span>
-          <span className="text-xs text-ink-soft">Open the last published snapshot</span>
+          <span className="text-xs text-ink-soft">Open the last preview snapshot</span>
         </a>
       ) : (
         <ChipItem label="Preview" hint="Publish first to get a snapshot" disabled onSelect={() => {}} />
       )}
       <ChipItem
         label="Publish"
-        hint={props.sandbox ? "Available in your workspace" : props.dirty ? "Commit this draft, then publish" : "Publish the committed page"}
+        hint={props.sandbox ? "Available in your workspace" : props.dirty ? "Commit this draft, then publish" : props.livePublish ? "Publish the committed page to the live site" : "Save a preview snapshot"}
         disabled={!props.sandbox && (props.dirty || props.publishing)}
         onSelect={run(props.onPublish)}
       />
-      {props.sandbox ? null : (
-        <label className="flex items-start gap-2 px-3 py-1 text-xs leading-snug text-ink-soft">
-          <input type="checkbox" className="mt-0.5" checked={props.publicCopy} onChange={(event) => props.onPublicCopy(event.target.checked)} />
-          Public copy. Anyone with the Cloudflare link can read it.
-        </label>
-      )}
+      {props.livePublish ? (
+        <ChipItem
+          label="Unpublish"
+          hint={props.pageLive ? "Take this page off the live site" : "This page is not live"}
+          disabled={!props.pageLive || props.publishing}
+          onSelect={run(props.onUnpublish)}
+        />
+      ) : null}
       {props.sandbox ? null : props.usage}
       {!props.sandbox && props.cloudflareHref ? (
         <a role="menuitem" href={props.cloudflareHref} className="rounded px-3 py-2 text-sm text-green underline underline-offset-2 hover:bg-rule focus:bg-rule focus:outline-none">
