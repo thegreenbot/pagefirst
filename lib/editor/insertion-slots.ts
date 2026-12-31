@@ -26,8 +26,8 @@ export type InsertionSlot = {
   right: number;
   /** For a screen reader: where this boundary is. */
   label: string;
-  /** When set, insert into this Columns cell instead of the section. */
-  cell?: { blockId: string; row: number; col: number };
+  /** When set, insert into this Columns cell instead of the section. `primary` marks the end/empty slot shown without hover. */
+  cell?: { blockId: string; row: number; col: number; primary?: boolean };
 };
 
 function describe(position: number, count: number, sectionNumber: number): string {
@@ -116,7 +116,7 @@ export function cellInsertionSlots(sections: Section[], rects: NodeRect[], block
             left: frame.left,
             right: frame.right,
             label: cellLabel(index, count, col, row.length),
-            cell: { blockId: block.id, row: rowIndex, col },
+            cell: { blockId: block.id, row: rowIndex, col, primary: index === count },
           });
         }
       });

@@ -174,6 +174,12 @@ test("edits tags, images, metadata, options, and lists", () => {
   assert.equal(page.metadata.description, "What the studio ships.");
   assert.deepEqual(hero.options, []);
 
+  const normalized = applyOps(page, [{ op: "setMetadata", key: "Title", value: "Renamed" }]);
+  assert.equal(normalized.metadata.title, "Renamed");
+  assert.equal("Title" in normalized.metadata, false);
+  const clearedTitle = applyOps(normalized, [{ op: "setMetadata", key: "TITLE", value: "" }]);
+  assert.equal("title" in clearedTitle.metadata, false);
+
   const listPage: Page = {
     fileId: "f",
     revisionId: "r3",

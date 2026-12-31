@@ -20,16 +20,6 @@ variable "app_domain" {
   }
 }
 
-variable "marketing_domain" {
-  description = "Optional public site hostname, such as pagefirst.io. When set, MARKETING_URL is https:// that host and the editor stays on app_domain. It may be the same name as publish_domain (the apex is not covered by the *. wildcard) but it must differ from app_domain. Leave empty to serve marketing and the editor on app_domain."
-  type        = string
-  default     = ""
-  validation {
-    condition     = var.marketing_domain == "" || can(regex("^([a-z0-9-]+\\.)+[a-z]{2,}$", var.marketing_domain))
-    error_message = "marketing_domain must be empty or a lowercase hostname."
-  }
-}
-
 variable "publish_domain" {
   description = "Domain published sites are served under, one subdomain per site. It must be a zone in the Cloudflare account. It can equal app_domain's parent, but the app hostname itself must stay DNS-only."
   type        = string

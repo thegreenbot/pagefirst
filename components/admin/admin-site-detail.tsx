@@ -41,6 +41,10 @@ export function AdminSiteDetailView({ initialSite }: { initialSite: AdminSiteDet
   const [confirmAddMember, setConfirmAddMember] = useState(false);
   const [confirmRemoveSub, setConfirmRemoveSub] = useState<string | null>(null);
 
+  const [attachHostname, setAttachHostname] = useState("");
+  const [confirmAttach, setConfirmAttach] = useState(false);
+  const [confirmDetachId, setConfirmDetachId] = useState<string | null>(null);
+
   const reload = useCallback(async () => {
     const response = await fetch(`/api/admin/sites/${encodeURIComponent(site.id)}`, { cache: "no-store" });
     const body = (await response.json().catch(() => ({}))) as Partial<AdminSiteDetail> & { error?: string };
@@ -160,6 +164,115 @@ export function AdminSiteDetailView({ initialSite }: { initialSite: AdminSiteDet
             <dd className="inline text-ink">{formatDate(site.createdAt)}</dd>
           </div>
         </dl>
+      </section>
+
+      <section className="mt-10 border-t border-rule pt-6">
+        <h2 className="font-serif text-2xl text-ink">Domains</h2>
+        <p className="mt-2 max-w-2xl text-sm text-ink-soft">
+          System administrators can attach domains directly (including the publish domain apex and <code>www.</code>) without going through the self-service SaaS provider. The oldest active domain becomes canonical; the app host is always refused.
+        </p>
+
+        <form
+          className="mt-4 flex flex-wrap items-end gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!attachHostname.trim()) return;
+            setConfirmAttach(true);
+          }}
+        >
+          <label className="text-xs uppercase tracking-[0.14em] text-ink-soft">
+            Hostname
+            <input
+              value={attachHostname}
+              onChange={(e) => {
+                setAttachHostname(e.target.value);
+                setConfirmAttach(false);
+              }}
+              placeholder="pagefirst.io"
+              className={`${inputClass} mt-1 block w-72 normal-case tracking-normal`}
+            />
+          </label>
+          <button type="submit" disabled={busy || !attachHostname.trim()} className={buttonClass}>
+            Attach domain
+          </button>
+        </form>
+
+        {confirmAttach ? (
+          <div className="mt-3 flex flex-wrap items-center gap-3 border border-rule bg-paper-2 px-4 py-3 text-sm text-ink">
+            <span>
+              Attach <strong>{attachHostname.trim()}</strong> directly to <strong>{site.id}</strong>?
+            </span>
+            <button
+              type="button"
+              disabled={busy}
+              className={buttonClass}
+              onClick={() =>
+                void runAction(
+                  `/api/admin/sites/${encodeURIComponent(site.id)}/domains`,
+                  "POST",
+                  { hostname: attachHostname.trim() },
+                  `Attached ${attachHostname.trim()}.`,
+                  () => {
+                    setConfirmAttach(false);
+                    setAttachHostname("");
+                  },
+                )
+              }
+            >
+              Confirm attach
+            </button>
+            <button type="button" disabled={busy} className={buttonClass} onClick={() => setConfirmAttach(false)}>
+              Cancel
+            </button>
+          </div>
+        ) : null}
+
+        <ul className="mt-6 divide-y divide-rule border-y border-rule">
+          {site.customDomains.length === 0 ? <li className="py-3 text-sm text-ink-soft">No attached domains.</li> : null}
+          {site.customDomains.map((domain) => (
+            <li key={domain.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+              <div>
+                <span className="font-medium text-ink">{domain.hostname}</span>
+                <span className="ml-2 border border-rule px-2 py-0.5 text-xs text-ink-soft">{domain.status}</span>
+                {domain.lastError ? <span className="ml-2 text-xs text-ink-soft">{domain.lastError}</span> : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {confirmDetachId === domain.id ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className={buttonClass}
+                      onClick={() =>
+                        void runAction(
+                          `/api/admin/sites/${encodeURIComponent(site.id)}/domains/${encodeURIComponent(domain.id)}`,
+                          "DELETE",
+                          undefined,
+                          `Detached ${domain.hostname}.`,
+                          () => setConfirmDetachId(null),
+                        )
+                      }
+                    >
+                      Confirm detach
+                    </button>
+                    <button type="button" disabled={busy} className={buttonClass} onClick={() => setConfirmDetachId(null)}>
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className={buttonClass}
+                    onClick={() => setConfirmDetachId(domain.id)}
+                  >
+                    Detach
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section className="mt-10 border-t border-rule pt-6">

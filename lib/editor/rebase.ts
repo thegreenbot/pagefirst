@@ -13,7 +13,7 @@ export function unitsOfOp(op: Op): string[] {
     case "setImage":
       return [`node:${op.nodeId}:image`];
     case "setMetadata":
-      return [`meta:${op.key}`];
+      return [`meta:${op.key.trim().toLowerCase()}`];
     case "removeNode":
     case "moveNode":
       return [`node:${op.nodeId}`];

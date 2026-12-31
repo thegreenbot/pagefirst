@@ -9,7 +9,7 @@ import { resetDevMock } from "@/lib/dev/reset";
  * Absent unless dev-mock is on, so a hosted instance has no such route.
  * The redirect keeps the request host and lands on the editor library: the dev
  * server listens on 127.0.0.1, and Next rewrites that to localhost, which is a
- * different address when it is IPv6. On one origin the library is `/library`.
+ * different address when it is IPv6. The app home is `/`.
  * `?format=json` or `Accept: application/json` returns the panel snapshot (seed library restored, #264).
  */
 export async function POST(request: NextRequest) {

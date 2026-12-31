@@ -38,7 +38,7 @@ export function SignedOutLibrary({ loginHref, googleError }: { loginHref: string
           </Link>
         </div>
         <p className="mt-7 text-sm text-ink-soft">
-          <a href="https://www.pagefirst.io" className="font-medium text-green underline underline-offset-4">
+          <a href="https://pagefirst.io" className="font-medium text-green underline underline-offset-4">
             Visit the Pagefirst website for product details, docs, and pricing
           </a>
         </p>

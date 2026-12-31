@@ -1,6 +1,6 @@
 import { afterEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { deleteSitePage, hostObjectKey, putHost, putSitePage, r2Configured, siteObjectKey } from "./r2";
+import { deleteSitePage, hostObjectKey, putHost, putSitePage, r2Configured, removeSiteFile, siteObjectKey } from "./r2";
 
 const realFetch = globalThis.fetch;
 type Call = { method: string; url: string; headers: Headers; body: string };
@@ -69,6 +69,15 @@ describe("R2 publishing", () => {
     const missing = fakeR2(404);
     await deleteSitePage("alice", "old");
     assert.equal(missing[0]?.method, "DELETE");
+  });
+
+  test("removes a canonical host record when recorded as canonical:<siteId>", async () => {
+    configure();
+    const calls = fakeR2();
+    await removeSiteFile("site_ab12", "canonical:site_ab12");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.method, "DELETE");
+    assert.equal(calls[0]?.url, "https://api.cloudflare.com/client/v4/accounts/acct/r2/buckets/pagefirst-sites/objects/canonical/site_ab12");
   });
 
   test("a failure reports the status only, never the response or token", async () => {

@@ -1,9 +1,8 @@
 locals {
-  bucket_name    = "${var.name}-sites"
-  worker_name    = "${var.name}-sites"
-  app_url        = "https://${var.app_domain}"
-  marketing_url  = var.marketing_domain == "" ? "" : "https://${var.marketing_domain}"
-  app_label      = endswith(var.app_domain, ".${var.publish_domain}") ? trimsuffix(var.app_domain, ".${var.publish_domain}") : ""
+  bucket_name     = "${var.name}-sites"
+  worker_name     = "${var.name}-sites"
+  app_url         = "https://${var.app_domain}"
+  app_label       = endswith(var.app_domain, ".${var.publish_domain}") ? trimsuffix(var.app_domain, ".${var.publish_domain}") : ""
   reserved_labels = local.app_label != "" && local.app_label != "app" && !can(regex("\\.", local.app_label)) ? "app,${local.app_label}" : "app"
 }
 
@@ -51,13 +50,6 @@ resource "vercel_project" "app" {
     repo              = var.git_repository
     production_branch = var.git_ref
   }
-
-  lifecycle {
-    precondition {
-      condition     = var.marketing_domain == "" || var.marketing_domain != var.app_domain
-      error_message = "marketing_domain must differ from app_domain."
-    }
-  }
 }
 
 resource "vercel_project_domain" "app" {
@@ -65,14 +57,8 @@ resource "vercel_project_domain" "app" {
   domain     = var.app_domain
 }
 
-resource "vercel_project_domain" "marketing" {
-  count      = var.marketing_domain == "" ? 0 : 1
-  project_id = vercel_project.app.id
-  domain     = var.marketing_domain
-}
-
 locals {
-  app_env = merge({
+  app_env = {
     APP_URL               = { value = local.app_url, sensitive = false }
     PUBLISH_DOMAIN        = { value = var.publish_domain, sensitive = false }
     CLOUDFLARE_ACCOUNT_ID = { value = var.cloudflare_account_id, sensitive = false }
@@ -84,7 +70,7 @@ locals {
     GOOGLE_CLIENT_SECRET  = { value = var.google_client_secret, sensitive = true }
     R2_API_TOKEN          = { value = var.r2_api_token, sensitive = true }
     TOKEN_ENCRYPTION_KEY  = { value = random_bytes.token_encryption_key.base64, sensitive = true }
-  }, var.marketing_domain == "" ? {} : { MARKETING_URL = { value = local.marketing_url, sensitive = false } })
+  }
 
   app_env_keys = toset(keys(local.app_env))
 }

@@ -516,6 +516,35 @@ test("presentation rows in the Doc metadata table are ignored (#56)", () => {
   assert.equal("Theme" in page.metadata, false);
 });
 
+test("metadata keys normalize to lowercase and pageTitle prefers metadata.title over h1 (#449)", async () => {
+  const { pageTitle } = await import("./types");
+  const doc: DocsDocument = {
+    documentId: "doc-case",
+    title: "File name",
+    body: {
+      content: [
+        {
+          startIndex: 1,
+          endIndex: 40,
+          table: {
+            rows: [
+              { tableCells: [cell("Metadata\n")] },
+              { tableCells: [cell("Title\n"), cell("Meta Title\n")] },
+              { tableCells: [cell("Description\n"), cell("Meta Desc\n")] },
+            ],
+          },
+        },
+        para("Heading Title\n", { style: "HEADING_1", start: 40, end: 54 }),
+      ],
+    },
+  };
+  const page = parseDocument(doc);
+  assert.deepEqual(page.metadata, { title: "Meta Title", description: "Meta Desc" });
+  assert.equal(pageTitle(page), "Meta Title");
+  assert.equal(pageTitle({ ...page, metadata: {} }), "Heading Title");
+  assert.equal(pageTitle({ ...page, metadata: {}, sections: [] }), page.path);
+});
+
 test("image alt comes from the Docs inline object description (#245)", () => {
   const page = parseDocument({
     body: {

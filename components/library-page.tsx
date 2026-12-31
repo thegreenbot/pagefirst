@@ -10,7 +10,6 @@ import { dashboardSites } from "@/lib/dashboard/data";
 import { databaseConfigured } from "@/lib/db/client";
 import { devMockEnabled } from "@/lib/dev/mode";
 import { pickerOffered } from "@/lib/google/config";
-import { editorHomeHref } from "@/lib/http/request-surface";
 import type { Library } from "@/lib/page/types";
 import { ServiceError } from "@/lib/service/context";
 import { EDITOR_SIGN_IN_REQUIRED, getEditorSession, safeReturnPath, serverSessionsEnabled } from "@/lib/session";
@@ -59,7 +58,7 @@ function firstQuery(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
-/** The signed-in page library. On the app host this is `/`. On one origin it is `/library`. */
+/** The signed-in page library and dashboard (`/`). */
 export async function LibraryPage({
   searchParams,
 }: {
@@ -77,7 +76,7 @@ export async function LibraryPage({
   if (sub && firstQuery(query.view) === "all") {
     const sites = await dashboardSites(sub).catch(() => []);
     if (sites.length === 1) redirect(`/sites/${encodeURIComponent(sites[0]!.id)}/pages`);
-    redirect(await editorHomeHref());
+    redirect("/");
   }
   if (sub) {
     return (

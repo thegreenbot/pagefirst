@@ -185,4 +185,11 @@ test("setMetadata rewrites the value cell and refuses deletion", () => {
     () => buildCommitRequests(doc, [{ op: "setMetadata", key: "missing", value: "x" }]),
     /Metadata key not found: missing/,
   );
+
+  doc.body!.content![0]!.table!.rows![1]!.tableCells![0]!.content![0]!.paragraph!.elements![0]!.textRun!.content = "Title\n";
+  const mixed = buildCommitRequests(doc, [{ op: "setMetadata", key: "title", value: "Studio 2" }]);
+  assert.deepEqual(mixed.requests, [
+    { deleteContentRange: { range: { startIndex: 23, endIndex: 29 } } },
+    { insertText: { text: "Studio 2", location: { index: 23 } } },
+  ]);
 });

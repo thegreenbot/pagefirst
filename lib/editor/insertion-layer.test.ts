@@ -64,3 +64,22 @@ test("a Columns cell plus stays visible and keeps the large hit box", () => {
   assert.match(html, /opacity-100/);
   assert.doesNotMatch(html, /opacity-0/);
 });
+
+test("a non-primary Columns cell start plus stays quiet until hovered or focused", () => {
+  const startSlot: InsertionSlot = {
+    key: "cols:0:0:0",
+    sectionId: "s1",
+    index: 0,
+    y: 50,
+    left: 10,
+    right: 100,
+    label: "Add at the start of column 1 of 2 of Columns block",
+    cell: { blockId: "cols", row: 0, col: 0, primary: false },
+  };
+  const html = renderToStaticMarkup(
+    createElement(InsertionLayer, { slots: [startSlot], nearKey: null, onInsert: () => undefined }),
+  );
+  assert.match(html, /opacity-0/);
+  assert.match(html, /focus-within:opacity-100/);
+});
+

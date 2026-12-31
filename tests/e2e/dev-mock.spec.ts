@@ -27,8 +27,7 @@ test("site workspace prepares a managed asset folder inside the bound Drive root
 });
 
 test("dev-mock signs in implicitly and lists the seed library", async ({ page }) => {
-  // On one origin (local / preview) the library is `/library`; `/` is marketing (#301).
-  await page.goto("/library");
+  await page.goto("/");
   await expect(page.getByRole("status").filter({ hasText: "Local mock" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await expect(page.getByText("These are sample pages.")).toHaveCount(0);
@@ -116,7 +115,8 @@ test.describe("column resize (cols-* tokens)", () => {
 
   test("preset and divider resize use layout tokens; undo restores", async ({ page }) => {
     const preview = await openSeed(page, "default-about");
-    await preview.locator(".columns").click({ position: { x: 4, y: 4 } });
+    await preview.locator(".columns p[data-pf-id]").first().hover();
+    await page.getByTestId("hover-hint").getByRole("button", { name: "Select Columns" }).click();
     await page.getByRole("button", { name: "Columns actions" }).click();
     await page.getByRole("menuitem", { name: /Column layout/ }).click();
     const sheet = page.getByRole("dialog", { name: "Column layout" });
@@ -155,6 +155,44 @@ test("dev banner theme switch changes the active theme", async ({ page }) => {
   await expect(page.frameLocator('iframe[title="Page preview"]').locator("[data-pf-id]").first()).toBeVisible();
 });
 
+test("hover hints let authors preview and select either a single atomic component or its wrapping organism", async ({ page }) => {
+  const preview = await openSeed(page, "default-about");
+  const innerParagraph = preview.locator(".columns p[data-pf-id]").first();
+  const columns = preview.locator(".columns[data-pf-id]").first();
+  await expect(innerParagraph).toBeVisible();
+
+  // Hovering an inner atomic component outlines both the atom and its wrapping organism, and shows a dual hover hint.
+  await innerParagraph.hover();
+  const hoverHint = page.getByTestId("hover-hint");
+  await expect(hoverHint).toBeVisible();
+  await expect(hoverHint.getByRole("button", { name: "Select Columns" })).toBeVisible();
+  await expect(hoverHint.getByRole("button", { name: "Select Text" })).toBeVisible();
+  await expect(innerParagraph).toHaveAttribute("data-pf-hover", "");
+  await expect(columns).toHaveAttribute("data-pf-hover-container", "");
+
+  // Hovering the wrapping organism button in the hint previews the whole organism outline; clicking selects it.
+  await hoverHint.getByRole("button", { name: "Select Columns" }).hover();
+  await expect(columns).toHaveAttribute("data-pf-hover", "");
+  await hoverHint.getByRole("button", { name: "Select Columns" }).click();
+  await expect(columns).toHaveAttribute("data-pf-selected", "");
+  await expect(page.getByRole("button", { name: "Columns actions" })).toBeVisible();
+  await expect(page.getByTestId("selection-hint")).toContainText("Columns");
+
+  // Clicking the inner atomic paragraph selects only that atom, keeping a breadcrumb to switch back to Columns.
+  await innerParagraph.click();
+  await expect(innerParagraph).toHaveAttribute("data-pf-selected", "");
+  await expect(columns).toHaveAttribute("data-pf-ancestor", "");
+  await expect(page.getByRole("button", { name: "Text actions" })).toBeVisible();
+  const selectionHint = page.getByTestId("selection-hint");
+  await expect(selectionHint).toBeVisible();
+  await expect(selectionHint.getByRole("button", { name: "Select Columns" })).toBeVisible();
+
+  // Switching back to the wrapping organism from the selection pill restores Columns selection.
+  await selectionHint.getByRole("button", { name: "Select Columns" }).click();
+  await expect(columns).toHaveAttribute("data-pf-selected", "");
+  await expect(page.getByRole("button", { name: "Columns actions" })).toBeVisible();
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
 
@@ -169,6 +207,45 @@ test.describe("on a phone", () => {
     await expect(page.getByText(/Moved Heading to position 2/)).toBeVisible();
     await sheet.getByRole("button", { name: "Done" }).tap();
     await expect(sheet).toBeHidden();
+  });
+
+  test("account menu stays inside the viewport on a phone", async ({ page }) => {
+    await openSeed(page, "default-about");
+    const nav = page.getByRole("navigation", { name: "App navigation" });
+    const account = nav.getByText("My Account", { exact: true });
+    await account.tap();
+    const organizations = nav.getByRole("link", { name: "Organizations" });
+    await expect(organizations).toBeVisible();
+    const menuBox = await organizations.locator("..").boundingBox();
+    expect(menuBox).not.toBeNull();
+    expect(menuBox!.x).toBeGreaterThanOrEqual(0);
+    expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(390);
+    // The open menu must sit above the closed floating Editor chip so taps reach menu links.
+    const linkBox = await organizations.boundingBox();
+    expect(linkBox).not.toBeNull();
+    const hitHref = await page.evaluate(({ x, y }) => {
+      const target = document.elementFromPoint(x, y)?.closest("a");
+      return target?.getAttribute("href") ?? null;
+    }, { x: linkBox!.x + linkBox!.width / 2, y: linkBox!.y + linkBox!.height / 2 });
+    expect(hitHref).toBe("/orgs");
+  });
+
+  test("tapping inside Columns selects the atomic text cleanly and lets the user switch to Columns", async ({ page }) => {
+    const preview = await openSeed(page, "default-about");
+    const innerParagraph = preview.locator(".columns p[data-pf-id]").first();
+    const columns = preview.locator(".columns[data-pf-id]").first();
+    await innerParagraph.tap();
+
+    // Only the single atomic Text component is selected, with no stacked column cell plus clutter.
+    await expect(innerParagraph).toHaveAttribute("data-pf-selected", "");
+    await expect(columns).toHaveAttribute("data-pf-ancestor", "");
+    await expect(page.getByRole("button", { name: "Text actions" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Add .* of Columns block$/ })).toHaveCount(0);
+
+    // Tapping Columns in the selection hierarchy pill switches to the wrapping organism.
+    await page.getByTestId("selection-hint").getByRole("button", { name: "Select Columns" }).tap();
+    await expect(columns).toHaveAttribute("data-pf-selected", "");
+    await expect(page.getByRole("button", { name: "Columns actions" })).toBeVisible();
   });
 });
 
@@ -185,6 +262,10 @@ test("the editor shares a keyboard-accessible app header on a narrow viewport", 
   await account.focus();
   await account.press("Enter");
   await expect(organizations).toBeVisible();
+  const menuBox = await organizations.locator("..").boundingBox();
+  expect(menuBox).not.toBeNull();
+  expect(menuBox!.x).toBeGreaterThanOrEqual(0);
+  expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(320);
   await organizations.focus();
   await organizations.press("Escape");
   await expect(organizations).toBeHidden();
@@ -211,4 +292,35 @@ test("insert a data table, edit a cell, and keep it after commit", async ({ page
   await expect(page.getByRole("status").filter({ hasText: "Committed." })).toBeVisible();
   await page.reload();
   await expect(page.frameLocator('iframe[title="Page preview"]').locator("table")).toContainText("Apples");
+});
+
+test("page metadata edits persist to the Doc on commit and clearing persists across reload (#449)", async ({ page }) => {
+  await openSeed(page, "seed-empty");
+  await chipClick(page, "Page settings");
+  const inspector = page.getByRole("dialog", { name: "Inspector" });
+  const titleInput = inspector.getByLabel("title", { exact: true });
+  const descInput = inspector.getByLabel("description", { exact: true });
+  await expect(titleInput).toHaveValue("Empty page");
+  await expect(descInput).toHaveValue("");
+
+  await titleInput.fill("Updated Meta Title");
+  await descInput.fill("Updated Meta Desc");
+  await inspector.getByRole("button", { name: "Commit to Doc" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Committed." })).toBeVisible();
+
+  await page.reload();
+  await chipClick(page, "Page settings");
+  const reloaded = page.getByRole("dialog", { name: "Inspector" });
+  await expect(reloaded.getByLabel("title", { exact: true })).toHaveValue("Updated Meta Title");
+  await expect(reloaded.getByLabel("description", { exact: true })).toHaveValue("Updated Meta Desc");
+
+  await reloaded.getByLabel("description", { exact: true }).fill("");
+  await reloaded.getByRole("button", { name: "Commit to Doc" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Committed." })).toBeVisible();
+
+  await page.reload();
+  await chipClick(page, "Page settings");
+  const cleared = page.getByRole("dialog", { name: "Inspector" });
+  await expect(cleared.getByLabel("title", { exact: true })).toHaveValue("Updated Meta Title");
+  await expect(cleared.getByLabel("description", { exact: true })).toHaveValue("");
 });

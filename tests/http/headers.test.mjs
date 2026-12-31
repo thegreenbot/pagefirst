@@ -17,11 +17,11 @@ describe("security headers", () => {
     return policy.match(/'nonce-([^']+)'/)?.[1];
   }
 
-  // `/` is the dogfooded marketing site (published CSP). Nonce CSP is on editor routes.
-  for (const path of ["/library", "/edit/doc1"]) {
-    test(`${path} sends a nonce CSP and every script carries the nonce`, async () => {
+  for (const path of ["/", "/edit/doc1"]) {
+    test(`${path} sends a nonce CSP, noindex header, and every script carries the nonce`, async () => {
       const res = await fetch(`${app.base}${path}`, { headers: signedIn });
       assert.equal(res.status, 200);
+      assert.equal(res.headers.get("x-robots-tag"), "noindex, nofollow");
       const policy = res.headers.get("content-security-policy");
       assert.match(policy, /script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
       assert.match(policy, /frame-ancestors 'none'/);
@@ -45,22 +45,22 @@ describe("security headers", () => {
   });
 
   test("each request gets a different nonce", async () => {
-    const a = nonceOf(await fetch(`${app.base}/library`));
-    const b = nonceOf(await fetch(`${app.base}/library`));
+    const a = nonceOf(await fetch(`${app.base}/`));
+    const b = nonceOf(await fetch(`${app.base}/`));
     assert.ok(a && b && a !== b);
   });
 
-  test("marketing home uses published-site CSP", async () => {
-    const res = await fetch(`${app.base}/`);
-    assert.equal(res.status, 200);
-    const policy = res.headers.get("content-security-policy");
-    assert.match(policy, /default-src 'none'/);
-    assert.match(policy, /script-src 'none'/);
-    assert.match(policy, /frame-ancestors 'none'/);
+  test("GET /library permanently redirects to / preserving query params", async () => {
+    const res = await fetch(`${app.base}/library?foo=1`, { redirect: "manual" });
+    assert.equal(res.status, 308);
+    const loc = new URL(res.headers.get("location"), app.base);
+    assert.equal(loc.pathname, "/");
+    assert.equal(loc.search, "?foo=1");
+    assert.equal(res.headers.get("x-robots-tag"), "noindex, nofollow");
   });
 
   test("pages and API routes send the baseline headers", async () => {
-    for (const path of ["/library", "/api/pages"]) {
+    for (const path of ["/", "/api/pages"]) {
       const res = await fetch(`${app.base}${path}`);
       assert.match(res.headers.get("strict-transport-security") ?? "", /max-age=\d+/, path);
       assert.equal(res.headers.get("x-content-type-options"), "nosniff", path);

@@ -62,3 +62,30 @@ test("pickNearSlot keeps the current plus while the pointer stays in its hit box
   assert.equal(pickNearSlot(slots, 100, "between", INSERT_HIT_FINE), "between");
   assert.equal(pickNearSlot(slots, null, "between", INSERT_HIT_FINE), null);
 });
+
+test("pickNearSlot uses x to distinguish side-by-side column cell slots", () => {
+  const leftCol: InsertionSlot = {
+    key: "cols:0:0:1",
+    sectionId: "s1",
+    index: 1,
+    y: 120,
+    left: 20,
+    right: 200,
+    label: "Add at the end of column 1 of 2 of Columns block",
+    cell: { blockId: "cols", row: 0, col: 0, primary: true },
+  };
+  const rightCol: InsertionSlot = {
+    key: "cols:0:1:1",
+    sectionId: "s1",
+    index: 1,
+    y: 120,
+    left: 240,
+    right: 420,
+    label: "Add at the end of column 2 of 2 of Columns block",
+    cell: { blockId: "cols", row: 0, col: 1, primary: true },
+  };
+  const slots = [leftCol, rightCol];
+  assert.equal(pickNearSlot(slots, 120, null, INSERT_HIT_FINE, undefined, 100), "cols:0:0:1");
+  assert.equal(pickNearSlot(slots, 120, "cols:0:0:1", INSERT_HIT_FINE, undefined, 300), "cols:0:1:1");
+});
+

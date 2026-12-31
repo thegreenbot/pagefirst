@@ -7,9 +7,11 @@ import { AppHeaderView, type AppNavigation } from "@/components/app-header-view"
 import { DomainsPanel } from "@/components/editor/domains-panel";
 import { BlockActions } from "@/components/editor/block-actions";
 import { ColumnDividers, ColumnLayoutPanel, ColumnSheet } from "@/components/editor/column-layout";
+import { ComponentHints } from "@/components/editor/component-hints";
 import { EditorChip } from "@/components/editor/editor-chip";
 import { EditorMenu } from "@/components/editor/editor-menu";
 import { ReorderSheet } from "@/components/editor/reorder-sheet";
+import { highlightIdsFor, resolveComponentHierarchy } from "@/lib/editor/component-select";
 import { resolveLinkTarget } from "@/lib/editor/link-target";
 import { duplicateNode, nodeLabel, nodeSnippet } from "@/lib/editor/reorder";
 import { resolveDropTarget, siblingMoveIndex, type DropTarget } from "@/lib/editor/drop-target";
@@ -27,6 +29,7 @@ import type { CropRect } from "@/lib/editor/crop";
 import { INSERT_HIT_COARSE, INSERT_HIT_FINE, pickNearSlot } from "@/lib/editor/insertion-hit";
 import { cellInsertionSlots, insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
 import { applyOps } from "@/lib/page/ops";
+import { coalescePending } from "@/lib/editor/pending";
 import { rebaseOps } from "@/lib/editor/rebase";
 import { STUDIO_IMAGE_ID, STUDIO_IMAGE_SVG } from "@/lib/page/fixture-media";
 import { ImportReview } from "./import-review";
@@ -90,28 +93,10 @@ function createModel(page: Page): EditorState {
   };
 }
 
-function coalesce(pending: Op[], op: Op, merge = false): Op[] {
-  const last = pending[pending.length - 1];
-  // Dragging a column divider sends an edit per step; the drag is one pending op and one undo step.
-  if (merge && op.op === "setBlockOptions" && last?.op === "setBlockOptions" && last.nodeId === op.nodeId) {
-    return [...pending.slice(0, -1), op];
-  }
-  if (
-    op.op === "replaceText" &&
-    last?.op === "replaceText" &&
-    last.nodeId === op.nodeId
-  ) {
-    return [...pending.slice(0, -1), op];
-  }
-  return [...pending, op];
-}
-
 function applyEdit(state: EditorState, op: Op, merge = false): EditorState {
   const draft = applyOps(structuredClone(state.draft), [op]);
   if (!draft?.sections) throw new Error("Edit failed");
-  const pending = coalesce(state.pending, op, merge);
-  // Typing into one node again replaces its pending op, so it stays one undo step.
-  const merged = pending.length === state.pending.length;
+  const { pending, merged } = coalescePending(state.pending, op, merge);
   const history = merged ? state.history : [...state.history, { draft: state.draft, pending: state.pending }].slice(-HISTORY_LIMIT);
   return { ...state, draft, pending, history, future: merged ? state.future : [] };
 }
@@ -335,6 +320,9 @@ export function PageEditor({
   const [usage, setUsage] = useState<PublishUsage | null>(null);
   const [publicCopy, setPublicCopy] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [previewHoverId, setPreviewHoverId] = useState<string | null>(null);
+  const [formatBarOpen, setFormatBarOpen] = useState(false);
   const [tableError, setTableError] = useState<{ slot: InsertionSlot; message: string } | null>(null);
   const [focusToken, setFocusToken] = useState(0);
   const [rects, setRects] = useState<NodeRect[]>([]);
@@ -392,16 +380,35 @@ export function PageEditor({
   const located = locate(draft, selectedId);
   const sectionSlots = useMemo(() => insertionSlots(draft.sections, rects), [draft.sections, rects]);
   const topNode = located ? (located.block ?? located.prose ?? null) : null;
-  const columnsId = topNode?.kind === "block" && topNode.name === "columns" ? topNode.id : null;
+  const innerProse = located?.block && located.prose ? located.prose : null;
+  const selectedColumns = !innerProse && topNode?.kind === "block" && topNode.name === "columns" ? topNode : null;
+  const columnsId = selectedColumns?.id ?? null;
   const cellSlots = cellInsertionSlots(draft.sections, rects, columnsId);
   const slots = [...sectionSlots, ...cellSlots];
   const topRect = topNode ? rects.find((rect) => rect.id === topNode.id) : undefined;
   const topSection = located?.section;
   const topIndex = topNode && topSection ? topSection.children.findIndex((child) => child.id === topNode.id) : -1;
-  const innerProse = located?.block && located.prose ? located.prose : null;
   const actionNode = innerProse ?? topNode;
   const actionRect = actionNode ? rects.find((rect) => rect.id === actionNode.id) : undefined;
   const innerPlace = innerProse ? locateNode(draft, innerProse.id) : null;
+  const selectedHierarchy = useMemo(() => resolveComponentHierarchy(draft, selectedId), [draft, selectedId]);
+  const hoveredHierarchy = useMemo(() => resolveComponentHierarchy(draft, hoveredId), [draft, hoveredId]);
+  const hoveredRect = hoveredHierarchy ? rects.find((rect) => rect.id === hoveredHierarchy.target.id) ?? null : null;
+  const hoverHighlight = useMemo(() => {
+    if (dragging || previewing) return { id: null, containerId: null };
+    if (previewHoverId) {
+      if (selectedHierarchy?.organism?.id === previewHoverId) {
+        return { id: previewHoverId, containerId: null };
+      }
+      const next = highlightIdsFor(hoveredHierarchy, previewHoverId);
+      return { id: next.primaryId, containerId: next.containerId };
+    }
+    if (!hoveredHierarchy || hoveredHierarchy.target.id === selectedId) {
+      return { id: null, containerId: null };
+    }
+    const next = highlightIdsFor(hoveredHierarchy, null);
+    return { id: next.primaryId, containerId: next.containerId };
+  }, [dragging, previewing, previewHoverId, selectedHierarchy, hoveredHierarchy, selectedId]);
   const styleTag =
     located?.prose && styleTags.includes(located.prose.tag) ? located.prose.tag : null;
   const needsDeepSettings = Boolean(located?.prose && (located.prose.tag === "ul" || located.prose.tag === "ol"));
@@ -436,9 +443,18 @@ export function PageEditor({
   const slotsRef = useRef(slots);
   slotsRef.current = slots;
   const [nearKey, setNearKey] = useState<string | null>(null);
-  function onPreviewPointer(y: number | null) {
+  function onPreviewPointer(y: number | null, x: number | null = null) {
     const hit = coarsePointerRef.current ? INSERT_HIT_COARSE : INSERT_HIT_FINE;
-    setNearKey((current) => pickNearSlot(slotsRef.current, y, current, hit));
+    setNearKey((current) => pickNearSlot(slotsRef.current, y, current, hit, undefined, x));
+  }
+  function onPreviewHover(id: string | null) {
+    setHoveredId(id);
+    if (id === null) setPreviewHoverId(null);
+  }
+  function selectComponent(id: string | null) {
+    setSelectedId(id);
+    setHoveredId(null);
+    setPreviewHoverId(null);
   }
 
   function edit(op: Op, merge = false): boolean {
@@ -661,10 +677,30 @@ export function PageEditor({
     }
   }
 
+  function duplicateInner(nodeId: string) {
+    const place = locateNode(modelRef.current.draft, nodeId);
+    if (place.kind !== "cell") return;
+    const copy = duplicateNode(place.node) as Prose;
+    if (
+      edit({
+        op: "insertCellProse",
+        blockId: place.block.id,
+        row: place.row,
+        col: place.col,
+        index: place.index + 1,
+        node: copy,
+      })
+    ) {
+      setSelectedId(copy.id);
+      setAnnouncement(`Duplicated ${nodeLabel(place.node)}.`);
+    }
+  }
+
   function deleteTopNode(nodeId: string) {
     const node = locate(modelRef.current.draft, nodeId);
-    const label = node?.block ? nodeLabel(node.block) : node?.prose ? nodeLabel(node.prose) : "block";
-    if (node?.block?.name === "data-table") {
+    const deletingInner = Boolean(node?.block && node.prose);
+    const label = node?.prose ? nodeLabel(node.prose) : node?.block ? nodeLabel(node.block) : "block";
+    if (!deletingInner && node?.block?.name === "data-table") {
       const trashSheet = window.confirm("Unlink this data table? OK keeps the Google Sheet. Cancel leaves the table. Use the next prompt to trash the Sheet.");
       if (!trashSheet && !window.confirm("Remove the table from the page and keep the Sheet?")) return;
       const alsoTrash = window.confirm("Also trash the Google Sheet?");
@@ -675,7 +711,7 @@ export function PageEditor({
       });
     }
     if (edit({ op: "removeNode", nodeId })) {
-      setSelectedId(null);
+      setSelectedId(deletingInner && node?.block ? node.block.id : null);
       setAnnouncement(`Deleted ${label}.`);
     }
   }
@@ -840,7 +876,11 @@ export function PageEditor({
       return;
     }
     const current = modelRef.current;
-    if (current.pending.length > 0 || publishingRef.current) return;
+    if (publishingRef.current) return;
+    if (current.pending.length > 0) {
+      setStatus("Commit your edits before publishing.");
+      return;
+    }
     publishingRef.current = true;
     setPublishing(true);
     try {
@@ -915,6 +955,8 @@ export function PageEditor({
     modelRef.current = next;
     setModel(next);
     setSelectedId(null);
+    setHoveredId(null);
+    setPreviewHoverId(null);
     setRects([]);
     setEditingText(false);
     setNearKey(null);
@@ -1070,8 +1112,11 @@ export function PageEditor({
               tokensCss={tokenStyle}
               nonce={nonce}
               selectedId={previewing ? null : selectedId}
+              ancestorId={previewing ? null : (selectedHierarchy?.organism?.id ?? null)}
+              hoverHighlight={hoverHighlight}
               focusToken={focusToken}
-              onSelect={setSelectedId}
+              onSelect={selectComponent}
+              onHover={onPreviewHover}
               onNavigate={onCanvasLink}
               onText={onPreviewText}
               onLayout={setRects}
@@ -1085,12 +1130,27 @@ export function PageEditor({
                 edit({ op: "setTag", nodeId: located.prose.id, tag });
               }}
               onEditingChange={setEditingText}
+              onFormatOpenChange={setFormatBarOpen}
               resolveLocalImage={sandbox ? resolveSandboxImage : undefined}
               overlay={previewing ? null :
                 <>
                   {dragging ? null : <InsertionLayer slots={slots} nearKey={nearKey} onInsert={insertAt} />}
-                  {topNode?.kind === "block" && topNode.name === "columns" && topRect && !dragging ? (
-                    <ColumnDividers block={topNode} rect={topRect} onSet={(options, merge) => setColumnOptions(topNode.id, options, merge)} />
+                  {dragging ? null : (
+                    <ComponentHints
+                      selected={selectedHierarchy}
+                      selectedRect={actionRect ?? null}
+                      selectedIsImage={Boolean(imageNode)}
+                      coarsePointer={coarsePointer}
+                      hideSelectedBar={!coarsePointer && formatBarOpen}
+                      hovered={hoveredHierarchy}
+                      hoveredRect={hoveredRect}
+                      previewHoverId={previewHoverId}
+                      onSelect={selectComponent}
+                      onPreviewHover={setPreviewHoverId}
+                    />
+                  )}
+                  {selectedColumns && topRect && !dragging ? (
+                    <ColumnDividers block={selectedColumns} rect={topRect} onSet={(options, merge) => setColumnOptions(selectedColumns.id, options, merge)} />
                   ) : null}
                   {imageNode && imageRect && !dragging ? (
                     <ImageControls
@@ -1112,7 +1172,7 @@ export function PageEditor({
                                 initialCrop: info.crop,
                                 isCropped: info.isCropped,
                                 sandboxSignedIn,
-                                loginHref: "/api/auth/google?return=%2Flibrary",
+                                loginHref: "/api/auth/google",
                                 onApplyCrop: (blob: Blob, crop: CropRect) => {
                                   try {
                                     const newId = storeSandboxImage(blob);
@@ -1138,23 +1198,6 @@ export function PageEditor({
                       }}
                     />
                   ) : null}
-                  {innerProse && topNode && topRect && topSection && !dragging ? (
-                    <BlockActions
-                      label={nodeLabel(topNode)}
-                      rect={topRect}
-                      resolveDrop={() => null}
-                      canMoveUp={topIndex > 0}
-                      canMoveDown={topIndex >= 0 && topIndex < topSection.children.length - 1}
-                      onMove={(direction) => moveBlock(topSection.id, topNode.id, direction)}
-                      onDuplicate={() => duplicateTopNode(topSection.id, topNode.id)}
-                      onDelete={() => deleteTopNode(topNode.id)}
-                      onReorder={() => setReordering(true)}
-                      onColumnLayout={topNode.kind === "block" && topNode.name === "columns" ? () => setColumnSheet(true) : undefined}
-                      onDrop={() => undefined}
-                      onDragChange={setDragging}
-                      showGrip={false}
-                    />
-                  ) : null}
                   {actionNode && actionRect && topSection && !(imageNode && compactChrome) ? (
                     <BlockActions
                       label={nodeLabel(actionNode)}
@@ -1177,13 +1220,13 @@ export function PageEditor({
                           : topIndex >= 0 && topIndex < topSection.children.length - 1
                       }
                       onMove={(direction) => (innerProse ? moveInner(innerProse.id, direction) : moveBlock(topSection.id, actionNode.id, direction))}
-                      onDuplicate={() => duplicateTopNode(topSection.id, actionNode.id)}
+                      onDuplicate={() => (innerProse ? duplicateInner(innerProse.id) : duplicateTopNode(topSection.id, actionNode.id))}
                       onDelete={() => deleteTopNode(actionNode.id)}
-                      onReorder={() => setReordering(true)}
-                      onColumnLayout={!innerProse && topNode?.kind === "block" && topNode.name === "columns" ? () => setColumnSheet(true) : undefined}
+                      onReorder={innerProse ? undefined : () => setReordering(true)}
+                      onColumnLayout={selectedColumns ? () => setColumnSheet(true) : undefined}
+                      parentOrganism={innerProse && topNode ? { label: nodeLabel(topNode), onSelect: () => selectComponent(topNode.id) } : undefined}
                       onDrop={(target) => applyDrop(actionNode.id, target)}
                       onDragChange={setDragging}
-                      showMenu={!innerProse}
                     />
                   ) : null}
                 </>
@@ -1307,7 +1350,17 @@ export function PageEditor({
               ) : null}
               {hasSite ? <BrandPanel theme={previewTheme} brand={brand} onChange={changeBrand} /> : null}
               {!sandbox && hasSite ? <DomainsPanel siteId={siteId} /> : null}
-              <MetadataEditor metadata={draft.metadata} onEdit={edit} />
+              <MetadataEditor
+                metadata={draft.metadata}
+                dirty={dirty}
+                committing={committing}
+                sandbox={sandbox}
+                status={status}
+                onEdit={edit}
+                onCommit={() => {
+                  void onCommit();
+                }}
+              />
             </div>
           </aside>
         </>
@@ -1415,20 +1468,48 @@ function ListEditor({ node, onEdit }: { node: Prose; onEdit: (op: Op) => boolean
 
 function MetadataEditor({
   metadata,
+  dirty,
+  committing,
+  sandbox,
+  status,
   onEdit,
+  onCommit,
 }: {
   metadata: Record<string, string>;
-  onEdit: (op: Op) => boolean;
+  dirty: boolean;
+  committing: boolean;
+  sandbox: boolean;
+  status: string;
+  onEdit: (op: Op, merge?: boolean) => boolean;
+  onCommit: () => void;
 }) {
   return (
-    <details className="mt-10 border border-rule">
+    <details open className="mt-6 border border-rule">
       <summary className="cursor-pointer bg-paper-2 px-4 py-3 text-sm text-ink">
         Page metadata
       </summary>
       <div className="grid gap-4 border-t border-rule px-4 py-4">
+        <p className="text-xs text-ink-soft">
+          {sandbox
+            ? "Page metadata is stored in the Doc's metadata table. Edits here stay in this tab."
+            : "Stored in the Google Doc's metadata table and written when you commit."}
+        </p>
         {(["title", "description"] as const).map((key) => (
           <MetaField key={key} name={key} value={metadata[key] ?? ""} onEdit={onEdit} />
         ))}
+        {!sandbox ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={!dirty || committing}
+              onClick={onCommit}
+            >
+              {committing ? "Committing…" : "Commit to Doc"}
+            </button>
+            {status ? <p className="text-xs text-ink-soft">{status}</p> : null}
+          </div>
+        ) : null}
       </div>
     </details>
   );
@@ -1441,25 +1522,16 @@ function MetaField({
 }: {
   name: "title" | "description";
   value: string;
-  onEdit: (op: Op) => boolean;
+  onEdit: (op: Op, merge?: boolean) => boolean;
 }) {
-  const [draft, setDraft] = useState(value);
-
-  useEffect(() => {
-    setDraft(value);
-  }, [value]);
-
   return (
     <label className="block text-sm text-ink">
       <span className="text-xs font-medium uppercase tracking-[0.14em] text-ink-soft">{name}</span>
       <input
         type="text"
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={() => {
-          if (draft === value) return;
-          const ok = onEdit({ op: "setMetadata", key: name, value: draft });
-          if (!ok) setDraft(value);
+        value={value}
+        onChange={(event) => {
+          onEdit({ op: "setMetadata", key: name, value: event.target.value }, true);
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();

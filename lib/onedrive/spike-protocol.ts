@@ -262,7 +262,7 @@ export function isTrustedPickerInitialize(input: {
 
 function cell(value: string | boolean | undefined): string {
   const raw = value === undefined ? "—" : String(value);
-  return raw.replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim() || "—";
+  return raw.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim() || "—";
 }
 
 function formatAccount(accountType: MicrosoftAccountType): string {

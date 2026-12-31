@@ -44,16 +44,22 @@ type Props = {
   tokensCss: string;
   nonce: string;
   selectedId: string | null;
+  /** Wrapping organism id when an inner atomic component is selected. */
+  ancestorId?: string | null;
+  /** Explicit hover highlight sent to the iframe (keeps outlines live while hovering overlay hints). */
+  hoverHighlight?: { id: string | null; containerId: string | null };
   /** Bumped when the editor wants the selected node focused in the page. */
   focusToken: number;
   onSelect: (id: string) => void;
+  /** Hovered component id under a fine pointer, or null when leaving the preview. */
+  onHover?: (id: string | null) => void;
   /** A link in the page was clicked (#412). The raw href; the editor decides where it goes. */
   onNavigate?: (href: string) => void;
   onText: (id: string, text: string, marks: Mark[]) => void;
   /** Boxes of the tagged elements, reported after every layout change. */
   onLayout?: (rects: NodeRect[]) => void;
-  /** Pointer height inside the frame, null when it leaves. */
-  onPointer?: (y: number | null) => void;
+  /** Pointer coordinates inside the frame, null when it leaves. */
+  onPointer?: (y: number | null, x?: number | null) => void;
   /** Drawn over the frame, in its coordinates (insertion points). */
   overlay?: ReactNode;
   /**
@@ -70,6 +76,8 @@ type Props = {
   onStyle?: (tag: ProseTag) => void;
   /** Fired when the caret enters or leaves editable text (for quiet chrome). */
   onEditingChange?: (editing: boolean) => void;
+  /** Fired when desktop inline text selection opens the floating format toolbar. */
+  onFormatOpenChange?: (open: boolean) => void;
   /** When provided, images come only from this local resolver and links stay inside the editor. */
   resolveLocalImage?: (src: string) => Blob | null;
 };
@@ -85,8 +93,11 @@ export function PreviewFrame({
   tokensCss,
   nonce,
   selectedId,
+  ancestorId = null,
+  hoverHighlight,
   focusToken,
   onSelect,
+  onHover,
   onNavigate,
   onText,
   onLayout,
@@ -98,6 +109,7 @@ export function PreviewFrame({
   styleTag = null,
   onStyle,
   onEditingChange,
+  onFormatOpenChange,
   resolveLocalImage,
 }: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -114,8 +126,42 @@ export function PreviewFrame({
   const [linkRequest, setLinkRequest] = useState(0);
   const lastEditedId = useRef<string | null>(null);
   const readyRef = useRef(false);
-  const latest = useRef({ html, selectedId, onSelect, onNavigate, onText, onLayout, onPointer, themeError, themeNote, themeSignal, onEditingChange, resolveLocalImage });
-  latest.current = { html, selectedId, onSelect, onNavigate, onText, onLayout, onPointer, themeError, themeNote, themeSignal, onEditingChange, resolveLocalImage };
+  const latest = useRef({
+    html,
+    selectedId,
+    ancestorId,
+    hoverHighlight,
+    onSelect,
+    onHover,
+    onNavigate,
+    onText,
+    onLayout,
+    onPointer,
+    themeError,
+    themeNote,
+    themeSignal,
+    onEditingChange,
+    onFormatOpenChange,
+    resolveLocalImage,
+  });
+  latest.current = {
+    html,
+    selectedId,
+    ancestorId,
+    hoverHighlight,
+    onSelect,
+    onHover,
+    onNavigate,
+    onText,
+    onLayout,
+    onPointer,
+    themeError,
+    themeNote,
+    themeSignal,
+    onEditingChange,
+    onFormatOpenChange,
+    resolveLocalImage,
+  };
   const seenSignal = useRef(themeSignal);
   const pendingTheme = useRef<string | null>(null);
   const themeView = useRef({ html, themeError, themeNote });
@@ -152,10 +198,16 @@ export function PreviewFrame({
             const note = latest.current.themeSignal !== undefined ? latest.current.themeNote : null;
             showHtml(note ? injectThemeIssues(latest.current.html, note) : latest.current.html);
           }
-          post(refs, { pf: 1, type: "select", id: latest.current.selectedId });
+          post(refs, { pf: 1, type: "select", id: latest.current.selectedId, ancestorId: latest.current.ancestorId });
+          if (latest.current.hoverHighlight) {
+            post(refs, { pf: 1, type: "hover", id: latest.current.hoverHighlight.id, containerId: latest.current.hoverHighlight.containerId });
+          }
           break;
         case "select":
           latest.current.onSelect(message.id);
+          break;
+        case "hover":
+          latest.current.onHover?.(message.id);
           break;
         case "text":
           // The bridge drops any render it deferred while the author typed and
@@ -176,6 +228,7 @@ export function PreviewFrame({
           if (message.id === null) {
             setSelection(null);
             latest.current.onEditingChange?.(false);
+            latest.current.onFormatOpenChange?.(false);
             break;
           }
           const { pf: _pf, type: _type, ...rest } = message;
@@ -184,6 +237,7 @@ export function PreviewFrame({
           lastEditedId.current = message.id;
           setSelection(rest as SelectionState);
           latest.current.onEditingChange?.(true);
+          latest.current.onFormatOpenChange?.(!message.collapsed || message.link !== null);
           // On a phone the keyboard hides the lower part of the page: keep the caret above it and the toolbar.
           if (window.matchMedia("(pointer: coarse)").matches && window.visualViewport && frameRef.current) {
             const caret = frameRef.current.getBoundingClientRect().top + message.bottom;
@@ -199,10 +253,10 @@ export function PreviewFrame({
           if (message.cmd === "link") setLinkRequest((value) => value + 1);
           break;
         case "pointer":
-          // Ignore iframe mouseleave: moving onto the overlay `+` leaves the
+          // Ignore iframe mouseleave: moving onto the overlay `+` or hover hint leaves the
           // frame but stays inside this wrapper (#432). Wrapper mouseleave clears.
           if (message.y === null) break;
-          latest.current.onPointer?.(message.y);
+          latest.current.onPointer?.(message.y, message.x ?? null);
           break;
         case "layout":
           latest.current.onLayout?.(message.rects);
@@ -258,8 +312,14 @@ export function PreviewFrame({
   useEffect(() => {
     const focus = focusToken !== focusedToken.current;
     focusedToken.current = focusToken;
-    post(refs, { pf: 1, type: "select", id: selectedId, focus });
-  }, [refs, selectedId, focusToken]);
+    post(refs, { pf: 1, type: "select", id: selectedId, focus, ancestorId });
+  }, [refs, selectedId, ancestorId, focusToken]);
+
+  const hoverId = hoverHighlight?.id ?? null;
+  const hoverContainerId = hoverHighlight?.containerId ?? null;
+  useEffect(() => {
+    post(refs, { pf: 1, type: "hover", id: hoverId, containerId: hoverContainerId });
+  }, [refs, hoverId, hoverContainerId]);
 
   function format(command: FormatCommand) {
     // The link field takes focus from the page, which then reports no selection; fall back to the last one.
@@ -276,9 +336,13 @@ export function PreviewFrame({
         if (event.target === frameRef.current) return;
         const frame = frameRef.current;
         if (!frame) return;
-        latest.current.onPointer?.(event.clientY - frame.getBoundingClientRect().top);
+        const box = frame.getBoundingClientRect();
+        latest.current.onPointer?.(event.clientY - box.top, event.clientX - box.left);
       }}
-      onMouseLeave={() => latest.current.onPointer?.(null)}
+      onMouseLeave={() => {
+        latest.current.onPointer?.(null, null);
+        latest.current.onHover?.(null);
+      }}
     >
       <iframe
         ref={frameRef}
