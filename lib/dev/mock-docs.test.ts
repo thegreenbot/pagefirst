@@ -236,4 +236,92 @@ describe("mock Google Docs", () => {
     assert.deepEqual(texts(page), ["h1:Imported"]);
     await assert.rejects(() => client.fetchDocument("t", "missing"), /\(404\)/);
   });
+
+  test("setMetadata creates, appends, updates mixed-case keys, deletes, and recreates the metadata table (#449)", async () => {
+    let page = await blank();
+    assert.deepEqual(page.metadata, {});
+
+    // New Doc has no metadata table: create it with title + description.
+    page = await run(page, [
+      { op: "setMetadata", key: "title", value: "First Title" },
+      { op: "setMetadata", key: "description", value: "First Desc" },
+    ]);
+    assert.deepEqual(page.metadata, { title: "First Title", description: "First Desc" });
+    const reloaded1 = await getPage(ctx, page.fileId);
+    assert.deepEqual(reloaded1?.page.metadata, { title: "First Title", description: "First Desc" });
+
+    // Append a missing key row and update an existing key with mixed casing.
+    page = await run(page, [
+      { op: "setMetadata", key: "Title", value: "Updated Title" },
+      { op: "setMetadata", key: "author", value: "Ada" },
+    ]);
+    assert.deepEqual(page.metadata, { title: "Updated Title", description: "First Desc", author: "Ada" });
+
+    // Delete one key (row) while keeping the others.
+    page = await run(page, [{ op: "setMetadata", key: "description", value: "" }]);
+    assert.deepEqual(page.metadata, { title: "Updated Title", author: "Ada" });
+
+    // Delete the remaining keys: removes the metadata table and pg/meta.
+    page = await run(page, [
+      { op: "setMetadata", key: "title", value: "" },
+      { op: "setMetadata", key: "author", value: "" },
+    ]);
+    assert.deepEqual(page.metadata, {});
+    const afterEmpty = await mock.client().fetchDocument("t", page.fileId);
+    assert.equal(afterEmpty.namedRanges?.["pg/meta"], undefined);
+    assert.ok(!(afterEmpty.body?.content ?? []).some((el) => el.table));
+
+    // Re-setting metadata recreates the table cleanly.
+    page = await run(page, [{ op: "setMetadata", key: "description", value: "Recreated" }]);
+    assert.deepEqual(page.metadata, { description: "Recreated" });
+    const reloaded2 = await getPage(ctx, page.fileId);
+    assert.deepEqual(reloaded2?.page.metadata, { description: "Recreated" });
+  });
+
+  test("single commit mixes insertProse, replaceText, and setMetadata including set -> clear -> set", async () => {
+    let page = await blank();
+    const section = page.sections[0]!.id;
+    page = await run(page, [
+      { op: "insertProse", sectionId: section, index: 0, node: prose("h", "Heading", "h1") },
+      { op: "replaceText", nodeId: "h", text: "Updated Heading" },
+      { op: "setMetadata", key: "title", value: "Draft" },
+      { op: "setMetadata", key: "title", value: "" },
+      { op: "setMetadata", key: "title", value: "Final Title" },
+      { op: "setMetadata", key: "description", value: "Final Desc" },
+    ]);
+    assert.deepEqual(texts(page), ["h1:Updated Heading"]);
+    assert.deepEqual(page.metadata, { title: "Final Title", description: "Final Desc" });
+  });
+
+  test("insertTableRow and deleteTableRow validate table start, row index, and last-row deletion", async () => {
+    const page = await run(await blank(), [{ op: "setMetadata", key: "title", value: "One" }]);
+    const doc = await mock.client().fetchDocument("t", page.fileId);
+    const table = (doc.body?.content ?? []).find((el) => el.table);
+    assert.ok(table?.startIndex != null);
+    const client = mock.client();
+
+    await assert.rejects(
+      () => client.batchUpdate("t", page.fileId, [{ insertTableRow: { tableCellLocation: { tableStartLocation: { index: 999 }, rowIndex: 0 }, insertBelow: true } }]),
+      /no table starts/,
+    );
+    await assert.rejects(
+      () => client.batchUpdate("t", page.fileId, [{ insertTableRow: { tableCellLocation: { tableStartLocation: { index: table.startIndex }, rowIndex: 99 }, insertBelow: true } }]),
+      /outside the table/,
+    );
+    await assert.rejects(
+      () => client.batchUpdate("t", page.fileId, [{ deleteTableRow: { tableCellLocation: { tableStartLocation: { index: 999 }, rowIndex: 0 } } }]),
+      /no table starts/,
+    );
+    await assert.rejects(
+      () => client.batchUpdate("t", page.fileId, [{ deleteTableRow: { tableCellLocation: { tableStartLocation: { index: table.startIndex }, rowIndex: 99 } } }]),
+      /outside the table/,
+    );
+
+    // Delete row 1, leaving only row 0, then verify deleting the only row fails.
+    await client.batchUpdate("t", page.fileId, [{ deleteTableRow: { tableCellLocation: { tableStartLocation: { index: table.startIndex }, rowIndex: 1 } } }]);
+    await assert.rejects(
+      () => client.batchUpdate("t", page.fileId, [{ deleteTableRow: { tableCellLocation: { tableStartLocation: { index: table.startIndex }, rowIndex: 0 } } }]),
+      /only row/,
+    );
+  });
 });

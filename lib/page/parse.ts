@@ -350,9 +350,9 @@ function readMetadata(el: DocsStructuralElement, metadata: Record<string, string
   const rows = el.table?.rows ?? [];
   for (let rowIndex = 1; rowIndex < rows.length; rowIndex += 1) {
     const cells = rows[rowIndex].tableCells ?? [];
-    const key = structuralText(cells[0]?.content).trim();
+    const key = structuralText(cells[0]?.content).trim().toLowerCase();
     // Presentation lives in the app, not the Doc (#56): these rows are ignored.
-    if (!key || PRESENTATION_KEYS.has(key.toLowerCase())) continue;
+    if (!key || PRESENTATION_KEYS.has(key)) continue;
     metadata[key] = structuralText(cells[1]?.content).trim();
   }
 }

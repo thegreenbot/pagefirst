@@ -12,6 +12,7 @@ import {
   resolveImageUri,
   setBlockImageRequests,
 } from "@/lib/google/insert";
+import { applyMetadataOps } from "@/lib/google/metadata";
 import { isCellMove, type Block, type DocsDocument, type Op, type Prose } from "@/lib/page/types";
 import { parseDocument } from "@/lib/page/parse";
 
@@ -34,8 +35,6 @@ const SUPPORTED = new Set<string>([
   "moveNode",
   "setImage",
 ]);
-
-const TEXT_OPS = new Set<string>(["replaceText", "setMetadata"]);
 
 function isList(tag: Prose["tag"]): boolean {
   return tag === "ul" || tag === "ol";
@@ -144,13 +143,16 @@ export function foldInserts(ops: Op[]): Op[] {
   return out;
 }
 
-/** Runs of text edits go in one batch; every other op is its own step, since it can move the indexes after it. */
+/** Runs of replaceText (or setMetadata) go in one step; every other op is its own step, since it can move the indexes after it. */
 function steps(ops: Op[]): Op[][] {
   const out: Op[][] = [];
   for (const op of ops) {
     const last = out[out.length - 1];
-    if (TEXT_OPS.has(op.op) && last && TEXT_OPS.has(last[0].op)) last.push(op);
-    else out.push([op]);
+    if (last && ((op.op === "replaceText" && last[0].op === "replaceText") || (op.op === "setMetadata" && last[0].op === "setMetadata"))) {
+      last.push(op);
+    } else {
+      out.push([op]);
+    }
   }
   return out;
 }
@@ -181,7 +183,6 @@ export async function commitOpsLive(
   // Refuse before the first write: a later step failing would leave the Doc half committed.
   for (const op of ops) {
     if (!SUPPORTED.has(op.op)) throw new Error(`Live commit does not support ${op.op}`);
-    if (op.op === "setMetadata" && op.value === "") throw new Error("Live commit cannot delete metadata keys");
   }
   const folded = foldInserts(ops);
   for (const op of folded) {
@@ -332,6 +333,8 @@ export async function commitOpsLive(
           movedImageUri ? { ...options, imageUri: movedImageUri } : options,
         );
       }
+    } else if (op.op === "setMetadata") {
+      await applyMetadataOps(google, token, fileId, doc, step as Extract<Op, { op: "setMetadata" }>[]);
     } else {
       await write(await attempt((d) => buildCommitRequests(d, step).requests));
     }

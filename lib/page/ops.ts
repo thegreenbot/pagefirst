@@ -128,10 +128,12 @@ function applyOp(page: Page, op: Op): void {
       block.options = [...op.options];
       return;
     }
-    case "setMetadata":
-      if (op.value === "") delete page.metadata[op.key];
-      else page.metadata[op.key] = op.value;
+    case "setMetadata": {
+      const key = op.key.trim().toLowerCase();
+      if (op.value === "") delete page.metadata[key];
+      else page.metadata[key] = op.value;
       return;
+    }
     case "insertBlock": {
       const section = sectionById(page, op.sectionId);
       section.children.splice(

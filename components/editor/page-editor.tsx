@@ -29,6 +29,7 @@ import type { CropRect } from "@/lib/editor/crop";
 import { INSERT_HIT_COARSE, INSERT_HIT_FINE, pickNearSlot } from "@/lib/editor/insertion-hit";
 import { cellInsertionSlots, insertionSlots, type InsertionSlot, type NodeRect } from "@/lib/editor/insertion-slots";
 import { applyOps } from "@/lib/page/ops";
+import { coalescePending } from "@/lib/editor/pending";
 import { rebaseOps } from "@/lib/editor/rebase";
 import { STUDIO_IMAGE_ID, STUDIO_IMAGE_SVG } from "@/lib/page/fixture-media";
 import { ImportReview } from "./import-review";
@@ -92,28 +93,10 @@ function createModel(page: Page): EditorState {
   };
 }
 
-function coalesce(pending: Op[], op: Op, merge = false): Op[] {
-  const last = pending[pending.length - 1];
-  // Dragging a column divider sends an edit per step; the drag is one pending op and one undo step.
-  if (merge && op.op === "setBlockOptions" && last?.op === "setBlockOptions" && last.nodeId === op.nodeId) {
-    return [...pending.slice(0, -1), op];
-  }
-  if (
-    op.op === "replaceText" &&
-    last?.op === "replaceText" &&
-    last.nodeId === op.nodeId
-  ) {
-    return [...pending.slice(0, -1), op];
-  }
-  return [...pending, op];
-}
-
 function applyEdit(state: EditorState, op: Op, merge = false): EditorState {
   const draft = applyOps(structuredClone(state.draft), [op]);
   if (!draft?.sections) throw new Error("Edit failed");
-  const pending = coalesce(state.pending, op, merge);
-  // Typing into one node again replaces its pending op, so it stays one undo step.
-  const merged = pending.length === state.pending.length;
+  const { pending, merged } = coalescePending(state.pending, op, merge);
   const history = merged ? state.history : [...state.history, { draft: state.draft, pending: state.pending }].slice(-HISTORY_LIMIT);
   return { ...state, draft, pending, history, future: merged ? state.future : [] };
 }
@@ -893,7 +876,11 @@ export function PageEditor({
       return;
     }
     const current = modelRef.current;
-    if (current.pending.length > 0 || publishingRef.current) return;
+    if (publishingRef.current) return;
+    if (current.pending.length > 0) {
+      setStatus("Commit your edits before publishing.");
+      return;
+    }
     publishingRef.current = true;
     setPublishing(true);
     try {
@@ -1363,7 +1350,17 @@ export function PageEditor({
               ) : null}
               {hasSite ? <BrandPanel theme={previewTheme} brand={brand} onChange={changeBrand} /> : null}
               {!sandbox && hasSite ? <DomainsPanel siteId={siteId} /> : null}
-              <MetadataEditor metadata={draft.metadata} onEdit={edit} />
+              <MetadataEditor
+                metadata={draft.metadata}
+                dirty={dirty}
+                committing={committing}
+                sandbox={sandbox}
+                status={status}
+                onEdit={edit}
+                onCommit={() => {
+                  void onCommit();
+                }}
+              />
             </div>
           </aside>
         </>
@@ -1471,20 +1468,48 @@ function ListEditor({ node, onEdit }: { node: Prose; onEdit: (op: Op) => boolean
 
 function MetadataEditor({
   metadata,
+  dirty,
+  committing,
+  sandbox,
+  status,
   onEdit,
+  onCommit,
 }: {
   metadata: Record<string, string>;
-  onEdit: (op: Op) => boolean;
+  dirty: boolean;
+  committing: boolean;
+  sandbox: boolean;
+  status: string;
+  onEdit: (op: Op, merge?: boolean) => boolean;
+  onCommit: () => void;
 }) {
   return (
-    <details className="mt-10 border border-rule">
+    <details open className="mt-6 border border-rule">
       <summary className="cursor-pointer bg-paper-2 px-4 py-3 text-sm text-ink">
         Page metadata
       </summary>
       <div className="grid gap-4 border-t border-rule px-4 py-4">
+        <p className="text-xs text-ink-soft">
+          {sandbox
+            ? "Page metadata is stored in the Doc's metadata table. Edits here stay in this tab."
+            : "Stored in the Google Doc's metadata table and written when you commit."}
+        </p>
         {(["title", "description"] as const).map((key) => (
           <MetaField key={key} name={key} value={metadata[key] ?? ""} onEdit={onEdit} />
         ))}
+        {!sandbox ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={!dirty || committing}
+              onClick={onCommit}
+            >
+              {committing ? "Committing…" : "Commit to Doc"}
+            </button>
+            {status ? <p className="text-xs text-ink-soft">{status}</p> : null}
+          </div>
+        ) : null}
       </div>
     </details>
   );
@@ -1497,25 +1522,16 @@ function MetaField({
 }: {
   name: "title" | "description";
   value: string;
-  onEdit: (op: Op) => boolean;
+  onEdit: (op: Op, merge?: boolean) => boolean;
 }) {
-  const [draft, setDraft] = useState(value);
-
-  useEffect(() => {
-    setDraft(value);
-  }, [value]);
-
   return (
     <label className="block text-sm text-ink">
       <span className="text-xs font-medium uppercase tracking-[0.14em] text-ink-soft">{name}</span>
       <input
         type="text"
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={() => {
-          if (draft === value) return;
-          const ok = onEdit({ op: "setMetadata", key: name, value: draft });
-          if (!ok) setDraft(value);
+        value={value}
+        onChange={(event) => {
+          onEdit({ op: "setMetadata", key: name, value: event.target.value }, true);
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter") event.currentTarget.blur();
