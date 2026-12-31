@@ -1,5 +1,5 @@
 import { normalizeMarks } from "./marks";
-import { createId, isSafeId } from "./types";
+import { isSafeId } from "./types";
 import type {
   Block,
   Cell,
@@ -29,16 +29,42 @@ export const FIRST_SECTION_ID = "s_start";
 let claimed: Set<string> | null = null;
 let duplicated: Record<string, number> | null = null;
 
-/** Returns `id` the first time it is claimed in a walk, and a fresh id (recording the clash) after that. */
-function claim(id: string | undefined, prefix: string): string {
-  if (!id) return createId(prefix);
+/** Pure deterministic 64-bit hash (base36, 10 chars) so unadopted Docs get identical ids across fetches (#451). */
+function hashSeed(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (ch + i + 1), 0x85ebca6b) >>> 0;
+  }
+  h1 = (h1 ^ (h1 >>> 16)) >>> 0;
+  h2 = (h2 ^ (h2 >>> 13)) >>> 0;
+  return `${h1.toString(36).padStart(7, "0")}${h2.toString(36).padStart(7, "0")}`.slice(0, 10);
+}
+
+function deterministicId(prefix: string, seed: string): string {
+  let attempt = 0;
+  while (true) {
+    const candidate = `${prefix}_${hashSeed(attempt === 0 ? seed : `${seed}#${attempt}`)}`;
+    if (!claimed || !claimed.has(candidate)) {
+      claimed?.add(candidate);
+      return candidate;
+    }
+    attempt += 1;
+  }
+}
+
+/** Returns `id` the first time it is claimed in a walk, and a deterministic fresh id (recording the clash) after that. */
+function claim(id: string | undefined, prefix: string, seed: string): string {
+  if (!id) return deterministicId(prefix, seed);
   if (!claimed || !duplicated) return id;
   if (!claimed.has(id)) {
     claimed.add(id);
     return id;
   }
   duplicated[id] = (duplicated[id] ?? 1) + 1;
-  return createId(prefix);
+  return deterministicId(prefix, `${seed}:dup:${duplicated[id]}`);
 }
 
 const walkCache = new WeakMap<DocsDocument, Walked>();
@@ -163,12 +189,18 @@ function namedId(
   return best?.id;
 }
 
-function nodeId(doc: DocsDocument, elements: DocsStructuralElement[]): string {
-  return claim(namedId(doc, elements, "pg/node/"), "n");
+function spanOf(elements: DocsStructuralElement[]): string {
+  const first = elements[0];
+  const last = elements[elements.length - 1];
+  return `${first?.startIndex ?? ""}:${last?.endIndex ?? ""}`;
 }
 
-function sectionBreakId(doc: DocsDocument, el: DocsStructuralElement): string {
-  return claim(namedId(doc, [el], "pg/section/"), "s");
+function nodeId(doc: DocsDocument, elements: DocsStructuralElement[], seed: string): string {
+  return claim(namedId(doc, elements, "pg/node/"), "n", `${seed}|${spanOf(elements)}`);
+}
+
+function sectionBreakId(doc: DocsDocument, el: DocsStructuralElement, sectionIndex: number): string {
+  return claim(namedId(doc, [el], "pg/section/"), "s", `sec:${sectionIndex}|${spanOf([el])}`);
 }
 
 function glyphIsNumbered(bullet: { listId?: string }): boolean {
@@ -211,25 +243,26 @@ function paragraphMarks(el: DocsStructuralElement, text: string): Mark[] {
   return normalizeMarks(text, marks);
 }
 
-function parseParagraph(doc: DocsDocument, el: DocsStructuralElement, specs: Spec[]): Prose {
-  const id = nodeId(doc, [el]);
-  pushSpec(specs, `pg/node/${id}`, el);
+function parseParagraph(doc: DocsDocument, el: DocsStructuralElement, specs: Spec[], path: string): Prose {
   const text = visibleText(el);
+  const tag = headingTag(el.paragraph?.paragraphStyle?.namedStyleType);
+  const id = nodeId(doc, [el], `${path}|${tag}|${text.slice(0, 120)}`);
+  pushSpec(specs, `pg/node/${id}`, el);
   const marks = paragraphMarks(el, text);
   return {
     kind: "prose",
     id,
-    tag: headingTag(el.paragraph?.paragraphStyle?.namedStyleType),
+    tag,
     text,
     ...(marks.length > 0 ? { marks } : {}),
   };
 }
 
-function parseImage(doc: DocsDocument, el: DocsStructuralElement, specs: Spec[]): Prose {
-  const id = nodeId(doc, [el]);
-  pushSpec(specs, `pg/node/${id}`, el);
+function parseImage(doc: DocsDocument, el: DocsStructuralElement, specs: Spec[], path: string): Prose {
   const part = el.paragraph?.elements?.find((item) => item.inlineObjectElement);
   const objectId = part?.inlineObjectElement?.inlineObjectId ?? "";
+  const id = nodeId(doc, [el], `${path}|img|${objectId}`);
+  pushSpec(specs, `pg/node/${id}`, el);
   const embedded = doc.inlineObjects?.[objectId]?.inlineObjectProperties?.embeddedObject;
   const alt = embedded?.description?.trim() || embedded?.title?.trim() || "";
   return {
@@ -243,16 +276,15 @@ function parseImage(doc: DocsDocument, el: DocsStructuralElement, specs: Spec[])
   };
 }
 
-function parseList(doc: DocsDocument, group: DocsStructuralElement[], specs: Spec[]): Prose {
-  const id = nodeId(doc, group);
-  const items = group.map((el) => {
-    pushSpec(specs, `pg/node/${id}`, el);
-    return visibleText(el);
-  });
+function parseList(doc: DocsDocument, group: DocsStructuralElement[], specs: Spec[], path: string): Prose {
+  const tag = listIsOrdered(group) ? "ol" : "ul";
+  const items = group.map((el) => visibleText(el));
+  const id = nodeId(doc, group, `${path}|${tag}|${items.join("\n").slice(0, 120)}`);
+  for (const el of group) pushSpec(specs, `pg/node/${id}`, el);
   return {
     kind: "prose",
     id,
-    tag: listIsOrdered(group) ? "ol" : "ul",
+    tag,
     items,
   };
 }
@@ -280,6 +312,7 @@ function parseProseElements(
   doc: DocsDocument,
   elements: DocsStructuralElement[],
   specs: Spec[],
+  parentPath: string,
 ): Prose[] {
   const nodes: Prose[] = [];
   let index = 0;
@@ -289,19 +322,20 @@ function parseProseElements(
       index += 1;
       continue;
     }
+    const itemPath = `${parentPath}/i${nodes.length}`;
     if (el.paragraph?.bullet) {
       const taken = takeList(elements, index);
-      nodes.push(parseList(doc, taken.group, specs));
+      nodes.push(parseList(doc, taken.group, specs, itemPath));
       index = taken.next;
       continue;
     }
     if (hasInlineImage(el)) {
-      nodes.push(parseImage(doc, el, specs));
+      nodes.push(parseImage(doc, el, specs, itemPath));
       index += 1;
       continue;
     }
     if (el.paragraph) {
-      nodes.push(parseParagraph(doc, el, specs));
+      nodes.push(parseParagraph(doc, el, specs, itemPath));
       index += 1;
       continue;
     }
@@ -324,19 +358,19 @@ function splitBlockLabel(label: string): { name: string; options: string[] } {
   return { name, options };
 }
 
-function parseBlock(doc: DocsDocument, el: DocsStructuralElement, specs: Spec[]): Block {
-  const id = nodeId(doc, [el]);
-  pushSpec(specs, `pg/node/${id}`, el);
+function parseBlock(doc: DocsDocument, el: DocsStructuralElement, specs: Spec[], path: string): Block {
   const rows = el.table?.rows ?? [];
   const label = structuralText(rows[0]?.tableCells?.[0]?.content).replace(/\s+/g, " ").trim();
   const { name, options } = splitBlockLabel(label);
+  const id = nodeId(doc, [el], `${path}|block:${label.slice(0, 120)}`);
+  pushSpec(specs, `pg/node/${id}`, el);
   const body: Cell[][] = [];
   for (let rowIndex = 1; rowIndex < rows.length; rowIndex += 1) {
     const cells = rows[rowIndex].tableCells ?? [];
     body.push(
-      cells.map((cell) => ({
-        id: createId("c"),
-        children: parseProseElements(doc, cell.content ?? [], specs),
+      cells.map((cell, colIndex) => ({
+        id: deterministicId("c", `cell:${id}:${rowIndex - 1}:${colIndex}`),
+        children: parseProseElements(doc, cell.content ?? [], specs, `b:${id}/r${rowIndex - 1}/c${colIndex}`),
       })),
     );
   }
@@ -383,6 +417,8 @@ function computeWalk(doc: DocsDocument): Walked {
       index += 1;
       continue;
     }
+    const sectionIndex = sections.length;
+    const childPath = `s${sectionIndex}/c${current.children.length}`;
     if (el.table) {
       const label = tableLabel(el);
       if (label === "metadata") {
@@ -391,13 +427,13 @@ function computeWalk(doc: DocsDocument): Walked {
       } else if (label === "section metadata") {
         current.style = readSectionStyle(el);
       } else {
-        current.children.push(parseBlock(doc, el, specs));
+        current.children.push(parseBlock(doc, el, specs, childPath));
       }
       index += 1;
       continue;
     }
     if (el.paragraph && isSectionBreak(el)) {
-      const id = sectionBreakId(doc, el);
+      const id = sectionBreakId(doc, el, sectionIndex + 1);
       pushSpec(specs, `pg/section/${id}`, el);
       sections.push(current);
       current = { id, style: [], children: [] };
@@ -406,17 +442,17 @@ function computeWalk(doc: DocsDocument): Walked {
     }
     if (el.paragraph?.bullet) {
       const taken = takeList(elements, index);
-      current.children.push(parseList(doc, taken.group, specs));
+      current.children.push(parseList(doc, taken.group, specs, childPath));
       index = taken.next;
       continue;
     }
     if (hasInlineImage(el)) {
-      current.children.push(parseImage(doc, el, specs));
+      current.children.push(parseImage(doc, el, specs, childPath));
       index += 1;
       continue;
     }
     if (el.paragraph) {
-      current.children.push(parseParagraph(doc, el, specs));
+      current.children.push(parseParagraph(doc, el, specs, childPath));
       index += 1;
       continue;
     }

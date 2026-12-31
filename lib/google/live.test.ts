@@ -746,3 +746,126 @@ for (const name of BLOCK_NAMES) {
     assert.equal(writes.length, 0);
   });
 }
+
+test("commitOpsLive adopts an unadopted Doc with deterministic ids so first commit succeeds (#451)", async () => {
+  const { parseDocument } = await import("@/lib/page/parse");
+  const unadopted = (): DocsDocument => ({
+    documentId: "d",
+    revisionId: "r1",
+    body: {
+      content: [
+        { startIndex: 0, endIndex: 1 },
+        para(1, "Title", { paragraphStyle: { namedStyleType: "HEADING_1" } }),
+        para(7, "Body"),
+        para(12, ""),
+      ],
+    },
+  });
+
+  // Editor parses one fetch of the unadopted Doc.
+  const editorPage = parseDocument(unadopted());
+  const titleId = editorPage.sections[0]!.children[0]!.id;
+  const bodyId = editorPage.sections[0]!.children[1]!.id;
+
+  // Live commit receives a freshly fetched clone (no WeakMap cache hit) and adopts up front.
+  const doc = unadopted();
+  const writes: Record<string, unknown>[][] = [];
+  const google: DocsWriter = {
+    fetchDocument: async () => structuredClone(doc),
+    batchUpdate: async (_t, _f, requests) => {
+      const batch = requests as Record<string, unknown>[];
+      writes.push(batch);
+      for (const req of batch) {
+        const created = req.createNamedRange as { name: string; range: { startIndex: number; endIndex: number } } | undefined;
+        if (created) {
+          doc.namedRanges = {
+            ...doc.namedRanges,
+            [created.name]: { name: created.name, namedRanges: [{ ranges: [created.range] }] },
+          };
+        }
+      }
+      return {};
+    },
+  };
+
+  await commitOpsLive(google, "t", "d", unadopted(), [
+    { op: "replaceText", nodeId: bodyId, text: "Updated body" },
+  ]);
+
+  assert.equal(writes.length, 2);
+  const adoptedNames = writes[0]!.map((req) => (req.createNamedRange as { name: string }).name);
+  assert.deepEqual(adoptedNames, [`pg/node/${titleId}`, `pg/node/${bodyId}`]);
+  assert.ok(writes[1]!.some((req) => "insertText" in req && (req.insertText as { text: string }).text === "Updated body"));
+});
+
+test("commitOpsLive adopts upfront before an insert shifts indexes on an unadopted Doc (#451)", async () => {
+  const { parseDocument } = await import("@/lib/page/parse");
+  const unadopted = (): DocsDocument => ({
+    documentId: "d",
+    revisionId: "r1",
+    body: {
+      content: [
+        { startIndex: 0, endIndex: 1 },
+        para(1, "Title", { paragraphStyle: { namedStyleType: "HEADING_1" } }),
+        para(7, "Body"),
+        para(12, ""),
+      ],
+    },
+  });
+
+  const editorPage = parseDocument(unadopted());
+  const titleId = editorPage.sections[0]!.children[0]!.id;
+  const bodyId = editorPage.sections[0]!.children[1]!.id;
+
+  let doc = unadopted();
+  const order: string[] = [];
+  const google: DocsWriter = {
+    fetchDocument: async () => structuredClone(doc),
+    batchUpdate: async (_t, _f, requests) => {
+      const batch = requests as Record<string, unknown>[];
+      const firstKey = Object.keys(batch[0]!)[0]!;
+      order.push(firstKey);
+      if (firstKey === "createNamedRange") {
+        for (const req of batch) {
+          const created = req.createNamedRange as { name: string; range: { startIndex: number; endIndex: number } } | undefined;
+          if (created) {
+            doc.namedRanges = {
+              ...doc.namedRanges,
+              [created.name]: { name: created.name, namedRanges: [{ ranges: [created.range] }] },
+            };
+          }
+        }
+      } else if (firstKey === "insertText") {
+        // Simulate Google shifting existing paragraphs and their named ranges down by 6 ("Intro\n").
+        doc = {
+          documentId: "d",
+          revisionId: "r3",
+          body: {
+            content: [
+              { startIndex: 0, endIndex: 1 },
+              para(1, "Intro"),
+              para(7, "Title", { paragraphStyle: { namedStyleType: "HEADING_1" } }),
+              para(13, "Body"),
+              para(18, ""),
+            ],
+          },
+          namedRanges: {
+            "pg/node/intro": { name: "pg/node/intro", namedRanges: [{ ranges: [{ startIndex: 1, endIndex: 7 }] }] },
+            [`pg/node/${titleId}`]: { name: `pg/node/${titleId}`, namedRanges: [{ ranges: [{ startIndex: 7, endIndex: 13 }] }] },
+            [`pg/node/${bodyId}`]: { name: `pg/node/${bodyId}`, namedRanges: [{ ranges: [{ startIndex: 13, endIndex: 18 }] }] },
+          },
+        };
+      }
+      return {};
+    },
+  };
+
+  await commitOpsLive(google, "t", "d", unadopted(), [
+    { op: "insertProse", sectionId: "s_start", index: 0, node: prose("intro", "Intro") },
+    { op: "replaceText", nodeId: bodyId, text: "Updated" },
+  ]);
+
+  // Adoption ran first, before insertProse shifted the body paragraph's index.
+  assert.deepEqual(order, ["createNamedRange", "insertText", "deleteContentRange"]);
+});
+

@@ -65,6 +65,31 @@ export function isConflictPolicy(value: unknown): value is ConflictPolicy {
   return typeof value === "string" && (CONFLICT_POLICIES as readonly string[]).includes(value);
 }
 
+function isMissingTargetError(err: unknown): boolean {
+  return err instanceof Error && (err.message.startsWith("Unknown node ") || err.message.startsWith("Unknown cell "));
+}
+
+/**
+ * Applies uncommitted draft ops against `basePage` one at a time, skipping ops
+ * whose target node, section, or cell is not present in `basePage` (for example
+ * on a first import where `basePage` is empty, or when a node was absent from
+ * the snapshot) (#451). Returns `null` when no op could be applied.
+ */
+export function applyDraftOps(basePage: Page, ops: readonly Op[] | undefined): Page | null {
+  if (!ops?.length) return null;
+  let draft = basePage;
+  let applied = 0;
+  for (const op of ops) {
+    try {
+      draft = applyOps(draft, [op]);
+      applied += 1;
+    } catch (err) {
+      if (!isMissingTargetError(err)) throw err;
+    }
+  }
+  return applied > 0 ? draft : null;
+}
+
 export async function importPage(ctx: ServiceContext, fileId: string, options: ImportOptions = {}): Promise<ImportResult> {
   requireScope(ctx, "pages:import");
   if (!isProviderFileId(ctx.source.provider, fileId)) throw new ServiceError("invalid", "Invalid page id.");
@@ -83,7 +108,7 @@ export async function importPage(ctx: ServiceContext, fileId: string, options: I
     const base = await baseSnapshot(fileId, ctx.source.provider);
     const basePage: Page = base?.page ?? { fileId: docPage.fileId, revisionId: "", path: docPage.path, ...EMPTY };
     const changes = diffPages(basePage, docPage, { untracked });
-    const draft = options.draftOps?.length ? applyOps(basePage, options.draftOps) : null;
+    const draft = applyDraftOps(basePage, options.draftOps);
     const merged = mergePages(basePage, docPage, draft, policy);
 
     // Attribution is best effort; the import still stands.

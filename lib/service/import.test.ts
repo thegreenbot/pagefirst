@@ -7,9 +7,68 @@ import { baseSnapshot, recordSnapshot } from "@/lib/snapshots/store";
 import { parseDocument } from "@/lib/page/parse";
 import { recordAudit } from "@/lib/audit";
 import { fake, makeDoc } from "@/lib/testing/fake-doc";
+import { applyDraftOps } from "./import";
 import { importAndPublish, importPage, publish, ServiceError, type ServiceContext } from "./index";
 import type { GoogleClient } from "@/lib/google/content-provider";
+import type { Op, Page } from "@/lib/page/types";
 import { googleSource } from "@/lib/testing/source";
+
+describe("applyDraftOps (#451)", () => {
+  const emptyBase: Page = { fileId: "doc1", revisionId: "", path: "page", metadata: {}, sections: [] };
+  const populatedBase: Page = {
+    fileId: "doc1",
+    revisionId: "r1",
+    path: "page",
+    metadata: { title: "Original" },
+    sections: [
+      {
+        id: "s_start",
+        style: [],
+        children: [{ kind: "prose", id: "n_keep", tag: "p", text: "Keep" }],
+      },
+    ],
+  };
+
+  test("returns null when ops are empty or target nodes absent from an empty first-import base", () => {
+    assert.equal(applyDraftOps(emptyBase, undefined), null);
+    assert.equal(applyDraftOps(emptyBase, []), null);
+    assert.equal(
+      applyDraftOps(emptyBase, [
+        { op: "replaceText", nodeId: "n_ephemeral", text: "Edited" },
+        { op: "insertCellProse", blockId: "b_missing", row: 0, col: 0, index: 0, node: { kind: "prose", id: "n_new", tag: "p", text: "Hi" } },
+      ]),
+      null,
+    );
+  });
+
+  test("skips ops targeting missing nodes while still applying valid ops", () => {
+    const ops: Op[] = [
+      { op: "replaceText", nodeId: "n_missing", text: "Ignored" },
+      { op: "replaceText", nodeId: "n_keep", text: "Updated" },
+      { op: "setMetadata", key: "title", value: "Draft Title" },
+    ];
+    const draft = applyDraftOps(populatedBase, ops);
+    assert.ok(draft);
+    assert.equal(draft.metadata.title, "Draft Title");
+    assert.equal(draft.sections[0]!.children[0]!.kind === "prose" && draft.sections[0]!.children[0]!.text, "Updated");
+  });
+
+  test("applies metadata ops even on an empty first-import base when node ops are skipped", () => {
+    const draft = applyDraftOps(emptyBase, [
+      { op: "replaceText", nodeId: "n_ephemeral", text: "Skipped" },
+      { op: "setMetadata", key: "title", value: "New Title" },
+    ]);
+    assert.ok(draft);
+    assert.equal(draft.metadata.title, "New Title");
+  });
+
+  test("re-throws errors other than missing target node or cell", () => {
+    assert.throws(
+      () => applyDraftOps(populatedBase, [{ op: "bogus" } as unknown as Op]),
+      /Unknown op bogus/,
+    );
+  });
+});
 
 const url = testDatabaseUrl();
 
@@ -130,6 +189,20 @@ describe("import service", { skip: url ? false : "set TEST_DATABASE_URL to run P
     await recordSnapshot({ page: first, source: "commit", actorSub: "u1" });
   });
 
+  test("a dry run with draftOps targeting nodes absent from the base snapshot succeeds instead of failing (#451)", async () => {
+    const f = fake(makeDoc(["Title", "Body"], false));
+    const result = await importPage(ctx(f.google), "doc1", {
+      dryRun: true,
+      policy: "manual",
+      draftOps: [{ op: "replaceText", nodeId: "n_ephemeral_absent", text: "Local edit" }],
+    });
+    assert.equal(result.dryRun, true);
+    assert.equal(result.firstImport, true);
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.conflicts, []);
+    assert.ok(result.changes.some((change) => change.kind === "node.untracked"));
+  });
+
   test("an audit entry carries the import id, the Drive author and the change count", async () => {
     await query("DELETE FROM audit_events").catch(() => undefined);
     await recordAudit({ event: "page.import", outcome: "ok", actorSub: "u1", client: "api", fileId: "doc1", importId: "imp_abc", docAuthor: "pat@example.com", changeCount: 3 });
@@ -138,3 +211,4 @@ describe("import service", { skip: url ? false : "set TEST_DATABASE_URL to run P
     assert.deepEqual(rows.map((row) => [row.event, row.import_id, row.doc_author, row.change_count]), [["page.import", "imp_abc", "pat@example.com", 3], ["page.publish", "imp_abc", "pat@example.com", 3]]);
   });
 });
+
