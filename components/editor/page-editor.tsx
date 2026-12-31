@@ -7,9 +7,11 @@ import { AppHeaderView, type AppNavigation } from "@/components/app-header-view"
 import { DomainsPanel } from "@/components/editor/domains-panel";
 import { BlockActions } from "@/components/editor/block-actions";
 import { ColumnDividers, ColumnLayoutPanel, ColumnSheet } from "@/components/editor/column-layout";
+import { ComponentHints } from "@/components/editor/component-hints";
 import { EditorChip } from "@/components/editor/editor-chip";
 import { EditorMenu } from "@/components/editor/editor-menu";
 import { ReorderSheet } from "@/components/editor/reorder-sheet";
+import { highlightIdsFor, resolveComponentHierarchy } from "@/lib/editor/component-select";
 import { resolveLinkTarget } from "@/lib/editor/link-target";
 import { duplicateNode, nodeLabel, nodeSnippet } from "@/lib/editor/reorder";
 import { resolveDropTarget, siblingMoveIndex, type DropTarget } from "@/lib/editor/drop-target";
@@ -335,6 +337,9 @@ export function PageEditor({
   const [usage, setUsage] = useState<PublishUsage | null>(null);
   const [publicCopy, setPublicCopy] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [previewHoverId, setPreviewHoverId] = useState<string | null>(null);
+  const [formatBarOpen, setFormatBarOpen] = useState(false);
   const [tableError, setTableError] = useState<{ slot: InsertionSlot; message: string } | null>(null);
   const [focusToken, setFocusToken] = useState(0);
   const [rects, setRects] = useState<NodeRect[]>([]);
@@ -392,16 +397,35 @@ export function PageEditor({
   const located = locate(draft, selectedId);
   const sectionSlots = useMemo(() => insertionSlots(draft.sections, rects), [draft.sections, rects]);
   const topNode = located ? (located.block ?? located.prose ?? null) : null;
-  const columnsId = topNode?.kind === "block" && topNode.name === "columns" ? topNode.id : null;
+  const innerProse = located?.block && located.prose ? located.prose : null;
+  const selectedColumns = !innerProse && topNode?.kind === "block" && topNode.name === "columns" ? topNode : null;
+  const columnsId = selectedColumns?.id ?? null;
   const cellSlots = cellInsertionSlots(draft.sections, rects, columnsId);
   const slots = [...sectionSlots, ...cellSlots];
   const topRect = topNode ? rects.find((rect) => rect.id === topNode.id) : undefined;
   const topSection = located?.section;
   const topIndex = topNode && topSection ? topSection.children.findIndex((child) => child.id === topNode.id) : -1;
-  const innerProse = located?.block && located.prose ? located.prose : null;
   const actionNode = innerProse ?? topNode;
   const actionRect = actionNode ? rects.find((rect) => rect.id === actionNode.id) : undefined;
   const innerPlace = innerProse ? locateNode(draft, innerProse.id) : null;
+  const selectedHierarchy = useMemo(() => resolveComponentHierarchy(draft, selectedId), [draft, selectedId]);
+  const hoveredHierarchy = useMemo(() => resolveComponentHierarchy(draft, hoveredId), [draft, hoveredId]);
+  const hoveredRect = hoveredHierarchy ? rects.find((rect) => rect.id === hoveredHierarchy.target.id) ?? null : null;
+  const hoverHighlight = useMemo(() => {
+    if (dragging || previewing) return { id: null, containerId: null };
+    if (previewHoverId) {
+      if (selectedHierarchy?.organism?.id === previewHoverId) {
+        return { id: previewHoverId, containerId: null };
+      }
+      const next = highlightIdsFor(hoveredHierarchy, previewHoverId);
+      return { id: next.primaryId, containerId: next.containerId };
+    }
+    if (!hoveredHierarchy || hoveredHierarchy.target.id === selectedId) {
+      return { id: null, containerId: null };
+    }
+    const next = highlightIdsFor(hoveredHierarchy, null);
+    return { id: next.primaryId, containerId: next.containerId };
+  }, [dragging, previewing, previewHoverId, selectedHierarchy, hoveredHierarchy, selectedId]);
   const styleTag =
     located?.prose && styleTags.includes(located.prose.tag) ? located.prose.tag : null;
   const needsDeepSettings = Boolean(located?.prose && (located.prose.tag === "ul" || located.prose.tag === "ol"));
@@ -436,9 +460,18 @@ export function PageEditor({
   const slotsRef = useRef(slots);
   slotsRef.current = slots;
   const [nearKey, setNearKey] = useState<string | null>(null);
-  function onPreviewPointer(y: number | null) {
+  function onPreviewPointer(y: number | null, x: number | null = null) {
     const hit = coarsePointerRef.current ? INSERT_HIT_COARSE : INSERT_HIT_FINE;
-    setNearKey((current) => pickNearSlot(slotsRef.current, y, current, hit));
+    setNearKey((current) => pickNearSlot(slotsRef.current, y, current, hit, undefined, x));
+  }
+  function onPreviewHover(id: string | null) {
+    setHoveredId(id);
+    if (id === null) setPreviewHoverId(null);
+  }
+  function selectComponent(id: string | null) {
+    setSelectedId(id);
+    setHoveredId(null);
+    setPreviewHoverId(null);
   }
 
   function edit(op: Op, merge = false): boolean {
@@ -661,10 +694,30 @@ export function PageEditor({
     }
   }
 
+  function duplicateInner(nodeId: string) {
+    const place = locateNode(modelRef.current.draft, nodeId);
+    if (place.kind !== "cell") return;
+    const copy = duplicateNode(place.node) as Prose;
+    if (
+      edit({
+        op: "insertCellProse",
+        blockId: place.block.id,
+        row: place.row,
+        col: place.col,
+        index: place.index + 1,
+        node: copy,
+      })
+    ) {
+      setSelectedId(copy.id);
+      setAnnouncement(`Duplicated ${nodeLabel(place.node)}.`);
+    }
+  }
+
   function deleteTopNode(nodeId: string) {
     const node = locate(modelRef.current.draft, nodeId);
-    const label = node?.block ? nodeLabel(node.block) : node?.prose ? nodeLabel(node.prose) : "block";
-    if (node?.block?.name === "data-table") {
+    const deletingInner = Boolean(node?.block && node.prose);
+    const label = node?.prose ? nodeLabel(node.prose) : node?.block ? nodeLabel(node.block) : "block";
+    if (!deletingInner && node?.block?.name === "data-table") {
       const trashSheet = window.confirm("Unlink this data table? OK keeps the Google Sheet. Cancel leaves the table. Use the next prompt to trash the Sheet.");
       if (!trashSheet && !window.confirm("Remove the table from the page and keep the Sheet?")) return;
       const alsoTrash = window.confirm("Also trash the Google Sheet?");
@@ -675,7 +728,7 @@ export function PageEditor({
       });
     }
     if (edit({ op: "removeNode", nodeId })) {
-      setSelectedId(null);
+      setSelectedId(deletingInner && node?.block ? node.block.id : null);
       setAnnouncement(`Deleted ${label}.`);
     }
   }
@@ -915,6 +968,8 @@ export function PageEditor({
     modelRef.current = next;
     setModel(next);
     setSelectedId(null);
+    setHoveredId(null);
+    setPreviewHoverId(null);
     setRects([]);
     setEditingText(false);
     setNearKey(null);
@@ -1070,8 +1125,11 @@ export function PageEditor({
               tokensCss={tokenStyle}
               nonce={nonce}
               selectedId={previewing ? null : selectedId}
+              ancestorId={previewing ? null : (selectedHierarchy?.organism?.id ?? null)}
+              hoverHighlight={hoverHighlight}
               focusToken={focusToken}
-              onSelect={setSelectedId}
+              onSelect={selectComponent}
+              onHover={onPreviewHover}
               onNavigate={onCanvasLink}
               onText={onPreviewText}
               onLayout={setRects}
@@ -1085,12 +1143,27 @@ export function PageEditor({
                 edit({ op: "setTag", nodeId: located.prose.id, tag });
               }}
               onEditingChange={setEditingText}
+              onFormatOpenChange={setFormatBarOpen}
               resolveLocalImage={sandbox ? resolveSandboxImage : undefined}
               overlay={previewing ? null :
                 <>
                   {dragging ? null : <InsertionLayer slots={slots} nearKey={nearKey} onInsert={insertAt} />}
-                  {topNode?.kind === "block" && topNode.name === "columns" && topRect && !dragging ? (
-                    <ColumnDividers block={topNode} rect={topRect} onSet={(options, merge) => setColumnOptions(topNode.id, options, merge)} />
+                  {dragging ? null : (
+                    <ComponentHints
+                      selected={selectedHierarchy}
+                      selectedRect={actionRect ?? null}
+                      selectedIsImage={Boolean(imageNode)}
+                      coarsePointer={coarsePointer}
+                      hideSelectedBar={!coarsePointer && formatBarOpen}
+                      hovered={hoveredHierarchy}
+                      hoveredRect={hoveredRect}
+                      previewHoverId={previewHoverId}
+                      onSelect={selectComponent}
+                      onPreviewHover={setPreviewHoverId}
+                    />
+                  )}
+                  {selectedColumns && topRect && !dragging ? (
+                    <ColumnDividers block={selectedColumns} rect={topRect} onSet={(options, merge) => setColumnOptions(selectedColumns.id, options, merge)} />
                   ) : null}
                   {imageNode && imageRect && !dragging ? (
                     <ImageControls
@@ -1138,23 +1211,6 @@ export function PageEditor({
                       }}
                     />
                   ) : null}
-                  {innerProse && topNode && topRect && topSection && !dragging ? (
-                    <BlockActions
-                      label={nodeLabel(topNode)}
-                      rect={topRect}
-                      resolveDrop={() => null}
-                      canMoveUp={topIndex > 0}
-                      canMoveDown={topIndex >= 0 && topIndex < topSection.children.length - 1}
-                      onMove={(direction) => moveBlock(topSection.id, topNode.id, direction)}
-                      onDuplicate={() => duplicateTopNode(topSection.id, topNode.id)}
-                      onDelete={() => deleteTopNode(topNode.id)}
-                      onReorder={() => setReordering(true)}
-                      onColumnLayout={topNode.kind === "block" && topNode.name === "columns" ? () => setColumnSheet(true) : undefined}
-                      onDrop={() => undefined}
-                      onDragChange={setDragging}
-                      showGrip={false}
-                    />
-                  ) : null}
                   {actionNode && actionRect && topSection && !(imageNode && compactChrome) ? (
                     <BlockActions
                       label={nodeLabel(actionNode)}
@@ -1177,13 +1233,13 @@ export function PageEditor({
                           : topIndex >= 0 && topIndex < topSection.children.length - 1
                       }
                       onMove={(direction) => (innerProse ? moveInner(innerProse.id, direction) : moveBlock(topSection.id, actionNode.id, direction))}
-                      onDuplicate={() => duplicateTopNode(topSection.id, actionNode.id)}
+                      onDuplicate={() => (innerProse ? duplicateInner(innerProse.id) : duplicateTopNode(topSection.id, actionNode.id))}
                       onDelete={() => deleteTopNode(actionNode.id)}
-                      onReorder={() => setReordering(true)}
-                      onColumnLayout={!innerProse && topNode?.kind === "block" && topNode.name === "columns" ? () => setColumnSheet(true) : undefined}
+                      onReorder={innerProse ? undefined : () => setReordering(true)}
+                      onColumnLayout={selectedColumns ? () => setColumnSheet(true) : undefined}
+                      parentOrganism={innerProse && topNode ? { label: nodeLabel(topNode), onSelect: () => selectComponent(topNode.id) } : undefined}
                       onDrop={(target) => applyDrop(actionNode.id, target)}
                       onDragChange={setDragging}
-                      showMenu={!innerProse}
                     />
                   ) : null}
                 </>

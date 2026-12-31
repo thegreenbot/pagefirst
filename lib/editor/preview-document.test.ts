@@ -104,10 +104,20 @@ describe("layout messages", () => {
   });
 });
 
-test("pointer messages carry a height or null", () => {
+test("pointer messages carry a height or null, with optional x", () => {
   assert.deepEqual(parseFromPreview({ pf: 1, type: "pointer", y: 12 }), { pf: 1, type: "pointer", y: 12 });
+  assert.deepEqual(parseFromPreview({ pf: 1, type: "pointer", y: 12, x: 48 }), { pf: 1, type: "pointer", y: 12, x: 48 });
   assert.deepEqual(parseFromPreview({ pf: 1, type: "pointer", y: null }), { pf: 1, type: "pointer", y: null });
   assert.equal(parseFromPreview({ pf: 1, type: "pointer", y: "9" }), null);
+  assert.equal(parseFromPreview({ pf: 1, type: "pointer", y: 12, x: "bad" }), null);
+});
+
+test("hover messages carry a node id or null", () => {
+  assert.deepEqual(parseFromPreview({ pf: 1, type: "hover", id: "p_1" }), { pf: 1, type: "hover", id: "p_1" });
+  assert.deepEqual(parseFromPreview({ pf: 1, type: "hover", id: null }), { pf: 1, type: "hover", id: null });
+  assert.equal(parseFromPreview({ pf: 1, type: "hover", id: "" }), null);
+  assert.equal(parseFromPreview({ pf: 1, type: "hover", id: "x".repeat(201) }), null);
+  assert.equal(parseFromPreview({ pf: 1, type: "hover", id: 123 }), null);
 });
 
 test("the bridge script is valid JavaScript", async () => {
@@ -116,12 +126,18 @@ test("the bridge script is valid JavaScript", async () => {
   assert.doesNotThrow(() => new Script(BRIDGE_SOURCE));
 });
 
-test("the bridge handles Mod+B/I/K formatting shortcuts and quieter hover outlines", () => {
+test("the bridge handles Mod+B/I/K formatting shortcuts and atomic/organism hover outlines", () => {
   assert.match(BRIDGE_SOURCE, /key === "b"/);
   assert.match(BRIDGE_SOURCE, /key === "i"/);
   assert.match(BRIDGE_SOURCE, /key === "k"/);
   assert.match(BRIDGE_SOURCE, /type: "shortcut"/);
-  assert.match(previewDocument("<div class=\"section\"><p data-pf-id=\"n\">x</p></div>", "n"), /\.section > \[data-pf-id\]:hover/);
+  assert.match(BRIDGE_SOURCE, /data-pf-hover-container/);
+  assert.match(BRIDGE_SOURCE, /data-pf-ancestor/);
+  const rendered = previewDocument('<div class="section"><p data-pf-id="n">x</p></div>', "n");
+  assert.match(rendered, /\.section > \[data-pf-id\]:hover/);
+  assert.match(rendered, /\[data-pf-hover\]/);
+  assert.match(rendered, /\[data-pf-hover-container\]/);
+  assert.match(rendered, /\[data-pf-ancestor\]/);
 });
 
 test("selection messages are checked and links sanitized", () => {

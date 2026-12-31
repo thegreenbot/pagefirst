@@ -61,14 +61,16 @@ function parseMarks(value: unknown, text: string): Mark[] {
 export type FromPreview =
   | { pf: 1; type: "ready" }
   | { pf: 1; type: "select"; id: string }
+  /** Hovered component id under a fine pointer, or null when over empty canvas. */
+  | { pf: 1; type: "hover"; id: string | null }
   | { pf: 1; type: "text"; id: string; text: string; marks: Mark[] }
   | { pf: 1; type: "height"; height: number }
   /** Boxes of the tagged elements, for the editor's insertion points (#226). */
   | { pf: 1; type: "layout"; rects: NodeRect[] }
   /** Caret or selection inside editable text: its box and the formatting there (#227). `id` is null when nothing is being edited. */
   | { pf: 1; type: "selection"; id: string | null; top: number; bottom: number; left: number; right: number; collapsed: boolean; bold: boolean; italic: boolean; link: string | null }
-  /** Pointer height in the frame, or null once it leaves (reveals the nearest insertion point). */
-  | { pf: 1; type: "pointer"; y: number | null }
+  /** Pointer position in the frame, or null once it leaves (reveals the nearest insertion point). */
+  | { pf: 1; type: "pointer"; y: number | null; x?: number | null }
   | { pf: 1; type: "image"; src: string }
   /** Author pressed Mod+K while editing; the host should open the link field. */
   | { pf: 1; type: "shortcut"; cmd: "link" }
@@ -84,7 +86,9 @@ export type ToPreview =
   | { pf: 1; type: "render"; html: string }
   /** A theme was re-read (#266). Applied even while a paragraph is focused, unlike "render". */
   | { pf: 1; type: "theme"; html: string }
-  | { pf: 1; type: "select"; id: string | null; focus?: boolean }
+  | { pf: 1; type: "select"; id: string | null; focus?: boolean; ancestorId?: string | null }
+  /** Highlight hovered component and optional wrapping organism from the host overlay. */
+  | { pf: 1; type: "hover"; id: string | null; containerId?: string | null }
   | { pf: 1; type: "image"; src: string; blob: Blob }
   /** New token CSS (#57): swapped into the tokens <style> without a render. */
   | { pf: 1; type: "tokens"; css: string };
@@ -101,6 +105,9 @@ export function parseFromPreview(data: unknown): FromPreview | null {
       return { pf: 1, type: "ready" };
     case "select":
       return typeof data.id === "string" && data.id.length <= 200 ? { pf: 1, type: "select", id: data.id } : null;
+    case "hover":
+      if (data.id === null) return { pf: 1, type: "hover", id: null };
+      return typeof data.id === "string" && data.id.length > 0 && data.id.length <= 200 ? { pf: 1, type: "hover", id: data.id } : null;
     case "text":
       if (!(typeof data.id === "string" && data.id.length <= 200 && typeof data.text === "string" && data.text.length <= 20_000)) return null;
       return { pf: 1, type: "text", id: data.id, text: data.text, marks: parseMarks(data.marks, data.text) };
@@ -127,9 +134,13 @@ export function parseFromPreview(data: unknown): FromPreview | null {
         link,
       };
     }
-    case "pointer":
+    case "pointer": {
       if (data.y === null) return { pf: 1, type: "pointer", y: null };
-      return typeof data.y === "number" && Number.isFinite(data.y) ? { pf: 1, type: "pointer", y: data.y } : null;
+      if (typeof data.y !== "number" || !Number.isFinite(data.y)) return null;
+      if (data.x === undefined) return { pf: 1, type: "pointer", y: data.y };
+      if (data.x === null) return { pf: 1, type: "pointer", y: data.y, x: null };
+      return typeof data.x === "number" && Number.isFinite(data.x) ? { pf: 1, type: "pointer", y: data.y, x: data.x } : null;
+    }
     case "layout": {
       const rects = parseRects(data.rects);
       return rects ? { pf: 1, type: "layout", rects } : null;
@@ -184,12 +195,15 @@ export function themeSignalHtml(html: string, error: string | null, issues = "")
   return injectThemeIssues(deferMedia(html), issues);
 }
 
-/** Outlines and empty-node affordances. Editor only; never published. Quieter hover: only top-level nodes. */
+/** Outlines and empty-node affordances. Editor only; never published. */
 const EDITOR_STYLE = `[data-pf-id]{cursor:default}
 [contenteditable]{cursor:text;outline:none}
 [contenteditable]:empty{min-height:1.4em;outline:1px dashed #b9ad97}
 .columns>div:empty{min-height:3rem}
-.section > [data-pf-id]:hover,[data-pf-id][data-pf-selected]:hover{outline:1px dashed rgba(26,71,56,0.45);outline-offset:2px}
+@media (hover:hover){.section > [data-pf-id]:hover:not([data-pf-hover]):not([data-pf-hover-container]):not([data-pf-selected]){outline:1px dashed rgba(26,71,56,0.35);outline-offset:2px}}
+[data-pf-ancestor]:not([data-pf-selected]){outline:1px dashed rgba(26,71,56,0.32);outline-offset:4px}
+[data-pf-hover-container]:not([data-pf-selected]):not([data-pf-hover]){outline:1px dashed rgba(26,71,56,0.42);outline-offset:4px}
+[data-pf-hover]:not([data-pf-selected]){outline:1.5px dashed rgba(26,71,56,0.85);outline-offset:2px}
 [data-pf-selected]{outline:2px solid #1a4738!important;outline-offset:2px}
 img[data-pf-src]:not([src]){min-height:6rem;background:#ebe4d6}`;
 
@@ -206,8 +220,13 @@ export const BRIDGE_SOURCE = `(() => {
   const blobs = new Map();
   let pending = null;
   let selected = null;
+  let ancestor = null;
+  let hovered = null;
+  let hoverContainer = null;
+  let lastReportedHover = null;
   const TEXT = /^(H1|H2|H3|H4|P)$/;
   const editable = (el) => !!el && el.nodeType === 1 && TEXT.test(el.tagName) && el.hasAttribute("data-pf-id");
+  const isSection = (el) => !!el && el.classList && el.classList.contains("section");
   const SAFE = /^(https?:\\/\\/|mailto:|\\/(?!\\/)|#)/i;
   // Reads the paragraph's text and its bold, italic and link ranges back out of the DOM.
   const serialize = (root) => {
@@ -254,9 +273,22 @@ export const BRIDGE_SOURCE = `(() => {
   };
   const mark = () => {
     for (const el of document.querySelectorAll("[data-pf-selected]")) el.removeAttribute("data-pf-selected");
-    if (!selected) return;
+    for (const el of document.querySelectorAll("[data-pf-ancestor]")) el.removeAttribute("data-pf-ancestor");
+    if (!selected && !ancestor) return;
     for (const el of document.querySelectorAll("[data-pf-id]")) {
-      if (el.getAttribute("data-pf-id") === selected) el.setAttribute("data-pf-selected", "");
+      const id = el.getAttribute("data-pf-id");
+      if (selected && id === selected) el.setAttribute("data-pf-selected", "");
+      if (ancestor && id === ancestor) el.setAttribute("data-pf-ancestor", "");
+    }
+  };
+  const markHover = () => {
+    for (const el of document.querySelectorAll("[data-pf-hover]")) el.removeAttribute("data-pf-hover");
+    for (const el of document.querySelectorAll("[data-pf-hover-container]")) el.removeAttribute("data-pf-hover-container");
+    if (!hovered && !hoverContainer) return;
+    for (const el of document.querySelectorAll("[data-pf-id]")) {
+      const id = el.getAttribute("data-pf-id");
+      if (hovered && id === hovered) el.setAttribute("data-pf-hover", "");
+      if (hoverContainer && id === hoverContainer) el.setAttribute("data-pf-hover-container", "");
     }
   };
   const decorate = () => {
@@ -275,6 +307,7 @@ export const BRIDGE_SOURCE = `(() => {
       img.addEventListener("load", height);
     }
     mark();
+    markHover();
     height();
   };
   const apply = (html) => {
@@ -286,9 +319,27 @@ export const BRIDGE_SOURCE = `(() => {
   };
   let frame = 0;
   document.addEventListener("mousemove", (event) => {
+    const x = event.clientX + window.scrollX;
     const y = event.clientY + window.scrollY;
     if (frame) cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => { frame = 0; send({ type: "pointer", y }); });
+    frame = requestAnimationFrame(() => { frame = 0; send({ type: "pointer", x, y }); });
+  });
+  document.addEventListener("pointermove", (event) => {
+    if (event.pointerType === "touch") return;
+    const target = event.target instanceof Element ? event.target : null;
+    const el = target ? target.closest("[data-pf-id]") : null;
+    const nextId = el && !isSection(el) ? el.getAttribute("data-pf-id") : null;
+    const parent = nextId && el && el.parentElement ? el.parentElement.closest("[data-pf-id]") : null;
+    const nextContainer = parent && !isSection(parent) ? parent.getAttribute("data-pf-id") : null;
+    if (nextId !== hovered || nextContainer !== hoverContainer) {
+      hovered = nextId;
+      hoverContainer = nextContainer;
+      markHover();
+    }
+    if (nextId !== lastReportedHover) {
+      lastReportedHover = nextId;
+      send({ type: "hover", id: nextId });
+    }
   });
   document.documentElement.addEventListener("mouseleave", () => send({ type: "pointer", y: null }));
   document.addEventListener("click", (event) => {
@@ -400,12 +451,21 @@ export const BRIDGE_SOURCE = `(() => {
       height();
     } else if (data.type === "select") {
       selected = typeof data.id === "string" ? data.id : null;
+      ancestor = typeof data.ancestorId === "string" ? data.ancestorId : null;
       mark();
+      if (editable(document.activeElement) && document.activeElement.getAttribute("data-pf-id") !== selected) {
+        document.activeElement.blur();
+      }
       if (data.focus && selected) {
         for (const el of document.querySelectorAll("[data-pf-id]")) {
           if (el.getAttribute("data-pf-id") === selected && editable(el)) { el.focus(); break; }
         }
       }
+    } else if (data.type === "hover") {
+      hovered = typeof data.id === "string" ? data.id : null;
+      hoverContainer = typeof data.containerId === "string" ? data.containerId : null;
+      if (hovered === null) lastReportedHover = null;
+      markHover();
     }
   });
   window.addEventListener("resize", height);

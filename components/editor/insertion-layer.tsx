@@ -87,7 +87,7 @@ export function InsertionLayer({
     <div className="pointer-events-none absolute inset-0 z-10">
       {slots.map((slot) => {
         const active = slot.key === openKey;
-        const revealed = active || slot.key === nearKey || Boolean(slot.cell);
+        const revealed = active || slot.key === nearKey || Boolean(slot.cell && slot.cell.primary !== false);
         return (
           <div
             key={slot.key}

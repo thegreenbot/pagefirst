@@ -27,6 +27,7 @@ export function BlockActions({
   onDelete,
   onReorder,
   onColumnLayout,
+  parentOrganism,
   onDrop,
   onDragChange,
   showMenu = true,
@@ -40,9 +41,12 @@ export function BlockActions({
   onMove: (direction: -1 | 1) => void;
   onDuplicate: () => void;
   onDelete: () => void;
-  onReorder: () => void;
+  /** Present for top-level blocks: opens the section reorder sheet. */
+  onReorder?: () => void;
   /** Present for a Columns block: opens its layout sheet. */
   onColumnLayout?: () => void;
+  /** Present when an atomic component inside a wrapping organism is selected. */
+  parentOrganism?: { label: string; onSelect: () => void };
   onDrop: (target: DropTarget) => void;
   onDragChange: (dragging: boolean) => void;
   /** Inner cell paragraphs hide Duplicate / Reorder; they still drag and delete. */
@@ -222,15 +226,22 @@ export function BlockActions({
             className="pointer-events-auto fixed inset-x-0 bottom-0 z-50 grid rounded-t-lg border border-rule bg-paper p-2 pb-6 shadow-lg sm:absolute sm:inset-x-auto sm:bottom-auto sm:w-48 sm:rounded-md sm:p-1.5 sm:pb-1.5"
             style={{ top: undefined, ...(typeof window !== "undefined" && window.matchMedia("(min-width: 640px)").matches ? { top: Math.max(0, rect.top + 36), left: Math.max(0, menuLeft - 150) } : {}) }}
           >
+            {parentOrganism ? (
+              <button type="button" role="menuitem" className={item} onClick={() => choose(parentOrganism.onSelect)}>
+                <span aria-hidden className="w-5 text-center text-ink-soft">↖</span>Select {parentOrganism.label}
+              </button>
+            ) : null}
             <button type="button" role="menuitem" className={item} disabled={!canMoveUp} onClick={() => choose(() => onMove(-1))}>
               <span aria-hidden className="w-5 text-center text-ink-soft">↑</span>Move up
             </button>
             <button type="button" role="menuitem" className={item} disabled={!canMoveDown} onClick={() => choose(() => onMove(1))}>
               <span aria-hidden className="w-5 text-center text-ink-soft">↓</span>Move down
             </button>
-            <button type="button" role="menuitem" className={item} onClick={() => choose(onReorder)}>
-              <span aria-hidden className="w-5 text-center text-ink-soft">⇅</span>Reorder…
-            </button>
+            {onReorder ? (
+              <button type="button" role="menuitem" className={item} onClick={() => choose(onReorder)}>
+                <span aria-hidden className="w-5 text-center text-ink-soft">⇅</span>Reorder…
+              </button>
+            ) : null}
             {onColumnLayout ? (
               <button type="button" role="menuitem" className={item} onClick={() => choose(onColumnLayout)}>
                 <span aria-hidden className="w-5 text-center text-ink-soft">◫</span>Column layout…

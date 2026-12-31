@@ -115,7 +115,8 @@ test.describe("column resize (cols-* tokens)", () => {
 
   test("preset and divider resize use layout tokens; undo restores", async ({ page }) => {
     const preview = await openSeed(page, "default-about");
-    await preview.locator(".columns").click({ position: { x: 4, y: 4 } });
+    await preview.locator(".columns p[data-pf-id]").first().hover();
+    await page.getByTestId("hover-hint").getByRole("button", { name: "Select Columns" }).click();
     await page.getByRole("button", { name: "Columns actions" }).click();
     await page.getByRole("menuitem", { name: /Column layout/ }).click();
     const sheet = page.getByRole("dialog", { name: "Column layout" });
@@ -154,6 +155,44 @@ test("dev banner theme switch changes the active theme", async ({ page }) => {
   await expect(page.frameLocator('iframe[title="Page preview"]').locator("[data-pf-id]").first()).toBeVisible();
 });
 
+test("hover hints let authors preview and select either a single atomic component or its wrapping organism", async ({ page }) => {
+  const preview = await openSeed(page, "default-about");
+  const innerParagraph = preview.locator(".columns p[data-pf-id]").first();
+  const columns = preview.locator(".columns[data-pf-id]").first();
+  await expect(innerParagraph).toBeVisible();
+
+  // Hovering an inner atomic component outlines both the atom and its wrapping organism, and shows a dual hover hint.
+  await innerParagraph.hover();
+  const hoverHint = page.getByTestId("hover-hint");
+  await expect(hoverHint).toBeVisible();
+  await expect(hoverHint.getByRole("button", { name: "Select Columns" })).toBeVisible();
+  await expect(hoverHint.getByRole("button", { name: "Select Text" })).toBeVisible();
+  await expect(innerParagraph).toHaveAttribute("data-pf-hover", "");
+  await expect(columns).toHaveAttribute("data-pf-hover-container", "");
+
+  // Hovering the wrapping organism button in the hint previews the whole organism outline; clicking selects it.
+  await hoverHint.getByRole("button", { name: "Select Columns" }).hover();
+  await expect(columns).toHaveAttribute("data-pf-hover", "");
+  await hoverHint.getByRole("button", { name: "Select Columns" }).click();
+  await expect(columns).toHaveAttribute("data-pf-selected", "");
+  await expect(page.getByRole("button", { name: "Columns actions" })).toBeVisible();
+  await expect(page.getByTestId("selection-hint")).toContainText("Columns");
+
+  // Clicking the inner atomic paragraph selects only that atom, keeping a breadcrumb to switch back to Columns.
+  await innerParagraph.click();
+  await expect(innerParagraph).toHaveAttribute("data-pf-selected", "");
+  await expect(columns).toHaveAttribute("data-pf-ancestor", "");
+  await expect(page.getByRole("button", { name: "Text actions" })).toBeVisible();
+  const selectionHint = page.getByTestId("selection-hint");
+  await expect(selectionHint).toBeVisible();
+  await expect(selectionHint.getByRole("button", { name: "Select Columns" })).toBeVisible();
+
+  // Switching back to the wrapping organism from the selection pill restores Columns selection.
+  await selectionHint.getByRole("button", { name: "Select Columns" }).click();
+  await expect(columns).toHaveAttribute("data-pf-selected", "");
+  await expect(page.getByRole("button", { name: "Columns actions" })).toBeVisible();
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
 
@@ -189,6 +228,24 @@ test.describe("on a phone", () => {
       return target?.getAttribute("href") ?? null;
     }, { x: linkBox!.x + linkBox!.width / 2, y: linkBox!.y + linkBox!.height / 2 });
     expect(hitHref).toBe("/orgs");
+  });
+
+  test("tapping inside Columns selects the atomic text cleanly and lets the user switch to Columns", async ({ page }) => {
+    const preview = await openSeed(page, "default-about");
+    const innerParagraph = preview.locator(".columns p[data-pf-id]").first();
+    const columns = preview.locator(".columns[data-pf-id]").first();
+    await innerParagraph.tap();
+
+    // Only the single atomic Text component is selected, with no stacked column cell plus clutter.
+    await expect(innerParagraph).toHaveAttribute("data-pf-selected", "");
+    await expect(columns).toHaveAttribute("data-pf-ancestor", "");
+    await expect(page.getByRole("button", { name: "Text actions" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Add .* of Columns block$/ })).toHaveCount(0);
+
+    // Tapping Columns in the selection hierarchy pill switches to the wrapping organism.
+    await page.getByTestId("selection-hint").getByRole("button", { name: "Select Columns" }).tap();
+    await expect(columns).toHaveAttribute("data-pf-selected", "");
+    await expect(page.getByRole("button", { name: "Columns actions" })).toBeVisible();
   });
 });
 

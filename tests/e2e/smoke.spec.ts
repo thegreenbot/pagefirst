@@ -122,7 +122,8 @@ test("the preview is sandboxed: theme code cannot reach the editor", async ({ pa
 test("selecting a block shows its action menu; page settings open from the chip", async ({ page }) => {
   await page.goto("/edit/about");
   const preview = page.frameLocator('iframe[title="Page preview"]');
-  await preview.locator(".columns").click({ position: { x: 4, y: 4 } });
+  await preview.locator(".columns p[data-pf-id]").first().hover();
+  await page.getByTestId("hover-hint").getByRole("button", { name: "Select Columns" }).click();
   await expect(page.getByRole("button", { name: "Columns actions" })).toBeVisible();
 
   await chipClick(page, "Page settings");
@@ -357,7 +358,8 @@ test.describe("column layout", () => {
   test("presets and exact widths set the layout; one undo restores it", async ({ page }) => {
     await page.goto("/edit/about");
     const preview = page.frameLocator('iframe[title="Page preview"]');
-    await preview.locator(".columns").click({ position: { x: 4, y: 4 } });
+    await preview.locator(".columns p[data-pf-id]").first().hover();
+    await page.getByTestId("hover-hint").getByRole("button", { name: "Select Columns" }).click();
     await page.getByRole("button", { name: "Columns actions" }).click();
     await page.getByRole("menuitem", { name: /Column layout/ }).click();
     const sheet = page.getByRole("dialog", { name: "Column layout" });
@@ -389,7 +391,8 @@ test.describe("column layout", () => {
   test("dragging a divider resizes live and is one undo step", async ({ page }) => {
     await page.goto("/edit/about");
     const preview = page.frameLocator('iframe[title="Page preview"]');
-    await preview.locator(".columns").click({ position: { x: 4, y: 4 } });
+    await preview.locator(".columns p[data-pf-id]").first().hover();
+    await page.getByTestId("hover-hint").getByRole("button", { name: "Select Columns" }).click();
     const divider = page.getByRole("separator", { name: "Resize columns 1 and 2" });
     await expect(divider).toHaveAttribute("aria-valuenow", "50");
     await page.getByRole("button", { name: "Columns actions" }).click();
@@ -416,7 +419,8 @@ test.describe("column layout", () => {
   test("keyboard nudges a divider", async ({ page }) => {
     await page.goto("/edit/about");
     const preview = page.frameLocator('iframe[title="Page preview"]');
-    await preview.locator(".columns").click({ position: { x: 4, y: 4 } });
+    await preview.locator(".columns p[data-pf-id]").first().hover();
+    await page.getByTestId("hover-hint").getByRole("button", { name: "Select Columns" }).click();
     await page.getByRole("button", { name: "Columns actions" }).click();
     await page.getByRole("menuitem", { name: /Column layout/ }).click();
     await page.getByRole("dialog", { name: "Column layout" }).getByRole("button", { name: "60/40" }).click();
@@ -434,7 +438,8 @@ test.describe("on a phone, column layout", () => {
   test("the sheet sets the stacking order independently", async ({ page }) => {
     await page.goto("/edit/about");
     const preview = page.frameLocator('iframe[title="Page preview"]');
-    await preview.locator(".columns").tap({ position: { x: 4, y: 4 } });
+    await preview.locator(".columns p[data-pf-id]").first().tap();
+    await page.getByTestId("selection-hint").getByRole("button", { name: "Select Columns" }).tap();
     await page.getByRole("button", { name: "Columns actions" }).tap();
     await page.getByRole("menuitem", { name: /Column layout/ }).tap();
     const sheet = page.getByRole("dialog", { name: "Column layout" });
