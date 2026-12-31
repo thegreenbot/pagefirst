@@ -39,6 +39,11 @@ describe("security headers", () => {
     assert.equal(res.status, 404);
   });
 
+  test("GET /onedrive-spike returns 404 when spike env vars are unset", async () => {
+    const res = await fetch(`${app.base}/onedrive-spike`, { headers: signedIn });
+    assert.equal(res.status, 404);
+  });
+
   test("each request gets a different nonce", async () => {
     const a = nonceOf(await fetch(`${app.base}/`));
     const b = nonceOf(await fetch(`${app.base}/`));

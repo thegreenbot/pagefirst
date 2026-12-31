@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { isMediaId } from "@/lib/page/types";
+import { isProviderFileId } from "@/lib/content/ids";
+import { GOOGLE_PROVIDER } from "@/lib/content/provider";
+import { isMediaId, isSafeId } from "@/lib/page/types";
 import {
   isOneDriveFolderId,
   isOneDriveItemId,
@@ -69,5 +71,12 @@ describe("lib/onedrive/ids", () => {
     assert.match(a1, /^od_[a-f0-9]{24}$/);
     assert.equal(isMediaId(a1), true);
     assert.match(`/api/media/${a1}`, MEDIA_PATH);
+  });
+
+  test("Personal OneDrive ! IDs remain rejected by Google isSafeId and isProviderFileId", () => {
+    const personalId = "ABC123!456";
+    assert.equal(isOneDriveItemId(personalId), true);
+    assert.equal(isSafeId(personalId), false);
+    assert.equal(isProviderFileId(GOOGLE_PROVIDER, personalId), false);
   });
 });

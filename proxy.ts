@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { checkMutation } from "@/lib/http/csrf";
 import { appContentSecurityPolicy, createNonce } from "@/lib/http/headers";
 import { normalizePath } from "@/lib/http/hosts";
+import { oneDriveSpikeEnabled, spikeSharePointOrigin } from "@/lib/onedrive/spike-config";
 
 const ROBOTS = "noindex, nofollow";
 
@@ -45,7 +46,12 @@ export function proxy(request: NextRequest) {
   }
 
   const nonce = createNonce();
-  const policy = appContentSecurityPolicy(nonce, { dev: process.env.NODE_ENV === "development" });
+  const isSpikeRoute = pathname === "/onedrive-spike" || pathname.startsWith("/onedrive-spike/");
+  const oneDriveSpike = isSpikeRoute && oneDriveSpikeEnabled() ? { sharePointOrigin: spikeSharePointOrigin() } : null;
+  const policy = appContentSecurityPolicy(nonce, {
+    dev: process.env.NODE_ENV === "development",
+    oneDriveSpike,
+  });
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", policy);

@@ -24,6 +24,34 @@ describe("appContentSecurityPolicy", () => {
     assert.match(policy, /'unsafe-eval'/);
     assert.match(policy, /connect-src 'self' ws:/);
   });
+
+  test("leaves CSP unchanged when oneDriveSpike is null", () => {
+    assert.equal(
+      appContentSecurityPolicy("n", { picker: false, oneDriveSpike: null }),
+      appContentSecurityPolicy("n", { picker: false }),
+    );
+  });
+
+  test("adds OneDrive Personal and optional SharePoint origins only when oneDriveSpike is enabled", () => {
+    const personal = appContentSecurityPolicy("n", { picker: false, oneDriveSpike: {} }).split("; ");
+    assert.ok(personal.includes("connect-src 'self' https://login.microsoftonline.com https://graph.microsoft.com"));
+    assert.ok(personal.includes("frame-src https://onedrive.live.com"));
+    assert.ok(personal.includes("form-action 'self' https://onedrive.live.com"));
+
+    const both = appContentSecurityPolicy("n", {
+      picker: true,
+      oneDriveSpike: { sharePointOrigin: "https://contoso-my.sharepoint.com" },
+    }).split("; ");
+    assert.ok(
+      both.includes(
+        "connect-src 'self' https://apis.google.com https://login.microsoftonline.com https://graph.microsoft.com https://contoso-my.sharepoint.com",
+      ),
+    );
+    assert.ok(
+      both.includes("frame-src https://docs.google.com https://accounts.google.com https://onedrive.live.com https://contoso-my.sharepoint.com"),
+    );
+    assert.ok(both.includes("form-action 'self' https://onedrive.live.com https://contoso-my.sharepoint.com"));
+  });
 });
 
 describe("createNonce", () => {
