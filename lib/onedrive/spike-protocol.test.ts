@@ -163,7 +163,7 @@ describe("lib/onedrive/spike-protocol", () => {
     assert.match(md, /## OneDrive Staging Spike Findings \(#324\)/);
     assert.match(md, /`ABC123!456`/);
     assert.match(md, /HTTP 412/);
-    assert.ok(md.includes("https://contoso-my.sharepoint.com"));
+    assert.ok(md.split("\n").includes("- **Work/School OneDrive origin:** https://contoso-my.sharepoint.com"));
     assert.match(md, /All clear\./);
   });
 });

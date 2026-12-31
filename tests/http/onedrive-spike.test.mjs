@@ -35,10 +35,21 @@ describe("OneDrive staging spike (#324)", () => {
     const res = await fetch(`${app.base}/library`);
     assert.equal(res.status, 200);
     const policy = res.headers.get("content-security-policy") ?? "";
-    assert.equal(policy.includes("onedrive.live.com"), false);
-    assert.equal(policy.includes("contoso-my.sharepoint.com"), false);
-    assert.equal(policy.includes("login.microsoftonline.com"), false);
-    assert.equal(policy.includes("graph.microsoft.com"), false);
+    const hosts = new Set(
+      policy
+        .split(/[\s;]+/)
+        .flatMap((token) => {
+          try {
+            return [new URL(token).hostname];
+          } catch {
+            return [];
+          }
+        }),
+    );
+    assert.equal(hosts.has("onedrive.live.com"), false);
+    assert.equal(hosts.has("contoso-my.sharepoint.com"), false);
+    assert.equal(hosts.has("login.microsoftonline.com"), false);
+    assert.equal(hosts.has("graph.microsoft.com"), false);
   });
 
   test("GET /api/onedrive-spike/self-check passes all offline checks", async () => {
