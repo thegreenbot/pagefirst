@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { FolderPicker } from "@/components/site/folder-picker";
 import { filterPageTree, folderChoices, type PageStatus, type TreeNode } from "@/lib/site/page-tree";
 import { editorHref, isSiteId } from "@/lib/site/ids";
+import { PAGES_CHANGED_EVENT } from "@/lib/editor/publish-intent";
 
 type Payload = {
   total: number;
@@ -140,8 +141,8 @@ export function PagesTree({ current, compact = false, siteId, workspace = false 
 
   useEffect(() => {
     const onChanged = () => setReload((n) => n + 1);
-    window.addEventListener("pagefirst:pages-changed", onChanged);
-    return () => window.removeEventListener("pagefirst:pages-changed", onChanged);
+    window.addEventListener(PAGES_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(PAGES_CHANGED_EVENT, onChanged);
   }, []);
 
   const folders = useMemo(() => (data ? folderChoices(data.tree) : []), [data]);

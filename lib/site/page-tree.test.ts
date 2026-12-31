@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { PageSummary } from "@/lib/page/types";
-import { buildPageTree, filterPageTree, folderChoices, pageStatus } from "./page-tree";
+import { buildPageTree, filterPageTree, folderChoices, pageStatus, pageStatusInTree } from "./page-tree";
 
 const page = (fileId: string, title: string, extra: Partial<PageSummary> = {}): PageSummary => ({
   fileId,
@@ -17,6 +17,17 @@ describe("page tree", () => {
     assert.equal(pageStatus({ fileId: "c" }, published), "draft");
     assert.equal(pageStatus({ fileId: "a" }, published), "published");
     assert.equal(pageStatus({ fileId: "b", changed: true }, published), "changed");
+  });
+
+  test("pageStatusInTree finds a nested page and returns null when it is missing", () => {
+    const tree = buildPageTree(
+      [page("home", "Home"), page("about", "About", { folderId: "blog" })],
+      new Set(["about"]),
+      { blog: { name: "Blog" } },
+    );
+    assert.equal(pageStatusInTree(tree, "about"), "published");
+    assert.equal(pageStatusInTree(tree, "home"), "draft");
+    assert.equal(pageStatusInTree(tree, "missing"), null);
   });
 
   test("one shared folder stays flat, home first", () => {

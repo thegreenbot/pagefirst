@@ -52,6 +52,7 @@ import { resolveTokens, tokenDefs, tokensCss as compileTokens, type TokenValues 
 import type { DevThemeSeed } from "@/lib/dev/theme-types";
 import type { AvailableTheme, PagePresentation, SiteThemeConfig } from "@/lib/site/theme-config";
 import { siteFetch } from "@/lib/site/client";
+import { editorWantsPublicPublish, notifyPagesChanged, publishFeedback, unpublishFeedback } from "@/lib/editor/publish-intent";
 import { editorHref } from "@/lib/site/ids";
 import type { ThemePackage } from "@/lib/theme/package";
 
@@ -256,6 +257,7 @@ export function PageEditor({
   devSnapshot = null,
   navigation,
   initialSettingsOpen = false,
+  initiallyLive = false,
   mode = "workspace",
   sandboxThemes = [],
   sandboxSignedIn = false,
@@ -285,6 +287,8 @@ export function PageEditor({
   /** Authenticated app chrome, resolved on the server with the current request. */
   navigation: AppNavigation;
   initialSettingsOpen?: boolean;
+  /** True when this page is already on the live site, so Unpublish can start enabled. */
+  initiallyLive?: boolean;
   mode?: "workspace" | "sandbox";
   sandboxThemes?: ThemePackage[];
   sandboxSignedIn?: boolean;
@@ -317,8 +321,9 @@ export function PageEditor({
   const committingRef = useRef(false);
   const publishingRef = useRef(false);
   const [published, setPublished] = useState<Published | null>(null);
+  const [pageLive, setPageLive] = useState(initiallyLive);
   const [usage, setUsage] = useState<PublishUsage | null>(null);
-  const [publicCopy, setPublicCopy] = useState(false);
+  const wantsPublic = editorWantsPublicPublish({ sample, sandbox, signedIn: navigation.signedIn });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [previewHoverId, setPreviewHoverId] = useState<string | null>(null);
@@ -793,6 +798,7 @@ export function PageEditor({
         setModel(next);
         setConflict(false);
         setStatus("Committed.");
+        notifyPagesChanged();
         return;
       }
       if (isRecord(data) && data.ok === false && (data.status === 409 || response.status === 409)) {
@@ -887,7 +893,7 @@ export function PageEditor({
       const response = await siteFetch(siteId, `/api/pages/${current.draft.fileId}/publish`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ public: publicCopy }),
+        body: JSON.stringify({ public: wantsPublic }),
       });
       const data = await readJson(response);
       if (
@@ -896,11 +902,50 @@ export function PageEditor({
         data.ok === true &&
         typeof data.previewPath === "string"
       ) {
+        const url = typeof data.url === "string" ? data.url : undefined;
         setPublished({
           previewPath: data.previewPath,
-          url: typeof data.url === "string" ? data.url : undefined,
+          url,
         });
-        setStatus(typeof data.warning === "string" ? data.warning : "");
+        const feedback = publishFeedback({
+          wantsPublic,
+          url,
+          warning: typeof data.warning === "string" ? data.warning : undefined,
+        });
+        setStatus(url ? "" : feedback.status);
+        if (url) {
+          setPageLive(true);
+          notifyPagesChanged();
+        }
+        return;
+      }
+      setStatus(errorText(data, response));
+    } catch (error) {
+      setStatus(messageOf(error));
+    } finally {
+      publishingRef.current = false;
+      setPublishing(false);
+      void loadUsage();
+    }
+  }
+
+  async function onUnpublish() {
+    if (sandbox) {
+      showWorkspaceMessage();
+      return;
+    }
+    const current = modelRef.current;
+    if (publishingRef.current) return;
+    publishingRef.current = true;
+    setPublishing(true);
+    try {
+      const response = await siteFetch(siteId, `/api/pages/${current.draft.fileId}/publish`, { method: "DELETE" });
+      const data = await readJson(response);
+      if (response.ok && isRecord(data) && data.ok === true) {
+        setPublished((currentPublished) => (currentPublished ? { previewPath: currentPublished.previewPath } : null));
+        setPageLive(false);
+        setStatus(unpublishFeedback(data.removed === true));
+        notifyPagesChanged();
         return;
       }
       setStatus(errorText(data, response));
@@ -1070,6 +1115,14 @@ export function PageEditor({
         />
       )}
 
+      {!sandbox && cloudflare ? (
+        <p role="status" className="flex flex-wrap items-center gap-3 border-b border-rule bg-paper-2 px-5 py-2 text-sm text-ink">
+          <span>Published.</span>
+          <a href={cloudflare} target="_blank" rel="noreferrer" className="text-green underline underline-offset-2">
+            Live at {cloudflare}
+          </a>
+        </p>
+      ) : null}
       {!sandbox && showDrift && drift && !reviewing ? (
         <p role="status" className="flex flex-wrap items-center gap-3 border-b border-rule bg-paper-2 px-5 py-2 text-sm text-ink">
           <span>
@@ -1392,8 +1445,11 @@ export function PageEditor({
             onPublish={() => {
               void onPublish();
             }}
-            publicCopy={publicCopy}
-            onPublicCopy={setPublicCopy}
+            onUnpublish={() => {
+              void onUnpublish();
+            }}
+            livePublish={wantsPublic}
+            pageLive={pageLive}
             usage={usage ? <UsageMeter usage={usage} /> : null}
             snapshotHref={published?.previewPath ?? null}
             cloudflareHref={cloudflare}

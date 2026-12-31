@@ -76,6 +76,18 @@ export function filterPageTree(tree: readonly TreeNode[], queryText: string): Tr
   });
 }
 
+/** Status of one page in a tree, or null when that file is not listed. */
+export function pageStatusInTree(tree: readonly TreeNode[], fileId: string): PageStatus | null {
+  for (const node of tree) {
+    if (node.type === "page" && node.fileId === fileId) return node.status;
+    if (node.type === "folder") {
+      const found = pageStatusInTree(node.children, fileId);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
 /** Every folder in the tree with a "Parent / Child" label, for the Move to… menu. */
 export function folderChoices(tree: readonly TreeNode[], prefix = ""): { id: string; name: string }[] {
   return tree.flatMap((node) =>
