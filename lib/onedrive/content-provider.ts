@@ -55,7 +55,6 @@ export function oneDriveContentProvider(client: OneDriveClient): OneDriveContent
         const parsed = parseDocx(downloaded.bytes, {
           fileId,
           revisionId: downloaded.eTag,
-          path: slugify(fileId),
         });
         itemMedia = parsed.media;
         mediaCache.set(fileId, itemMedia);
@@ -109,7 +108,7 @@ export function oneDriveContentProvider(client: OneDriveClient): OneDriveContent
         const parsed = parseDocx(downloaded.bytes, {
           fileId: itemId,
           revisionId: downloaded.eTag,
-          path: slugify(meta.name.replace(/\.docx$/i, "")),
+          title: meta.name.replace(/\.docx$/i, ""),
         });
         mediaCache.set(itemId, parsed.media);
         return {

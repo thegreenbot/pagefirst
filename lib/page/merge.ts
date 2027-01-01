@@ -1,3 +1,4 @@
+import { firstHeadingText, resolvePagePath } from "@/lib/content/slug";
 import { diffPages, type PageChange } from "./diff";
 import type { Block, Cell, Node, Page, Prose, Section } from "./types";
 
@@ -224,7 +225,19 @@ export function mergePages(base: Page, doc: Page, draft: Page | null, policy: Co
     target.children.push(nodes.get(id)!);
   }
 
-  const page: Page = { fileId: doc.fileId, revisionId: doc.revisionId, path: doc.path, metadata, sections: result };
+  const pathInputsChanged =
+    metadata.slug !== doc.metadata.slug ||
+    metadata.title !== doc.metadata.title ||
+    firstHeadingText(result) !== firstHeadingText(doc.sections);
+  const page: Page = {
+    fileId: doc.fileId,
+    revisionId: doc.revisionId,
+    path: pathInputsChanged
+      ? resolvePagePath({ metadata, sections: result, fallbackPath: doc.path })
+      : doc.path,
+    metadata,
+    sections: result,
+  };
   if (policy === "fail" && ctx.conflicts.length > 0) {
     return { ok: false, page: clone(doc), conflicts: ctx.conflicts, needsReview: false, incoming: [] };
   }

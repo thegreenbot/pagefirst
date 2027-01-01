@@ -13,19 +13,24 @@ import { baseSnapshot, latestSnapshotTimes } from "@/lib/snapshots/store";
 
 /**
  * Marks each summary `changed` when its Drive modified time is later than when
- * the base snapshot was taken. A Doc with no snapshot is left unmarked: Pagefirst
- * has no base to compare it with.
+ * the base snapshot was taken, and reuses stored snapshot/published paths so
+ * site listings reflect resolved slugs without extra Docs reads (#450).
  */
-export async function annotateChanged(pages: PageSummary[], provider: ProviderId = GOOGLE_PROVIDER): Promise<PageSummary[]> {
+export async function annotateChanged(
+  pages: PageSummary[],
+  provider: ProviderId = GOOGLE_PROVIDER,
+  fallbackPaths?: ReadonlyMap<string, string>,
+): Promise<PageSummary[]> {
   const times = await latestSnapshotTimes(pages.map((page) => page.fileId), provider);
   return pages.map((page) => {
     const base = times.get(page.fileId);
-    if (!base || !page.modifiedTime) return page;
+    const path = base?.path || fallbackPaths?.get(page.fileId) || page.path;
+    if (!base || !page.modifiedTime) return path === page.path ? page : { ...page, path };
     // The snapshot's own Drive time when it has one, else when we took it.
     const since = Date.parse(base.docModifiedTime ?? base.createdAt);
     const modified = Date.parse(page.modifiedTime);
-    if (Number.isNaN(since) || Number.isNaN(modified)) return page;
-    return { ...page, changed: modified > since };
+    if (Number.isNaN(since) || Number.isNaN(modified)) return path === page.path ? page : { ...page, path };
+    return { ...page, path, changed: modified > since };
   });
 }
 

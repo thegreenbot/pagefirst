@@ -198,3 +198,42 @@ test("a site-folder allow-list fails closed without a folder lookup, and cannot 
   await assert.rejects(createPage(keyed, "x"), (err: unknown) => err instanceof ServiceError && err.code === "forbidden");
   await assert.rejects(publish(keyed, "doc1"), (err: unknown) => err instanceof ServiceError && err.code === "forbidden");
 });
+
+test("googleContentProvider resolves page.path from metadata.slug/title/h1 on read, commit, and create (#450)", async () => {
+  const { MockDocs } = await import("@/lib/dev/mock-docs");
+  const mock = new MockDocs();
+  const google = mock.client();
+  mock.load(
+    {
+      documentId: "untitled-doc",
+      title: "Untitled Document",
+      body: {
+        content: [
+          { startIndex: 0, endIndex: 1 },
+          {
+            startIndex: 1,
+            endIndex: 11,
+            paragraph: {
+              elements: [{ textRun: { content: "Our Story\n" } }],
+              paragraphStyle: { namedStyleType: "HEADING_1" },
+            },
+          },
+        ],
+      },
+    },
+    { id: "untitled-doc" },
+  );
+  const live = ctx({ source: googleSource("tok", google) });
+
+  const opened = await getPage(live, "untitled-doc");
+  assert.equal(opened?.page.path, "our-story");
+
+  const committed = await commit(live, "untitled-doc", opened!.page.revisionId, [
+    { op: "setMetadata", key: "slug", value: "about" },
+  ]);
+  assert.equal(committed.ok, true);
+  if (committed.ok) assert.equal(committed.page.path, "about");
+
+  const created = await createPage(live, "Fresh Page");
+  assert.equal(created.page.path, "fresh-page");
+});

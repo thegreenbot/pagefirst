@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { PageSummary } from "@/lib/page/types";
-import { buildPageTree, filterPageTree, folderChoices, pageStatus } from "./page-tree";
+import { buildPageTree, filterPageTree, folderChoices, pageStatus, slugCollisions } from "./page-tree";
 
 const page = (fileId: string, title: string, extra: Partial<PageSummary> = {}): PageSummary => ({
   fileId,
@@ -52,5 +52,27 @@ describe("page tree", () => {
     const shape = (nodes: ReturnType<typeof buildPageTree>): unknown[] => nodes.map((n) => (n.type === "page" ? n.title : { [n.name]: shape(n.children) }));
     assert.deepEqual(shape(tree), [{ About: ["Team"] }, { Menu: ["Pastries", { Breads: ["Sourdough"] }] }]);
     assert.deepEqual(folderChoices(tree).map((f) => f.name), ["About", "Menu", "Menu / Breads"]);
+  });
+
+  test("slugCollisions groups distinct pages sharing a path and marks TreePage duplicateSlug", () => {
+    const pages = [
+      page("a", "About Copy", { path: "about" }),
+      page("b", "About Main", { path: "about" }),
+      page("a", "About Duplicate Entry", { path: "about" }),
+      page("c", "Contact", { path: "contact" }),
+      page("d", "Home One", { path: "index" }),
+      page("e", "Home Two", { path: "index" }),
+    ];
+    assert.deepEqual(slugCollisions(pages), [
+      { path: "about", pages: [{ fileId: "a", title: "About Copy" }, { fileId: "b", title: "About Main" }] },
+      { path: "index", pages: [{ fileId: "d", title: "Home One" }, { fileId: "e", title: "Home Two" }] },
+    ]);
+    const tree = buildPageTree(pages.filter((p) => p.title !== "About Duplicate Entry"), new Set());
+    const byId = new Map(tree.filter((n) => n.type === "page").map((n) => [n.fileId, n.duplicateSlug]));
+    assert.equal(byId.get("a"), true);
+    assert.equal(byId.get("b"), true);
+    assert.equal(byId.get("c"), undefined);
+    assert.equal(byId.get("d"), true);
+    assert.equal(byId.get("e"), true);
   });
 });

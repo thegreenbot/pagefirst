@@ -1,4 +1,5 @@
 import { deflateRawSync, inflateRawSync } from "node:zlib";
+import { resolvePagePath } from "@/lib/content/slug";
 import type { Node, Page, ProseTag } from "@/lib/page/types";
 import { toSafeMediaId } from "./ids";
 
@@ -237,7 +238,7 @@ function headingTagForStyle(styleId: string | undefined): ProseTag {
 
 export function parseDocx(
   bytes: Uint8Array,
-  meta: { fileId: string; revisionId: string; path: string },
+  meta: { fileId: string; revisionId: string; path?: string; title?: string },
 ): ParsedDocxResult {
   const entries = readZipEntries(bytes);
   const docBytes = entries.get("word/document.xml");
@@ -314,19 +315,24 @@ export function parseDocx(
     });
   }
 
+  const metadata: Record<string, string> = {};
+  const sections = [
+    {
+      id: "section_1",
+      style: [],
+      children,
+    },
+  ];
+
   return {
     page: {
       fileId: meta.fileId,
       revisionId: meta.revisionId,
-      path: meta.path,
-      metadata: {},
-      sections: [
-        {
-          id: "section_1",
-          style: [],
-          children,
-        },
-      ],
+      path: meta.path
+        ? meta.path
+        : resolvePagePath({ metadata, sections, docTitle: meta.title }),
+      metadata,
+      sections,
     },
     media,
   };

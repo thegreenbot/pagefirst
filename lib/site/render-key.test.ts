@@ -48,6 +48,8 @@ describe("render keys (#67)", { skip: url ? false : "set TEST_DATABASE_URL to ru
     assert.equal(await isCurrentRender(siteId, "p1", "k1"), false);
     await recordRenderKey(siteId, "p1", "k1");
     assert.equal(await isCurrentRender(siteId, "p1", "k1"), true);
+    assert.equal(await isCurrentRender(siteId, "p1", "k1", undefined, "p1"), true);
+    assert.equal(await isCurrentRender(siteId, "p1", "k1", undefined, "moved"), false);
     assert.equal(await isCurrentRender(siteId, "p1", "k2"), false);
     assert.equal(await isCurrentRender(siteId, "missing", "k1"), false);
   });

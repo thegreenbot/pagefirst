@@ -3,10 +3,45 @@ import type { PageSummary } from "@/lib/page/types";
 /** Where a page stands relative to the live site (#410). */
 export type PageStatus = "published" | "changed" | "draft";
 
-export type TreePage = { type: "page"; fileId: string; title: string; path: string; status: PageStatus; modifiedTime?: string; folderId?: string };
+export type TreePage = {
+  type: "page";
+  fileId: string;
+  title: string;
+  path: string;
+  status: PageStatus;
+  modifiedTime?: string;
+  folderId?: string;
+  duplicateSlug?: boolean;
+};
 export type TreeFolder = { type: "folder"; id: string; name: string; children: TreeNode[] };
 export type TreeNode = TreePage | TreeFolder;
 export type FolderMap = Readonly<Record<string, { name: string; parent?: string }>>;
+export type SlugCollision = { path: string; pages: { fileId: string; title: string }[] };
+
+/** Finds URL paths shared by two or more distinct pages within a site (#450). */
+export function slugCollisions(pages: readonly Pick<PageSummary, "fileId" | "title" | "path">[]): SlugCollision[] {
+  const byPath = new Map<string, Map<string, string>>();
+  for (const page of pages) {
+    if (!page.path) continue;
+    let group = byPath.get(page.path);
+    if (!group) {
+      group = new Map();
+      byPath.set(page.path, group);
+    }
+    if (!group.has(page.fileId)) {
+      group.set(page.fileId, page.title || "Untitled");
+    }
+  }
+  return [...byPath.entries()]
+    .filter(([, group]) => group.size > 1)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([path, group]) => ({
+      path,
+      pages: [...group.entries()]
+        .map(([fileId, title]) => ({ fileId, title }))
+        .sort((a, b) => a.title.localeCompare(b.title) || a.fileId.localeCompare(b.fileId)),
+    }));
+}
 
 /**
  * Draft: never published. Changed: published, but edited since (in Pagefirst or in the Doc).
@@ -26,6 +61,7 @@ const sortPages = (a: TreePage, b: TreePage) => Number(b.path === "index") - Num
  * first, then pages by title; folders come after pages.
  */
 export function buildPageTree(pages: readonly PageSummary[], published: ReadonlySet<string>, folders: FolderMap = {}): TreeNode[] {
+  const colliding = new Set(slugCollisions(pages).map((entry) => entry.path));
   const direct = new Map<string, TreePage[]>();
   const top: TreePage[] = [];
   for (const page of pages) {
@@ -37,6 +73,7 @@ export function buildPageTree(pages: readonly PageSummary[], published: Readonly
       status: pageStatus(page, published),
       ...(page.modifiedTime ? { modifiedTime: page.modifiedTime } : {}),
       ...(page.folderId && folders[page.folderId] ? { folderId: page.folderId } : {}),
+      ...(colliding.has(page.path) ? { duplicateSlug: true } : {}),
     };
     if (!leaf.folderId) top.push(leaf);
     else direct.set(leaf.folderId, [...(direct.get(leaf.folderId) ?? []), leaf]);

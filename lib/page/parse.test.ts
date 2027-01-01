@@ -107,7 +107,7 @@ test("parses sections, metadata, and a hero block", () => {
   const page = parseDocument(doc);
   assert.equal(page.fileId, "doc-1");
   assert.equal(page.revisionId, "rev-9");
-  assert.equal(page.path, "hello-page");
+  assert.equal(page.path, "about");
   assert.equal(page.sections.length, 2);
   assert.deepEqual(page.metadata, { title: "About" });
 
@@ -561,4 +561,37 @@ test("image alt comes from the Docs inline object description (#245)", () => {
   const image = asProse(page.sections[0].children[0]);
   assert.equal(image.tag, "img");
   assert.deepEqual(image.image, { driveFileId: "kix.photo", alt: "Studio window" });
+});
+
+test("slug resolution prefers metadata.slug over metadata.title, h1, and doc.title (#450)", () => {
+  const makeDoc = (meta: [string, string][], extra: { title?: string; heading?: string } = {}): DocsDocument => {
+    const content: DocsStructuralElement[] = [];
+    let pos = 1;
+    if (meta.length > 0) {
+      const tableEnd = pos + 30;
+      content.push({
+        startIndex: pos,
+        endIndex: tableEnd,
+        table: {
+          rows: [
+            { tableCells: [cell("Metadata\n")] },
+            ...meta.map(([k, v]) => ({ tableCells: [cell(`${k}\n`), cell(`${v}\n`)] })),
+          ],
+        },
+      });
+      pos = tableEnd;
+    }
+    if (extra.heading) content.push(para(`${extra.heading}\n`, { style: "HEADING_1", start: pos, end: pos + extra.heading.length + 1 }));
+    return { documentId: "slug-doc", title: extra.title, body: { content } };
+  };
+
+  assert.equal(parseDocument(makeDoc([["Slug", "/Custom/Page/"], ["Title", "Meta Title"]], { title: "Drive Name", heading: "Heading" })).path, "custom/page");
+  assert.equal(parseDocument(makeDoc([["slug", "/"], ["title", "Meta Title"]], { title: "Drive Name", heading: "Heading" })).path, "index");
+  assert.equal(parseDocument(makeDoc([["slug", "index"], ["title", "Meta Title"]], { title: "Drive Name", heading: "Heading" })).path, "index");
+  assert.equal(parseDocument(makeDoc([["slug", "***"], ["title", "Meta Title"]], { title: "Drive Name", heading: "Heading" })).path, "meta-title");
+  assert.equal(parseDocument(makeDoc([["title", "Meta Title"]], { title: "Drive Name", heading: "Heading" })).path, "meta-title");
+  assert.equal(parseDocument(makeDoc([], { title: "Drive Name", heading: "Heading Title" })).path, "heading-title");
+  assert.equal(parseDocument(makeDoc([], { title: "Drive Name" })).path, "drive-name");
+  assert.equal(parseDocument(makeDoc([], {})).path, "index");
+  assert.equal(parseDocument(makeDoc([["slug", "meta-slug"]], { title: "Drive Name" }), "override").path, "override");
 });

@@ -1,15 +1,17 @@
-import type { PublishResult } from "@/lib/page/types";
+import { pageTitle, type PublishResult } from "@/lib/page/types";
 import { renderPageHtml } from "@/lib/page/render";
 import { encodeMissing, planImages, recordSiteRenditions, siteHasRenditions } from "@/lib/publish/images";
 import { mediaOwnerKey } from "@/lib/media";
 import { contentImageReader } from "@/lib/publish/doc-images";
 import { readPreviewAsset, savePreview, savePreviewAssets } from "@/lib/publish/preview";
-import { publicSiteHostname, publishToSite, retireMovedPath, sitePublishingEnabled, unpublishFromSite } from "@/lib/publish/sites";
+import { findPublishedPathConflict, publicSiteHostname, publishToSite, retireMovedPath, sitePublishingEnabled, unpublishFromSite } from "@/lib/publish/sites";
+import { memorySitePagesEnabled } from "@/lib/site/memory-pages";
 import { isCurrentRender, recordRenderKey, renderKey } from "@/lib/site/render-key";
 import { renderContextFor, siteForOwner } from "@/lib/site/theme-config";
 import { budgetWarnings, readSitePolicy } from "@/lib/site/theme-policy";
 import { databaseConfigured } from "@/lib/db/client";
 import { recordSitePage } from "@/lib/site/theme-preview";
+import { latestSnapshot } from "@/lib/snapshots/store";
 import { reservePublish, PublishLimitError } from "@/lib/tenant/limits";
 import { requireScope, ServiceError, type ServiceContext } from "./context";
 import { getPage } from "./pages";
@@ -68,14 +70,31 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
   const renderContext = await renderContextFor(payload.sample ? null : ctx.actor.sub, fileId, ctx.siteId);
   const frozen = payload.sample ? { page: payload.page, stamp: "", warning: undefined } : await freezePageDataTables(ctx, payload.page);
   const page = frozen.page;
+  // Refuse before rendering or uploading if another page in this site owns the same slug (#450).
+  if (wantsPublic && accessToken && !payload.sample && (ctx.siteId ?? ctx.actor.sub) && (databaseConfigured() || memorySitePagesEnabled())) {
+    const targetSiteId = ctx.siteId ?? (await siteForOwner(ctx.actor.sub!));
+    const conflicting = await findPublishedPathConflict(targetSiteId, page.path, fileId, sourceProvider);
+    if (conflicting) {
+      const displayPath = page.path === "index" ? "/" : `/${page.path}`;
+      const snapshot = databaseConfigured()
+        ? await latestSnapshot(conflicting.fileId, undefined, conflicting.provider).catch(() => null)
+        : null;
+      const otherLabel = snapshot ? ` ("${pageTitle(snapshot.page)}")` : "";
+      throw new ServiceError(
+        "conflict",
+        `Another page${otherLabel} in this site is already published at "${displayPath}". Change this page's slug in Page settings before publishing.`,
+        { page },
+      );
+    }
+  }
   const key = renderKey(page.revisionId, renderContext, frozen.stamp);
-  // Same revision, theme and site config as the last public publish: nothing to render or upload (#67).
+  // Same revision, theme, site config and path as the last public publish: nothing to render or upload (#67, #450).
   if (wantsPublic && accessToken && ctx.actor.sub && !payload.sample && sitePublishingEnabled()) {
     const siteId = ctx.siteId ?? (await siteForOwner(ctx.actor.sub));
-    if (await isCurrentRender(siteId, fileId, key, sourceProvider)) {
+    if (await isCurrentRender(siteId, fileId, key, sourceProvider, page.path)) {
       const path = page.path.replace(/^\/+/, "");
       const response: PublishResponse = { ok: true, sample: false, previewPath: `/published/${fileId}`, url: `https://${await publicSiteHostname(siteId)}/${path === "index" ? "" : path}`, unchanged: true };
-      return { response, audit: { outcome: "ok", errorCode: "public:unchanged", siteId, resultRevisionId: payload.page.revisionId, pagePath: payload.page.path } };
+      return { response, audit: { outcome: "ok", errorCode: "public:unchanged", siteId, resultRevisionId: page.revisionId, pagePath: page.path } };
     }
   }
   // Image renditions (#61 / #245): media store first, then the source document.
@@ -131,7 +150,7 @@ export async function publish(ctx: ServiceContext, fileId: string, options: Publ
       release = await reservePublish(siteId, fileId, sourceProvider);
       const uploaded = await siteHasRenditions(siteId, imagePlan.planned.map((image) => image.hash));
       const siteImages = await encodeMissing(imagePlan.planned, (image) => uploaded.has(image.hash));
-      const published = await publishToSite(siteId, payload.page.path, { html, csp, preloads, assets: [...assets, ...siteImages.assets] });
+      const published = await publishToSite(siteId, page.path, { html, csp, preloads, assets: [...assets, ...siteImages.assets] });
       await recordSiteRenditions(published.siteId, siteImages.encoded);
       // Theme change previews sample these pages, and applying one republishes them (#66).
       await retireMovedPath(published.siteId, fileId, page.path, sourceProvider);

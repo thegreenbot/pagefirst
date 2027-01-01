@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FolderPicker } from "@/components/site/folder-picker";
-import { filterPageTree, folderChoices, type PageStatus, type TreeNode } from "@/lib/site/page-tree";
+import { filterPageTree, folderChoices, pagesInTree, type PageStatus, type SlugCollision, type TreeNode } from "@/lib/site/page-tree";
 import { editorHref, isSiteId } from "@/lib/site/ids";
 
 type Payload = {
   total: number;
   tree: TreeNode[];
+  collisions?: SlugCollision[];
   error?: string;
   siteId?: string;
   siteName?: string;
@@ -18,6 +19,8 @@ type Payload = {
   needsPicker?: boolean;
   canChangeFolder?: boolean;
 };
+
+const formatPagePath = (path: string) => (path === "index" ? "/" : `/${path}`);
 
 const LABEL: Record<PageStatus, string> = { published: "Published", changed: "Changed", draft: "Draft" };
 const TONE: Record<PageStatus, string> = {
@@ -76,7 +79,13 @@ function PageRow({ node, current, depth, folders, onMoved, siteId }: { node: Ext
         style={{ paddingLeft: 12 + depth * 18 }}
         className={`flex min-w-0 flex-1 items-center gap-2 rounded py-2 pr-3 text-sm hover:bg-rule/40 ${selected ? "bg-green/10 font-medium text-ink" : "text-ink"}`}
       >
-        <span className="min-w-0 flex-1 break-words">{node.path === "index" ? `${node.title} (home)` : node.title}</span>
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="break-words">{node.path === "index" ? `${node.title} (home)` : node.title}</span>
+          <span className="truncate text-xs text-ink-soft">{formatPagePath(node.path)}</span>
+        </span>
+        {node.duplicateSlug ? (
+          <span className="shrink-0 rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-800">Duplicate slug</span>
+        ) : null}
         <Badge status={node.status} />
       </Link>
       <MoveMenu fileId={node.fileId} folders={folders.filter((folder) => folder.id !== node.folderId)} onMoved={onMoved} />
@@ -110,11 +119,25 @@ function DriveFileNote() {
 }
 
 /** The site's pages: folders as sections, status badges, and search (#410). `current` highlights the open page. */
-export function PagesTree({ current, compact = false, siteId, workspace = false }: { current?: string; compact?: boolean; siteId?: string; workspace?: boolean }) {
+export function PagesTree({
+  current,
+  compact = false,
+  siteId,
+  workspace = false,
+  onPagesLoaded,
+}: {
+  current?: string;
+  compact?: boolean;
+  siteId?: string;
+  workspace?: boolean;
+  onPagesLoaded?: (pages: { fileId: string; title: string; path: string }[]) => void;
+}) {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [reload, setReload] = useState(0);
+  const onPagesLoadedRef = useRef(onPagesLoaded);
+  onPagesLoadedRef.current = onPagesLoaded;
 
   const pagesUrl = siteId
     ? `/api/site/pages?siteId=${encodeURIComponent(siteId)}${workspace ? "" : "&scope=editor"}`
@@ -130,6 +153,7 @@ export function PagesTree({ current, compact = false, siteId, workspace = false 
         else {
           setError("");
           setData(body);
+          onPagesLoadedRef.current?.(pagesInTree(body.tree));
         }
       })
       .catch(() => live && setError("Could not load your pages."));
@@ -200,6 +224,17 @@ export function PagesTree({ current, compact = false, siteId, workspace = false 
 
       {!showSetup || data.total > 0 ? (
         <>
+          {data.collisions && data.collisions.length > 0 ? (
+            <div role="alert" className="grid gap-1 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900">
+              <p className="font-medium">Duplicate page slugs</p>
+              {data.collisions.map((collision) => (
+                <p key={collision.path}>
+                  <code className="font-mono">{formatPagePath(collision.path)}</code> is used by{" "}
+                  {collision.pages.map((entry) => entry.title).join(", ")}.
+                </p>
+              ))}
+            </div>
+          ) : null}
           <label className="sr-only" htmlFor="pages-search">Search pages</label>
           <input
             id="pages-search"

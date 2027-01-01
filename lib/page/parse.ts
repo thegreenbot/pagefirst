@@ -1,3 +1,4 @@
+import { resolvePagePath } from "@/lib/content/slug";
 import { normalizeMarks } from "./marks";
 import { createId, isSafeId } from "./types";
 import type {
@@ -43,20 +44,17 @@ function claim(id: string | undefined, prefix: string): string {
 
 const walkCache = new WeakMap<DocsDocument, Walked>();
 
-function slug(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
-function resolvePath(doc: DocsDocument, path?: string): string {
+function resolvePath(
+  doc: DocsDocument,
+  walked: Pick<Walked, "metadata" | "sections">,
+  path?: string,
+): string {
   if (path) return path;
-  if (doc.title) {
-    const slugged = slug(doc.title);
-    if (slugged) return slugged;
-  }
-  return "index";
+  return resolvePagePath({
+    metadata: walked.metadata,
+    sections: walked.sections,
+    docTitle: doc.title,
+  });
 }
 
 function paragraphText(el: DocsStructuralElement): string {
@@ -442,7 +440,7 @@ export function parseDocument(doc: DocsDocument, path?: string): Page {
   return {
     fileId: doc.documentId || "doc",
     revisionId: doc.revisionId || "r1",
-    path: resolvePath(doc, path),
+    path: resolvePath(doc, walked, path),
     metadata: walked.metadata,
     sections: walked.sections,
   };

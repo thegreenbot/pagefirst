@@ -58,7 +58,7 @@ export const googleTransport: GoogleClient = {
 };
 
 function parse(doc: DocsDocument) {
-  return parseDocument(doc, slugify(doc.title ?? ""));
+  return parseDocument(doc);
 }
 
 /** The content URI stays inside the Google adapter, including when the page is loaded lazily. */
@@ -104,7 +104,7 @@ export function googleContentProvider(google: GoogleClient): ContentProvider {
     readMedia: (token, fileId) => googleMediaReader(token, () => google.fetchDocument(token, fileId)),
     async createPage(token, title, folderId) {
       const doc = await google.createDocument(token, title, folderId);
-      return parseDocument(doc, slugify(doc.title || title));
+      return parseDocument(doc.title ? doc : { ...doc, title });
     },
     async commitOps(token, fileId, baseRevisionId, ops, request) {
       const doc = await google.fetchDocument(token, fileId);
